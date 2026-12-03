@@ -365,15 +365,15 @@ Client: POST /api/upload
 ### Distributed Trace Flow
 
 ```
-1. Request arrives with B3 headers (trace_id, span_id)
-2. Axum middleware extracts trace context
-3. Application spans created as child spans
-4. Redis operations traced automatically
-5. S3 operations traced with custom spans
-6. All spans collected and sent to OpenTelemetry Collector
-7. Collector forwards to Jaeger
-8. Jaeger combines into single distributed trace
-9. Developer views in Jaeger UI with full timeline
+1. Request arrives with B3 or W3C headers (trace_id, span_id)
+2. `make_http_span` extracts the remote context and creates the `http.request` root span
+3. `request_id_middleware` propagates `x-request-id` onto the request and response
+4. Handler spans (`handler.*`) are created as children of `http.request`
+5. External operations are wrapped with `.instrument()`: `db.*`, `s3.*`, `redis.ping`, `kafka.publish`
+6. Spawned Kafka publishes are instrumented with a `kafka.publish_task` span created before `tokio::spawn`
+7. All spans are collected and sent to the OpenTelemetry Collector
+8. Collector forwards to Jaeger
+9. Jaeger combines the application and Knative infrastructure spans into one trace
 ```
 
 {% else %}

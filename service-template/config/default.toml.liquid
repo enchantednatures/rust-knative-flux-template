@@ -10,6 +10,7 @@ url = "redis://localhost:6379"
 [telemetry]
 service_name = "{{ service_slug }}"
 log_level = "info"
+sampler = "parentbased_always_on"
 # otlp_endpoint = "http://otel-collector:4317"  # Optional
 
 {% if include_s3 %}

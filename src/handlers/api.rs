@@ -1,6 +1,9 @@
 use axum::{Json, extract::State};
 use serde::{Deserialize, Serialize};
 use tracing::instrument;
+{%- if feature_kafka %}
+use tracing::Instrument;
+{%- endif %}
 use utoipa::ToSchema;
 use validator::Validate;
 
@@ -51,13 +54,9 @@ pub struct HelloQuery {
     )
 )]
 #[instrument(
-    level = "debug",
+    name = "handler.hello",
     skip(_state, query),
-    fields(
-        handler = "hello",
-        name = ?query.name,
-        has_kafka_publisher = {%- if feature_kafka %}true{%- else %}false{%- endif %}
-    )
+    fields(requested_name = ?query.name)
 )]
 pub async fn hello(
     State(_state): State<AppState>,
@@ -89,44 +88,61 @@ pub async fn hello(
         let topic = publisher.config.topic.clone();
         let event_name = publisher.config.event_name.clone();
 
-        tokio::spawn(async move {
-            let event =
-                crate::handlers::kafka::create_dummy_event(&publisher.config, "/api/v1/hello");
-            let event_id = event.id().to_string();
+        let mut event =
+            crate::handlers::kafka::create_dummy_event(&publisher.config, "/api/v1/hello");
+        let event_id = event.id().to_string();
 
-            tracing::debug!(
-                event_id = %event_id,
-                event_type = %event_name,
-                broker = %broker_url,
-                topic = %topic,
-                "Publishing event to Kafka"
-            );
+        // Create the child span before spawning: a bare `tokio::spawn` does not
+        // inherit the current span, which used to detach the publish into its
+        // own root trace.
+        let publish_span = tracing::info_span!(
+            "kafka.publish_task",
+            otel.kind = "producer",
+            messaging.system = "kafka",
+            messaging.destination.name = %topic,
+            messaging.operation.type = "publish",
+            event_id = %event_id,
+        );
 
-            match publisher.publish(&event).await {
-                Ok((partition, offset)) => {
-                    tracing::info!(
-                        event_id = %event_id,
-                        partition = partition,
-                        offset = offset,
-                        topic = %topic,
-                        latency_ms = 0, // Would track actual latency
-                        "Event published to Kafka successfully"
-                    );
-                }
-                Err(e) => {
-                    let (error_type, error_context) = e.context();
-                    tracing::error!(
-                        error = %e,
-                        error_type = %error_type,
-                        error_context = %error_context,
-                        event_id = %event_id,
-                        broker = %broker_url,
-                        topic = %topic,
-                        "Failed to publish event to Kafka"
-                    );
+        tokio::spawn(
+            async move {
+                event.traceparent = crate::observability::current_traceparent();
+
+                tracing::debug!(
+                    event_id = %event_id,
+                    event_type = %event_name,
+                    broker = %broker_url,
+                    topic = %topic,
+                    "Publishing event to Kafka"
+                );
+
+                match publisher.publish(&event).await {
+                    Ok((partition, offset)) => {
+                        tracing::info!(
+                            event_id = %event_id,
+                            partition = partition,
+                            offset = offset,
+                            topic = %topic,
+                            latency_ms = 0, // Would track actual latency
+                            "Event published to Kafka successfully"
+                        );
+                    }
+                    Err(e) => {
+                        let (error_type, error_context) = e.context();
+                        tracing::error!(
+                            error = %e,
+                            error_type = %error_type,
+                            error_context = %error_context,
+                            event_id = %event_id,
+                            broker = %broker_url,
+                            topic = %topic,
+                            "Failed to publish event to Kafka"
+                        );
+                    }
                 }
             }
-        });
+            .instrument(publish_span),
+        );
     } else {
         tracing::debug!("Kafka publisher not configured, skipping event publication");
     }

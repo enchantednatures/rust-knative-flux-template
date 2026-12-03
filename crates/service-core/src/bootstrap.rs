@@ -9,6 +9,7 @@
 
 use opentelemetry_sdk::trace::SdkTracerProvider;
 use redis::aio::MultiplexedConnection;
+use tracing::instrument;
 
 use crate::config::{Config, RedisConfig, TelemetryConfig};
 use crate::observability;
@@ -95,8 +96,10 @@ pub fn init_metrics(
 }
 
 /// Connect to Redis (required by every service).
+#[instrument(name = "startup.redis", skip(config))]
 pub async fn init_redis(config: &RedisConfig) -> anyhow::Result<MultiplexedConnection> {
-    tracing::info!(redis_url = %config.url, "Connecting to Redis");
+    // Deliberately do not log the URL: it may contain a password in production.
+    tracing::info!("Connecting to Redis");
     let redis_client = redis::Client::open(config.url.as_str())?;
     let redis_conn = redis_client
         .get_multiplexed_async_connection()
@@ -111,6 +114,11 @@ pub async fn init_redis(config: &RedisConfig) -> anyhow::Result<MultiplexedConne
 
 /// Initialize the S3-compatible storage operator (OpenDAL).
 #[cfg(feature = "s3")]
+#[instrument(
+    name = "startup.s3",
+    skip(config),
+    fields(endpoint = %config.endpoint, bucket = %config.bucket)
+)]
 pub fn init_s3(config: &S3Config) -> anyhow::Result<opendal::Operator> {
     tracing::info!(
         endpoint = %config.endpoint,
@@ -129,6 +137,7 @@ pub fn init_s3(config: &S3Config) -> anyhow::Result<opendal::Operator> {
 
 /// Initialize the Kafka publisher when event publishing is configured.
 #[cfg(feature = "kafka")]
+#[instrument(name = "startup.kafka", skip(config))]
 pub async fn init_kafka(
     config: Option<KafkaConfig>,
 ) -> anyhow::Result<Option<Arc<KafkaPublisher>>> {
@@ -193,6 +202,11 @@ pub fn pg_connect_options(config: &PostgresConfig) -> anyhow::Result<PgConnectOp
 /// An empty URL means "no database configured": the pool stays `None` and
 /// `/health/ready` reports not-ready instead of failing at startup.
 #[cfg(feature = "postgres")]
+#[instrument(
+    name = "startup.postgres",
+    skip(config, migrator),
+    fields(max_connections = config.max_connections, ssl_mode = %config.ssl_mode)
+)]
 pub async fn init_postgres(
     config: &PostgresConfig,
     migrator: Option<&Migrator>,

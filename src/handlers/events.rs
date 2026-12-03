@@ -41,12 +41,12 @@ pub struct BucketNotificationAck {
 {% endif %}
 
 #[instrument(
+    name = "event.handle",
     skip(event),
     fields(
         event_id = %event.id(),
         event_type = %event.r#type(),
-        source = %event.source(),
-        payload = ?event.data
+        source = %event.source()
     )
 )]
 pub async fn handle_event(event: CloudEvent<serde_json::Value>) -> Response {
@@ -83,15 +83,17 @@ pub async fn handle_event(event: CloudEvent<serde_json::Value>) -> Response {
 
 {% if feature_cron %}
 #[instrument(
+    name = "event.scheduled",
     skip(event),
     fields(
         event_id = %event.id(),
         event_type = %event.r#type(),
-        source = %event.source(),
-        payload = ?event.data
+        source = %event.source()
     )
 )]
 async fn handle_scheduled_event(event: CloudEvent<serde_json::Value>) -> Response {
+    // The cron payload is committed configuration (not a secret). It is also
+    // the contract the scheduled-work E2E uses to locate this run's sentinel.
     info!(
         event_id = %event.id(),
         event_type = %event.r#type(),
@@ -109,6 +111,7 @@ async fn handle_scheduled_event(event: CloudEvent<serde_json::Value>) -> Respons
 {% endif %}
 {% if feature_s3 and feature_bucket_notifications %}
 #[instrument(
+    name = "event.bucket_notification",
     skip(event),
     fields(
         event_id = %event.id(),
@@ -156,6 +159,7 @@ pub struct Pong {
 }
 
 #[instrument(
+    name = "event.handle",
     skip(event),
     fields(
         event_id = %event.id(),

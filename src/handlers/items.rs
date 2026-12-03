@@ -10,7 +10,7 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 use sqlx::types::chrono::{DateTime, Utc};
-use tracing::instrument;
+use tracing::{Instrument, instrument};
 use utoipa::ToSchema;
 use validator::Validate;
 
@@ -91,7 +91,11 @@ fn require_pool(state: &AppState) -> Result<&sqlx::PgPool, AppError> {
         (status = 500, description = "Database or configuration error")
     )
 )]
-#[instrument(skip(state))]
+#[instrument(
+    name = "handler.upsert_item",
+    skip(state, payload),
+    fields(item_key = %payload.key, value_bytes = payload.value.len())
+)]
 pub async fn upsert_item(
     State(state): State<AppState>,
     Json(payload): Json<UpsertItemRequest>,
@@ -106,6 +110,14 @@ pub async fn upsert_item(
 
     let pool = require_pool(&state)?;
 
+    let db_span = tracing::info_span!(
+        "db.upsert_demo_item",
+        otel.kind = "client",
+        db.system.name = "postgresql",
+        db.operation.name = "upsert",
+        db.collection.name = "demo_items",
+        item.key = %payload.key,
+    );
     let item = sqlx::query_as::<_, DemoItem>(
         "INSERT INTO demo_items (key, value) VALUES ($1, $2) \
          ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now() \
@@ -114,6 +126,7 @@ pub async fn upsert_item(
     .bind(&payload.key)
     .bind(&payload.value)
     .fetch_one(pool)
+    .instrument(db_span)
     .await
     .map_err(|e| database_error("upsert demo_item", e))?;
 
@@ -140,18 +153,31 @@ pub async fn upsert_item(
         (status = 500, description = "Database or configuration error")
     )
 )]
-#[instrument(skip(state))]
+#[instrument(
+    name = "handler.get_item",
+    skip(state),
+    fields(item_key = %key)
+)]
 pub async fn get_item(
     State(state): State<AppState>,
     Path(key): Path<String>,
 ) -> Result<Json<DemoItem>, AppError> {
     let pool = require_pool(&state)?;
 
+    let db_span = tracing::info_span!(
+        "db.get_demo_item",
+        otel.kind = "client",
+        db.system.name = "postgresql",
+        db.operation.name = "SELECT",
+        db.collection.name = "demo_items",
+        item.key = %key,
+    );
     let item = sqlx::query_as::<_, DemoItem>(
         "SELECT id, key, value, updated_at FROM demo_items WHERE key = $1",
     )
     .bind(&key)
     .fetch_optional(pool)
+    .instrument(db_span)
     .await
     .map_err(|e| database_error("get demo_item", e))?;
 

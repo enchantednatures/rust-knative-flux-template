@@ -83,28 +83,40 @@ Distributed tracing tracks requests as they flow through services, providing:
 
 **Flow**:
 ```
-Request enters → Trace ID generated
+Incoming W3C traceparent / B3 headers
     ↓
-HTTP Handler → Parent span created
-    ↓
-Redis Call → Child span created
-{% if feature_s3 %}
-    ↓
-S3 Call → Child span created
-{% endif %}
-    ↓
-Response → Parent span closed
+http.request (server span: method, route, request_id, status)
+    ├── handler.<name>
+    │   ├── db.<operation>        (sqlx)
+    │   ├── s3.<operation>        (OpenDAL)
+    │   └── kafka.publish_task
+    │       └── kafka.publish
+    └── health.readiness          (debug level)
+        ├── redis.ping
+        ├── postgres.ping
+        └── kafka.metadata
 ```
+
+The root span is created by `tower_http::trace::TraceLayer` with
+`observability::make_http_span`. It extracts incoming B3/W3C headers, records
+the `x-request-id` header, and sets `http.route` from axum's `MatchedPath`.
+`/metrics` is deliberately excluded so Prometheus scrapes do not create trace
+volume. Health dependency spans are emitted at debug level; API handler and
+dependency spans are emitted at info level.
 
 ### Viewing Traces
 
 #### By Trace ID
 
 ```bash
-# Get trace ID from response headers
-curl -I http://localhost:8080/health/live
+# JSON logs carry trace_id and span_id on every event inside a span.
+# {% if workload_type == "Deployment" %}
+kubectl logs -n {{ project_name }} -l app.kubernetes.io/name={{ project_name | replace: "_", "-" }} | jq -r 'select(.trace_id) | .trace_id' | sort -u
+# {% else %}
+kubectl logs -n {{ project_name }} -l serving.knative.dev/service={{ project_name | replace: "_", "-" }} | jq -r 'select(.trace_id) | .trace_id' | sort -u
+# {% endif %}
 
-# View trace in Jaeger
+# Open the trace in Jaeger
 # Navigate to: http://localhost:16686/trace/<trace-id>
 ```
 
@@ -112,43 +124,71 @@ curl -I http://localhost:8080/health/live
 
 1. Open Jaeger UI: http://localhost:16686
 2. Select Service: `{{ project_name }}`
-3. Select Operation: `/api/upload`{% if feature_s3 %}, `/api/download`, etc.{% endif %}
+3. Select Operation: `GET /api/v1/hello`, `handler.hello`, `GET /health/ready`, etc.
 4. Click "Find Traces"
 5. Click on a trace to view details
 
 ### Custom Spans
 
-Add custom spans to track business logic:
+Use `#[instrument]` for a whole handler or helper function:
 
 ```rust
-use tracing::{instrument, info_span, Level};
+use tracing::instrument;
 
-// Attribute-based
-#[instrument(skip(state), fields(user_id = %user.id))]
+#[instrument(name = "handler.user", skip(state), fields(user_id = %user_id))]
 pub async fn user_handler(
     State(state): State<AppState>,
     Path(user_id): Path<String>,
 ) -> impl IntoResponse {
     // ... handler logic
 }
-
-// Manual span
-pub async fn complex_operation() -> Result<String, AppError> {
-    let span = info_span!("complex_operation", input = "data");
-    let _enter = span.enter();
-    
-    // Your operation here
-    
-    Ok("result".to_string())
-}
 ```
+
+Use `.instrument()` at the call site for third-party async operations that
+cannot be annotated. This is what produces the `db.*`, `s3.*`, `redis.ping`,
+and `kafka.*` child spans:
+
+```rust
+use tracing::Instrument;
+
+let span = tracing::info_span!(
+    "db.get_user",
+    otel.kind = "client",
+    db.system.name = "postgresql",
+    db.operation.name = "SELECT",
+);
+let user = sqlx::query_as::<_, User>("SELECT * FROM users WHERE id = $1")
+    .bind(&user_id)
+    .fetch_one(pool)
+    .instrument(span)
+    .await?;
+```
+
+Spawned tasks do **not** inherit the current span. Create the child span before
+`tokio::spawn` and instrument the future so the work stays attached to the
+request trace:
+
+```rust
+let span = tracing::info_span!(
+    "kafka.publish_task",
+    otel.kind = "producer",
+    messaging.system = "kafka",
+    messaging.destination.name = %topic,
+);
+tokio::spawn(async move { publisher.publish(&event).await }.instrument(span));
+```
+
+Never use `span.enter()` around an `.await`; `.instrument()` is the
+async-aware equivalent.
 
 ### Trace Sampling
 
-Reduce trace volume in production:
+Sampling is configured with `APP__TELEMETRY__SAMPLER` (or
+`telemetry.sampler` in TOML). The default is `parentbased_always_on`, which
+respects the sampling decision from Knative's queue-proxy:
 
 ```bash
-# Sample 10% of traces
+# Sample 10% of root traces (children of sampled parents stay sampled)
 export APP__TELEMETRY__SAMPLER=ratio:0.1
 
 # Sample 1% of traces
@@ -157,6 +197,11 @@ export APP__TELEMETRY__SAMPLER=ratio:0.01
 # Trace all requests (development)
 export APP__TELEMETRY__SAMPLER=always
 ```
+
+Knative infrastructure tracing is configured separately. `make local-up`
+applies `config-tracing` to `knative-serving` and `knative-eventing` so the
+activator, queue-proxy, and eventing adapters send Zipkin spans to the local
+collector.
 
 ### Trace Analysis
 

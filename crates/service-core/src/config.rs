@@ -140,6 +140,14 @@ pub struct TelemetryConfig {
     pub otlp_endpoint: Option<String>,
     pub service_name: String,
     pub log_level: String,
+    /// Trace sampler: `parentbased_always_on` (default), `parentbased_always_off`,
+    /// `always_on`, `always_off`, or `ratio:<0.0-1.0>`.
+    #[serde(default = "default_sampler")]
+    pub sampler: String,
+}
+
+fn default_sampler() -> String {
+    "parentbased_always_on".into()
 }
 
 impl Default for Config {
@@ -156,6 +164,7 @@ impl Default for Config {
                 otlp_endpoint: None,
                 service_name: "service".into(),
                 log_level: "info".into(),
+                sampler: default_sampler(),
             },
             #[cfg(feature = "s3")]
             s3: S3Config {

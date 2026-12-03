@@ -63,7 +63,7 @@ fn heartbeat_event(seq: u64, uptime: Duration) -> Event {
         (status = 200, description = "Server-Sent Events heartbeat stream", content_type = "text/event-stream")
     )
 )]
-#[instrument]
+#[instrument(name = "handler.stream")]
 pub async fn stream() -> impl IntoResponse {
     let started = Instant::now();
 
