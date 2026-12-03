@@ -49,13 +49,13 @@ axum-cloudevents = { version = "0.1", registry = "kellnr" }
 tracing = "0.1"
 
 # Observability - OpenTelemetry
-opentelemetry = "0.31"
-opentelemetry_sdk = "0.31"
-opentelemetry-otlp = { version = "0.31", features = ["grpc-tonic"] }
-opentelemetry-semantic-conventions = "0.31"
+opentelemetry = "0.33"
+opentelemetry_sdk = "0.33"
+opentelemetry-otlp = { version = "0.33", features = ["grpc-tonic"] }
+opentelemetry-semantic-conventions = "0.33"
 
 # B3 Propagation (Critical for Knative)
-opentelemetry-zipkin = { version = "0.31", default-features = false, features = ["reqwest-client"] }
+opentelemetry-zipkin = { version = "0.33", default-features = false, features = ["reqwest-client"] }
 
 # Metrics
 metrics = "0.24"
@@ -122,7 +122,7 @@ service-core = { path = "crates/service-core", features = [
 # Observability - Tracing
 tracing = { workspace = true }
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
-tracing-opentelemetry = "0.32"
+tracing-opentelemetry = "0.34"
 
 # Observability - OpenTelemetry
 opentelemetry = { workspace = true }

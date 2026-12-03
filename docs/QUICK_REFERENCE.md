@@ -82,7 +82,7 @@ cargo test       # Run all tests
 | Language | Rust 1.92+ |
 | Runtime | Tokio 1.41+ |
 | Web Framework | Axum 0.8 |
-| Observability | OpenTelemetry 0.31 + Jaeger + Prometheus |
+| Observability | OpenTelemetry 0.33 + Jaeger + Prometheus |
 | Storage | Redis 0.24, OpenDAL 0.59 |
 | Database | PostgreSQL (CloudNativePG 1.28.0) |
 | Events | {% if workload_type == "Deployment" %}CloudEvents HTTP sink{% else %}Kafka + Knative Eventing{% endif %} |

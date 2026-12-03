@@ -335,14 +335,14 @@ pub fn init_telemetry(config: &TelemetryConfig) -> anyhow::Result<Option<SdkTrac
 
     // Build OTLP exporter if endpoint is configured
     let tracer_provider = if let Some(ref endpoint) = config.otlp_endpoint {
-        // OpenTelemetry 0.31: New exporter builder API, no runtime parameter needed
+        // OpenTelemetry 0.33: New exporter builder API, no runtime parameter needed
         let exporter = opentelemetry_otlp::SpanExporter::builder()
             .with_tonic()
             .with_endpoint(endpoint.as_str())
             .build()
             .map_err(|e| anyhow::anyhow!("Failed to create OTLP exporter: {}", e))?;
 
-        // OpenTelemetry 0.31: Use SdkTracerProvider, no runtime parameter for batch exporter
+        // OpenTelemetry 0.33: Use SdkTracerProvider, no runtime parameter for batch exporter
         let provider = SdkTracerProvider::builder()
             .with_sampler(sampler)
             .with_resource(
@@ -400,7 +400,7 @@ pub fn init_telemetry(config: &TelemetryConfig) -> anyhow::Result<Option<SdkTrac
 
 /// Shutdown telemetry gracefully
 ///
-/// OpenTelemetry 0.31: Explicitly shutdown the tracer provider instead of using global
+/// OpenTelemetry 0.33: Explicitly shutdown the tracer provider instead of using global
 pub fn shutdown_telemetry(provider: Option<SdkTracerProvider>) {
     if let Some(provider) = provider
         && let Err(e) = provider.shutdown()
