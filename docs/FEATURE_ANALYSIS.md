@@ -412,7 +412,7 @@ This is a production-ready **Rust microservice template** designed for cloud-nat
 
 ### Storage & Caching
 - **Redis**: redis 0.24 (async, multiplexed connection)
-- **Object Storage**: opendal 0.55 (S3 services feature, optional)
+- **Object Storage**: opendal 0.59 (S3 services feature, optional)
 - **Data Formats**: chrono 0.4, uuid 1.0 (optional, for S3 feature)
 
 ### Error Handling
@@ -443,7 +443,7 @@ This is a production-ready **Rust microservice template** designed for cloud-nat
 
 ### Optional/Conditional Dependencies
 - **S3 Feature**:
-  - opendal 0.55 (services-s3 feature)
+  - opendal 0.59 (services-s3 feature)
   - chrono 0.4
   - uuid 1.0
 

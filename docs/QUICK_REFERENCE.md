@@ -83,7 +83,7 @@ cargo test       # Run all tests
 | Runtime | Tokio 1.41+ |
 | Web Framework | Axum 0.8 |
 | Observability | OpenTelemetry 0.31 + Jaeger + Prometheus |
-| Storage | Redis 0.24, OpenDAL 0.55 |
+| Storage | Redis 0.24, OpenDAL 0.59 |
 | Database | PostgreSQL (CloudNativePG 1.28.0) |
 | Events | {% if workload_type == "Deployment" %}CloudEvents HTTP sink{% else %}Kafka + Knative Eventing{% endif %} |
 | Deployment | {% if workload_type == "Deployment" %}Deployment + Service + PDB{% else %}Knative Serving{% endif %} + FluxCD + Docker |

@@ -73,7 +73,7 @@ impl AppStateBuilder {
         #[cfg(feature = "s3")]
         let storage = match self.storage {
             Some(storage) => storage,
-            None => Operator::new(opendal::services::Memory::default())?.finish(),
+            None => Operator::new(opendal::services::Memory::default())?,
         };
 
         Ok(AppState {
