@@ -2,7 +2,7 @@
 name = "service-core"
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.92"
+rust-version = "1.94"
 license = "MIT"
 description = "Shared infrastructure for Rust Knative + FluxCD services"
 

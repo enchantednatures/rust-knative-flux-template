@@ -48,7 +48,7 @@ Multiple layers of security:
 **Current Dockerfile** (`Dockerfile`):
 ```dockerfile
 # Multi-stage build
-FROM rust:1.92 AS builder
+FROM rust:1.94 AS builder
 WORKDIR /app
 COPY . .
 RUN cargo build --release

@@ -195,7 +195,7 @@ cargo update
 3. Check Rust version:
 ```bash
 rustc --version
-# Should be 1.92+
+# Should be 1.94+
 ```
 
 4. Check for syntax errors:

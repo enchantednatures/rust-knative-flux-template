@@ -387,7 +387,7 @@ This is a production-ready **Rust microservice template** designed for cloud-nat
 ## 4. Technology Stack Summary
 
 ### Language & Runtime
-- **Language**: Rust 1.92+ (can specify via rust-toolchain.toml)
+- **Language**: Rust 1.94+ (can specify via rust-toolchain.toml)
 - **Edition**: Rust 2024
 - **Async Runtime**: Tokio 1.41+ (full features)
 - **Build Tools**: cargo-chef for layer caching
@@ -437,7 +437,7 @@ This is a production-ready **Rust microservice template** designed for cloud-nat
 
 ### Development & Testing
 - **Testing**: axum-test 17, tokio-test 0.4
-- **Database Testing**: sqlx 0.8 (PostgreSQL)
+- **Database Testing**: sqlx 0.9 (PostgreSQL)
 - **Local Kubernetes**: Kind (via make local-up)
 - **Container Orchestration**: Docker Compose (implicit via Kind scripts)
 

@@ -2,7 +2,7 @@
 name = "{{ crate_name }}"
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.92"
+rust-version = "1.94"
 authors = ["{{project_author}}"]
 description = "Rust microservice template for Knative + FluxCD"
 license = "MIT"
@@ -145,7 +145,7 @@ redis = { workspace = true }
 chrono = { version = "0.4", features = ["serde"] }
 {% endif %}
 
-{% if feature_postgres %}sqlx = { version = "0.8.6", features = ["runtime-tokio", "tls-rustls-ring", "postgres", "macros", "migrate", "chrono", "json"] }
+{% if feature_postgres %}sqlx = { version = "0.9.0", features = ["runtime-tokio", "tls-rustls-ring", "postgres", "macros", "migrate", "chrono", "json"] }
 {% endif %}
 
 {% if feature_s3 %}
@@ -171,7 +171,7 @@ once_cell = "1.0"
 axum-test = "17"
 tokio-test = "0.4"
 # PostgreSQL integration testing
-sqlx = { version = "0.8", features = ["runtime-tokio-rustls", "postgres", "json"] }
+sqlx = { version = "0.9", features = ["runtime-tokio", "tls-rustls-ring", "postgres", "json"] }
 # Property-based testing
 proptest = "1.0"
 # Contract testing

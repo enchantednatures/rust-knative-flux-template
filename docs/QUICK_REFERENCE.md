@@ -79,7 +79,7 @@ cargo test       # Run all tests
 
 | Category | Technology |
 |----------|------------|
-| Language | Rust 1.92+ |
+| Language | Rust 1.94+ |
 | Runtime | Tokio 1.41+ |
 | Web Framework | Axum 0.8 |
 | Observability | OpenTelemetry 0.31 + Jaeger + Prometheus |

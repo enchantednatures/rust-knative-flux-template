@@ -995,7 +995,7 @@ git push origin v1.0.0
 
 The release workflow uses a policy-driven approach for selecting Rust base images:
 
-- **Development builds**: Use versioned Rust image (e.g., `rust:1.92-slim`)
+- **Development builds**: Use versioned Rust image (e.g., `rust:1.94-slim`)
 - **Release builds**: Prefer `rust:release` tag if available, otherwise fall back to versioned tag
 - **Benefits**: 
   - Stable, tested Rust versions for releases

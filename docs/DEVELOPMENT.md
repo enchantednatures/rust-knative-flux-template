@@ -21,8 +21,8 @@ Guide for local development, adding features, and following best practices for {
 
 | Tool | Version | Install |
 |------|---------|---------|
-| Rust | 1.92+ | https://rustup.rs/ |
-| Cargo | 1.92+ | Installed with Rust |
+| Rust | 1.94+ | https://rustup.rs/ |
+| Cargo | 1.94+ | Installed with Rust |
 | Docker | 20.10+ | https://docs.docker.com/get-docker/ |
 | Kind | 0.17+ | https://kind.sigs.k8s.io/docs/user/quick-start/ |
 | kubectl | 1.25+ | https://kubernetes.io/docs/tasks/tools/ |
