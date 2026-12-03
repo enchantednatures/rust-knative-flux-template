@@ -15,9 +15,12 @@ use opentelemetry::{Context, global, trace::TracerProvider};
 use opentelemetry_otlp::WithExportConfig;
 use opentelemetry_sdk::trace::Sampler;
 use opentelemetry_sdk::{Resource, propagation::TraceContextPropagator, trace::SdkTracerProvider};
+// Zipkin's B3 propagator is deprecated upstream in favour of OTLP, but Knative
+// still injects B3 headers, so the propagator remains required here.
+#[allow(deprecated)]
 use opentelemetry_zipkin::Propagator as B3Propagator;
 use tracing::{Span, Subscriber};
-use tracing_opentelemetry::{OpenTelemetrySpanExt, OtelData};
+use tracing_opentelemetry::{OpenTelemetrySpanExt, get_otel_context};
 use tracing_subscriber::fmt::FmtContext;
 use tracing_subscriber::fmt::format::{Format, FormatEvent, FormatFields, Json, Writer};
 use tracing_subscriber::registry::LookupSpan;
@@ -245,9 +248,18 @@ where
             .format_event(ctx, Writer::new(&mut buffer), event)?;
 
         let ids = ctx.lookup_current().and_then(|span| {
-            let extensions = span.extensions();
-            let otel = extensions.get::<OtelData>()?;
-            Some((otel.trace_id()?.to_string(), otel.span_id()?.to_string()))
+            // `OtelData` became private in tracing-opentelemetry 0.34; this
+            // public accessor returns the span's OpenTelemetry context.
+            let otel_context = tracing::dispatcher::get_default(|dispatch| {
+                get_otel_context(&span.id(), dispatch)
+            })?;
+            let span_context = otel_context.span().span_context().clone();
+            span_context.is_valid().then(|| {
+                (
+                    span_context.trace_id().to_string(),
+                    span_context.span_id().to_string(),
+                )
+            })
         });
 
         let buffer = match ids {
@@ -325,6 +337,9 @@ pub fn init_telemetry(config: &TelemetryConfig) -> anyhow::Result<Option<SdkTrac
     // =========================================================================
     // CRITICAL: Composite Propagator for Knative Compatibility
     // =========================================================================
+    // Zipkin's B3 propagator is deprecated upstream, but Knative still uses
+    // B3 headers, so keep it alongside W3C TraceContext.
+    #[allow(deprecated)]
     let composite_propagator = TextMapCompositePropagator::new(vec![
         Box::new(TraceContextPropagator::new()), // W3C standard
         Box::new(B3Propagator::new()),           // Zipkin/Knative B3
@@ -335,14 +350,14 @@ pub fn init_telemetry(config: &TelemetryConfig) -> anyhow::Result<Option<SdkTrac
 
     // Build OTLP exporter if endpoint is configured
     let tracer_provider = if let Some(ref endpoint) = config.otlp_endpoint {
-        // OpenTelemetry 0.31: New exporter builder API, no runtime parameter needed
+        // OpenTelemetry 0.33: New exporter builder API, no runtime parameter needed
         let exporter = opentelemetry_otlp::SpanExporter::builder()
             .with_tonic()
             .with_endpoint(endpoint.as_str())
             .build()
             .map_err(|e| anyhow::anyhow!("Failed to create OTLP exporter: {}", e))?;
 
-        // OpenTelemetry 0.31: Use SdkTracerProvider, no runtime parameter for batch exporter
+        // OpenTelemetry 0.33: Use SdkTracerProvider, no runtime parameter for batch exporter
         let provider = SdkTracerProvider::builder()
             .with_sampler(sampler)
             .with_resource(
@@ -400,7 +415,7 @@ pub fn init_telemetry(config: &TelemetryConfig) -> anyhow::Result<Option<SdkTrac
 
 /// Shutdown telemetry gracefully
 ///
-/// OpenTelemetry 0.31: Explicitly shutdown the tracer provider instead of using global
+/// OpenTelemetry 0.33: Explicitly shutdown the tracer provider instead of using global
 pub fn shutdown_telemetry(provider: Option<SdkTracerProvider>) {
     if let Some(provider) = provider
         && let Err(e) = provider.shutdown()
@@ -418,6 +433,7 @@ mod tests {
     fn install_propagator() {
         static INIT: Once = Once::new();
         INIT.call_once(|| {
+            #[allow(deprecated)]
             global::set_text_map_propagator(TextMapCompositePropagator::new(vec![
                 Box::new(TraceContextPropagator::new()),
                 Box::new(B3Propagator::new()),

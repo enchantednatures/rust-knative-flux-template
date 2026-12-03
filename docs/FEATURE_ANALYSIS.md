@@ -405,9 +405,9 @@ This is a production-ready **Rust microservice template** designed for cloud-nat
 
 ### Observability Stack
 - **Tracing Framework**: tracing 0.1, tracing-subscriber 0.3
-- **OpenTelemetry**: opentelemetry 0.31, opentelemetry_sdk 0.31
-- **Trace Export**: opentelemetry-otlp 0.31 (gRPC/Tonic)
-- **B3 Propagation**: opentelemetry-zipkin 0.31
+- **OpenTelemetry**: opentelemetry 0.33, opentelemetry_sdk 0.33
+- **Trace Export**: opentelemetry-otlp 0.33 (gRPC/Tonic)
+- **B3 Propagation**: opentelemetry-zipkin 0.33
 - **Metrics**: metrics 0.21, metrics-exporter-prometheus 0.13
 
 ### Storage & Caching
