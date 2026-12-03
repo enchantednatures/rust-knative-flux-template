@@ -20,7 +20,7 @@ use opentelemetry_sdk::{Resource, propagation::TraceContextPropagator, trace::Sd
 #[allow(deprecated)]
 use opentelemetry_zipkin::Propagator as B3Propagator;
 use tracing::{Span, Subscriber};
-use tracing_opentelemetry::{OpenTelemetrySpanExt, OtelData};
+use tracing_opentelemetry::{OpenTelemetrySpanExt, get_otel_context};
 use tracing_subscriber::fmt::FmtContext;
 use tracing_subscriber::fmt::format::{Format, FormatEvent, FormatFields, Json, Writer};
 use tracing_subscriber::registry::LookupSpan;
@@ -248,9 +248,18 @@ where
             .format_event(ctx, Writer::new(&mut buffer), event)?;
 
         let ids = ctx.lookup_current().and_then(|span| {
-            let extensions = span.extensions();
-            let otel = extensions.get::<OtelData>()?;
-            Some((otel.trace_id()?.to_string(), otel.span_id()?.to_string()))
+            // `OtelData` became private in tracing-opentelemetry 0.34; this
+            // public accessor returns the span's OpenTelemetry context.
+            let otel_context = tracing::dispatcher::get_default(|dispatch| {
+                get_otel_context(&span.id(), dispatch)
+            })?;
+            let span_context = otel_context.span().span_context().clone();
+            span_context.is_valid().then(|| {
+                (
+                    span_context.trace_id().to_string(),
+                    span_context.span_id().to_string(),
+                )
+            })
         });
 
         let buffer = match ids {
@@ -424,6 +433,7 @@ mod tests {
     fn install_propagator() {
         static INIT: Once = Once::new();
         INIT.call_once(|| {
+            #[allow(deprecated)]
             global::set_text_map_propagator(TextMapCompositePropagator::new(vec![
                 Box::new(TraceContextPropagator::new()),
                 Box::new(B3Propagator::new()),
