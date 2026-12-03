@@ -72,6 +72,6 @@ fn create_test_storage() -> Operator {
         .bucket("data")
         .region("us-east-1");
 
-    Operator::new(builder).unwrap().finish()
+    Operator::new(builder).unwrap()
 }
 {%- endif %}

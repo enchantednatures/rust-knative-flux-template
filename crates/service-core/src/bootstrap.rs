@@ -122,7 +122,7 @@ pub fn init_s3(config: &S3Config) -> anyhow::Result<opendal::Operator> {
         .bucket(&config.bucket)
         .region(&config.region);
 
-    let storage = opendal::Operator::new(builder)?.finish();
+    let storage = opendal::Operator::new(builder)?;
     tracing::info!("S3-compatible storage initialized");
     Ok(storage)
 }

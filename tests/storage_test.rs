@@ -28,7 +28,7 @@ fn create_test_operator() -> Operator {
         .access_key_id("rustfsadmin")
         .secret_access_key("rustfsadmin");
 
-    Operator::new(builder).unwrap().finish()
+    Operator::new(builder).unwrap()
 }
 
 #[tokio::test]
