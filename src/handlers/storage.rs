@@ -5,7 +5,7 @@
 
 use axum::{Json, extract::State, http::StatusCode};
 use serde::{Deserialize, Serialize};
-use tracing::instrument;
+use tracing::{Instrument, instrument};
 use utoipa::ToSchema;
 
 use crate::{error::AppError, state::AppState};
@@ -46,7 +46,12 @@ pub struct StorageExampleResponse {
         (status = 500, description = "Storage operation failed")
     )
 )]
-#[instrument(skip(state), fields(s3_key = tracing::field::Empty), err)]
+#[instrument(
+    name = "handler.storage_example",
+    skip(state),
+    fields(s3_key = tracing::field::Empty, s3_bytes = tracing::field::Empty),
+    err
+)]
 pub async fn storage_example(
     State(state): State<AppState>,
 ) -> Result<(StatusCode, Json<StorageExampleResponse>), AppError> {
@@ -58,22 +63,33 @@ pub async fn storage_example(
     };
 
     let key = format!("test/{}.json", test_data.test_id);
-    tracing::Span::current().record("s3_key", key.as_str());
     let json_bytes = serde_json::to_vec(&test_data)
         .map_err(|e| AppError::Internal(format!("Serialization failed: {}", e)))?;
     let write_size = json_bytes.len();
 
+    tracing::Span::current().record("s3_key", key.as_str());
+    tracing::Span::current().record("s3_bytes", write_size);
+
     // Write to S3
+    let write_span = tracing::info_span!(
+        "s3.put_object",
+        otel.kind = "client",
+        s3.key = %key,
+        s3.object.size = write_size
+    );
     state
         .storage
         .write(&key, json_bytes)
+        .instrument(write_span)
         .await
         .map_err(|e| AppError::Internal(format!("S3 write failed: {}", e)))?;
 
     // Read back from S3
+    let read_span = tracing::info_span!("s3.get_object", otel.kind = "client", s3.key = %key);
     let retrieved = state
         .storage
         .read(&key)
+        .instrument(read_span)
         .await
         .map_err(|e| AppError::Internal(format!("S3 read failed: {}", e)))?;
 
@@ -90,9 +106,11 @@ pub async fn storage_example(
     );
 
     // Cleanup: delete test file
+    let delete_span = tracing::info_span!("s3.delete_object", otel.kind = "client", s3.key = %key);
     state
         .storage
         .delete(&key)
+        .instrument(delete_span)
         .await
         .map_err(|e| AppError::Internal(format!("S3 delete failed: {}", e)))?;
 
@@ -105,36 +123,52 @@ pub async fn storage_example(
         let broker_url = publisher.config.broker_url.clone();
         let topic = publisher.config.topic.clone();
 
-        tokio::spawn(async move {
-            let event = crate::handlers::kafka::create_dummy_event(
-                &publisher.config,
-                "/api/v1/storage/example",
-            );
-            let event_id = event.id().to_string();
+        let mut event = crate::handlers::kafka::create_dummy_event(
+            &publisher.config,
+            "/api/v1/storage/example",
+        );
+        let event_id = event.id().to_string();
 
-            match publisher.publish(&event).await {
-                Ok((partition, offset)) => {
-                    tracing::debug!(
-                        event_id = %event_id,
-                        partition = partition,
-                        offset = offset,
-                        "Storage operation event published to Kafka"
-                    );
-                }
-                Err(e) => {
-                    let (error_type, error_context) = e.context();
-                    tracing::error!(
-                        error = %e,
-                        error_type = %error_type,
-                        error_context = %error_context,
-                        event_id = %event_id,
-                        broker = %broker_url,
-                        topic = %topic,
-                        "Failed to publish storage operation event to Kafka"
-                    );
+        // Keep the publish inside the request trace even though it runs after
+        // the response has been produced.
+        let publish_span = tracing::info_span!(
+            "kafka.publish_task",
+            otel.kind = "producer",
+            messaging.system = "kafka",
+            messaging.destination.name = %topic,
+            messaging.operation.type = "publish",
+            event_id = %event_id,
+        );
+
+        tokio::spawn(
+            async move {
+                event.traceparent = crate::observability::current_traceparent();
+
+                match publisher.publish(&event).await {
+                    Ok((partition, offset)) => {
+                        tracing::debug!(
+                            event_id = %event_id,
+                            partition = partition,
+                            offset = offset,
+                            "Storage operation event published to Kafka"
+                        );
+                    }
+                    Err(e) => {
+                        let (error_type, error_context) = e.context();
+                        tracing::error!(
+                            error = %e,
+                            error_type = %error_type,
+                            error_context = %error_context,
+                            event_id = %event_id,
+                            broker = %broker_url,
+                            topic = %topic,
+                            "Failed to publish storage operation event to Kafka"
+                        );
+                    }
                 }
             }
-        });
+            .instrument(publish_span),
+        );
     }
     {%- endif %}
 

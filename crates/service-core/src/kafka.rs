@@ -151,25 +151,43 @@ impl KafkaPublisher {
     ///
     /// Result containing partition and offset, or error
     #[tracing::instrument(
+        name = "kafka.publish",
         skip(self, event),
         fields(
+            otel.kind = "producer",
+            messaging.system = "kafka",
+            messaging.destination.name = %self.config.topic,
+            messaging.operation.type = "publish",
             event_id = %event.id(),
-            topic = %self.config.topic,
             event_type = %event.type_(),
-            source = %event.source()
+            source = %event.source(),
+            partition = tracing::field::Empty,
+            offset = tracing::field::Empty
         ),
         err(Debug)
     )]
     pub async fn publish(&self, event: &CloudEvent) -> Result<(i32, i64), KafkaError> {
+        use rdkafka::message::{Header, OwnedHeaders};
         use rdkafka::producer::FutureRecord;
 
         let start = Instant::now();
         let json = event.to_json_bytes()?;
 
+        // Propagate the producing span through Kafka-native headers so
+        // consumers can continue the trace without parsing the event body.
+        let mut headers = OwnedHeaders::new();
+        if let Some(traceparent) = event.traceparent.as_deref() {
+            headers = headers.insert(Header {
+                key: "traceparent",
+                value: Some(traceparent),
+            });
+        }
+
         let event_id = event.id().to_string();
         let record = FutureRecord::to(&self.config.topic)
             .key(&event_id)
-            .payload(&json);
+            .payload(&json)
+            .headers(headers);
 
         let result = self
             .producer

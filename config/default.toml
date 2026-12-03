@@ -11,6 +11,7 @@ url = "redis://localhost:6379"
 [telemetry]
 service_name = "{{ project_name | kebab_case }}"
 log_level = "info"
+sampler = "parentbased_always_on"
 # otlp_endpoint = "http://otel-collector:4317"  # Optional
 
 {% if feature_s3 %}

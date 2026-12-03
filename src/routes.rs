@@ -8,7 +8,6 @@ use axum::{
     routing::{get, post},
 };
 use metrics::counter;
-use tower::ServiceBuilder;
 use tower_governor::GovernorLayer;
 use tower_governor::governor::GovernorConfigBuilder;
 use tower_http::trace::TraceLayer;
@@ -20,6 +19,7 @@ use crate::handlers::{api, events, health};
 use crate::handlers::stream;
 {%- endif %}
 use crate::middleware::{request_id_middleware, security_headers_middleware};
+use crate::observability;
 use crate::state::AppState;
 
 #[derive(OpenApi)]
@@ -80,7 +80,6 @@ struct ApiDoc;
 async fn metrics_middleware(req: Request<Body>, next: Next) -> axum::response::Response {
     let counter = counter!("http_requests_total");
     counter.increment(1);
-    tracing::debug!("HTTP request counted");
     next.run(req).await
 }
 
@@ -109,14 +108,18 @@ pub fn create_router(state: AppState) -> Router {
         .nest("/api/v1", api_routes)
         // OpenAPI documentation
         .merge(SwaggerUi::new("/swagger-ui").url("/api-docs/openapi.json", ApiDoc::openapi()))
-        // Add request ID propagation middleware (first to capture request ID)
-        .layer(axum::middleware::from_fn(request_id_middleware))
-        // Add security headers middleware
+        // Innermost: request counts run inside the HTTP span.
+        .layer(axum::middleware::from_fn(metrics_middleware))
+        // Security headers run inside the HTTP span as well.
         .layer(axum::middleware::from_fn(security_headers_middleware))
-        // Add simple metrics middleware (records HTTP request counts)
-        .layer(ServiceBuilder::new().layer(axum::middleware::from_fn(metrics_middleware)))
-        // Add tracing middleware
-        .layer(TraceLayer::new_for_http())
+        // The HTTP span is the root of every request trace.
+        .layer(
+            TraceLayer::new_for_http()
+                .make_span_with(|request: &Request<Body>| observability::make_http_span(request))
+                .on_response(observability::on_http_response),
+        )
+        // Outermost: generate/propagate x-request-id before the span is built.
+        .layer(axum::middleware::from_fn(request_id_middleware))
         .with_state(state)
 }
 

@@ -393,6 +393,47 @@ pub async fn storage_op() -> Result<(), AppError> {
 - Error logging with additional context
 - Business-significant events (not just function entry/exit)
 
+### Sub-spans with `.instrument()`
+
+`#[instrument]` only covers functions in this repository. Third-party futures
+(sqlx queries, OpenDAL operations, Redis commands, rdkafka sends) cannot be
+annotated, so create a child span and instrument the future:
+
+```rust
+use tracing::Instrument;
+
+let span = tracing::info_span!(
+    "db.upsert_item",
+    otel.kind = "client",
+    db.system.name = "postgresql",
+    db.operation.name = "upsert",
+    db.collection.name = "items",
+);
+sqlx::query_as::<_, Item>("...")
+    .bind(&key)
+    .fetch_one(pool)
+    .instrument(span)
+    .await?;
+```
+
+Rules for new endpoints:
+
+- The `http.request` root span is created once by `TraceLayer` +
+  `observability::make_http_span`. Do not create another request span.
+- Name handler spans `handler.<name>` and dependency spans
+  `<system>.<operation>` (for example `db.get_item`, `s3.put_object`,
+  `kafka.publish_task`).
+- `tokio::spawn` does not inherit the current span. Create the child span
+  **before** spawning and call `.instrument(span)` on the spawned future.
+- Declare fields that are recorded after span creation with
+  `tracing::field::Empty` (for example `request_id`, `partition`, `offset`).
+- Use OpenTelemetry semantic-convention field names where they exist
+  (`http.request.method`, `url.path`, `db.system.name`, `messaging.system`).
+- Do not log full request or event payloads in span fields; record sizes or
+  identifiers instead.
+- `/metrics` is excluded from tracing. Health dependency checks are emitted at
+  debug level; handler and user-facing dependency spans are info level.
+
 ## Testing Patterns
 
 ```rust

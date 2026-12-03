@@ -17,6 +17,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   supports `--check`/`make ci-secrets-check`, `--dry-run`, `--optional`, and
   falls back to the origin remote when the template's `github_org`/
   `github_repo` values are placeholders.
+- Endpoint tracing sub-spans. Every request now has an `http.request` root span
+  (`TraceLayer` + `observability::make_http_span`) that extracts incoming
+  W3C/B3 context, records `x-request-id`, `http.route`, and the response
+  status, and excludes `/metrics`. Handler spans are children of the request
+  span, and sqlx, OpenDAL, Redis, and Kafka operations are wrapped with
+  `.instrument()` (`db.*`, `s3.*`, `redis.ping`, `kafka.publish`). Spawned
+  Kafka publishes are instrumented before `tokio::spawn` instead of creating
+  detached root traces. Also adds `telemetry.sampler`
+  (`APP__TELEMETRY__SAMPLER`), `trace_id`/`span_id` fields in JSON logs,
+  CloudEvent `traceparent` propagation plus a Kafka `traceparent` record
+  header, Knative `config-tracing` wiring for local dev, and span-hierarchy
+  regression tests.
 - `workload_type` prompt (`Knative` default, `Deployment` alternative) for
   long-lived services such as WebSockets and SSE. Deployment mode renders an
   `apps/v1 Deployment`, a core Service, and an optional PodDisruptionBudget

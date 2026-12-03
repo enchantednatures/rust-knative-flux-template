@@ -16,6 +16,7 @@ pub struct Pong {
 
 /// CloudEvents echo handler used as the Knative KafkaSource sink.
 #[instrument(
+    name = "event.handle",
     skip(event),
     fields(
         event_id = %event.id(),

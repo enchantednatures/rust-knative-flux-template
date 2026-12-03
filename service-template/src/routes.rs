@@ -2,7 +2,6 @@ use std::sync::Arc;
 
 use axum::{Router, body::Body, http::Request, middleware::Next, routing};
 use metrics::counter;
-use tower::ServiceBuilder;
 use tower_governor::GovernorLayer;
 use tower_governor::governor::GovernorConfigBuilder;
 use tower_http::trace::TraceLayer;
@@ -15,6 +14,7 @@ use crate::handlers::events;
 {%- endif %}
 use service_core::health;
 use service_core::middleware::{request_id_middleware, security_headers_middleware};
+use service_core::observability;
 use service_core::state::AppState;
 
 #[derive(OpenApi)]
@@ -77,10 +77,16 @@ pub fn create_router(state: AppState) -> Router {
         // Versioned API
         .nest("/api/v1", api_routes)
         .merge(SwaggerUi::new("/swagger-ui").url("/api-docs/openapi.json", ApiDoc::openapi()))
-        .layer(axum::middleware::from_fn(request_id_middleware))
+        // Innermost: metrics run inside the HTTP span.
+        .layer(axum::middleware::from_fn(metrics_middleware))
         .layer(axum::middleware::from_fn(security_headers_middleware))
-        .layer(ServiceBuilder::new().layer(axum::middleware::from_fn(metrics_middleware)))
-        .layer(TraceLayer::new_for_http())
+        .layer(
+            TraceLayer::new_for_http()
+                .make_span_with(|request: &Request<Body>| observability::make_http_span(request))
+                .on_response(observability::on_http_response),
+        )
+        // Outermost: generate/propagate x-request-id before the span is built.
+        .layer(axum::middleware::from_fn(request_id_middleware))
         .with_state(state)
 }
 

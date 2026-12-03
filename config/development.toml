@@ -3,6 +3,7 @@
 [telemetry]
 service_name = "{{ project_name | kebab_case }}-dev"
 log_level = "debug"
+sampler = "always"
 otlp_endpoint = "http://localhost:4317"
 
 {% if feature_s3 %}

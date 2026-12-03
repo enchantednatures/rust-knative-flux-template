@@ -117,6 +117,11 @@ if ! wait_for_pods observability app=prometheus 300; then
   exit 1
 fi
 
+# Connect Knative's own traces (activator/queue-proxy/eventing adapters) to the
+# collector's Zipkin receiver. Skipped when Knative is not installed.
+echo -e "${YELLOW}→${NC} Configuring Knative infrastructure tracing..."
+bash "${SCRIPT_DIR}/configure-knative-tracing.sh"
+
 echo ""
 echo -e "${GREEN}✓ Observability stack deployed successfully${NC}"
 kubectl get pods -n observability

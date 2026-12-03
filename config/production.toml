@@ -3,6 +3,7 @@
 [telemetry]
 service_name = "{{ project_name | kebab_case }}-prod"
 log_level = "info"
+sampler = "parentbased_always_on"
 otlp_endpoint = "http://otel-collector.observability.svc.cluster.local:4317"
 
 {% if feature_s3 %}

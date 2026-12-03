@@ -5,7 +5,7 @@ use axum::{
     response::IntoResponse,
 };
 use serde::{Deserialize, Serialize};
-use tracing::instrument;
+use tracing::{Instrument, instrument};
 use utoipa::ToSchema;
 
 use crate::state::AppState;
@@ -29,7 +29,7 @@ pub struct HealthResponse {
         (status = 200, description = "Service is alive", body = HealthResponse)
     )
 )]
-#[instrument(level = "debug")]
+#[instrument(name = "health.liveness", level = "debug")]
 pub async fn liveness() -> Json<HealthResponse> {
     Json(HealthResponse {
         status: "alive".into(),
@@ -55,14 +55,24 @@ pub async fn liveness() -> Json<HealthResponse> {
         (status = 503, description = "Service unavailable", body = HealthResponse)
     )
 )]
-#[instrument(level = "debug", skip(state))]
+#[instrument(name = "health.readiness", level = "debug", skip(state))]
 pub async fn readiness(
     State(state): State<AppState>,
 ) -> Result<Json<HealthResponse>, (StatusCode, Json<HealthResponse>)> {
     // Clone the multiplexed connection (cheap operation)
     let mut conn = state.redis.clone();
 
-    if let Err(e) = redis::cmd("PING").query_async::<_, String>(&mut conn).await {
+    let redis_span = tracing::debug_span!(
+        "redis.ping",
+        otel.kind = "client",
+        db.system.name = "redis",
+        db.operation.name = "PING"
+    );
+    if let Err(e) = redis::cmd("PING")
+        .query_async::<_, String>(&mut conn)
+        .instrument(redis_span)
+        .await
+    {
         tracing::error!(error = %e, "Redis health check failed");
         return Err((
             StatusCode::SERVICE_UNAVAILABLE,
@@ -79,7 +89,18 @@ pub async fn readiness(
         // kubelet's own timeout.
         if let Some(pool) = &state.postgres {
             let ping = sqlx::query_scalar::<_, i32>("SELECT 1").fetch_one(pool.as_ref());
-            match tokio::time::timeout(std::time::Duration::from_secs(2), ping).await {
+            let postgres_span = tracing::debug_span!(
+                "postgres.ping",
+                otel.kind = "client",
+                db.system.name = "postgresql",
+                db.operation.name = "SELECT"
+            );
+            match tokio::time::timeout(
+                std::time::Duration::from_secs(2),
+                ping.instrument(postgres_span),
+            )
+            .await
+            {
                 Ok(Ok(_)) => {}
                 Ok(Err(e)) => {
                     tracing::error!(error = %e, "PostgreSQL health check failed");
@@ -106,8 +127,14 @@ pub async fn readiness(
     #[cfg(feature = "kafka")]
     {
         // If Kafka publishing is enabled, also check broker connectivity
+        let kafka_span = tracing::debug_span!(
+            "kafka.metadata",
+            otel.kind = "client",
+            messaging.system = "kafka",
+            messaging.operation.type = "metadata"
+        );
         if let Some(publisher) = &state.kafka_publisher
-            && let Err(e) = publisher.health_check().await
+            && let Err(e) = publisher.health_check().instrument(kafka_span).await
         {
             tracing::error!(error = %e, "Kafka health check failed");
             return Err((
@@ -139,15 +166,8 @@ pub async fn readiness(
         (status = 200, description = "Prometheus metrics", content_type = "text/plain; version=0.0.4")
     )
 )]
-#[instrument(level = "info", skip(state))]
 pub async fn metrics(State(state): State<AppState>) -> impl IntoResponse {
     let metrics_text = state.metrics_handle.render();
-
-    tracing::info!(
-        metrics_length = metrics_text.len(),
-        has_content = !metrics_text.is_empty(),
-        "Rendering Prometheus metrics"
-    );
 
     (
         StatusCode::OK,

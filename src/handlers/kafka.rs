@@ -24,7 +24,11 @@ pub fn create_dummy_event(config: &KafkaConfig, source: impl Into<String>) -> Cl
         "timestamp": chrono::Utc::now().to_rfc3339()
     });
 
-    CloudEvent::new(config.event_name.clone(), source.into(), Some(dummy_data))
+    let mut event = CloudEvent::new(config.event_name.clone(), source.into(), Some(dummy_data));
+    // Propagate the active trace into the event body; `publish` also mirrors
+    // this value into a Kafka record header.
+    event.traceparent = crate::observability::current_traceparent();
+    event
 }
 
 #[cfg(test)]

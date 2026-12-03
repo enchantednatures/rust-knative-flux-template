@@ -31,7 +31,7 @@ pub struct HelloResponse {
         (status = 400, description = "Invalid input", body = crate::error::ValidationErrorResponse)
     )
 )]
-#[instrument(level = "debug", skip(query), fields(handler = "hello", name = ?query.name))]
+#[instrument(name = "handler.hello", skip(query), fields(requested_name = ?query.name))]
 pub async fn hello(Query(query): Query<HelloQuery>) -> Result<Json<HelloResponse>, AppError> {
     let name = query
         .name
