@@ -15,6 +15,9 @@ use opentelemetry::{Context, global, trace::TracerProvider};
 use opentelemetry_otlp::WithExportConfig;
 use opentelemetry_sdk::trace::Sampler;
 use opentelemetry_sdk::{Resource, propagation::TraceContextPropagator, trace::SdkTracerProvider};
+// Zipkin's B3 propagator is deprecated upstream in favour of OTLP, but Knative
+// still injects B3 headers, so the propagator remains required here.
+#[allow(deprecated)]
 use opentelemetry_zipkin::Propagator as B3Propagator;
 use tracing::{Span, Subscriber};
 use tracing_opentelemetry::{OpenTelemetrySpanExt, OtelData};
@@ -325,6 +328,9 @@ pub fn init_telemetry(config: &TelemetryConfig) -> anyhow::Result<Option<SdkTrac
     // =========================================================================
     // CRITICAL: Composite Propagator for Knative Compatibility
     // =========================================================================
+    // Zipkin's B3 propagator is deprecated upstream, but Knative still uses
+    // B3 headers, so keep it alongside W3C TraceContext.
+    #[allow(deprecated)]
     let composite_propagator = TextMapCompositePropagator::new(vec![
         Box::new(TraceContextPropagator::new()), // W3C standard
         Box::new(B3Propagator::new()),           // Zipkin/Knative B3
