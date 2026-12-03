@@ -44,6 +44,9 @@ A production-ready Rust microservice for {% if workload_type == "Deployment" %}l
 - 🏃 **Self-Hosted Runners**: ARC runner scale set with a Docker-in-Docker sidecar
 {%- endif %}
 - 🔍 **Observability**: OpenTelemetry instrumentation with Jaeger and Prometheus
+{%- if feature_grafana_dashboards %}
+- 📈 **Grafana Dashboard**: A feature-aware dashboard provisioned through a labeled ConfigMap
+{%- endif %}
 - 🔄 **GitOps Ready**: FluxCD manifests for automated deployments
 {%- if feature_cluster_smoke %}
 - 🩺 **Post-Deploy Smoke Tests**: CI verifies the live {% if workload_type == "Deployment" %}Deployment{% else %}revision{% endif %} and endpoints after merge
@@ -79,7 +82,7 @@ mode does not need Knative.
 
 The local environment is a Kind cluster with a local container registry{% if workload_type == "Knative" %},
 Knative Serving{% endif %}, Redis{% if feature_s3 %}, RustFS{% endif %}{% if feature_postgres %}, CloudNativePG{% endif %}{% if event_source_kafka or feature_kafka %}, Kafka{% endif %} and the
-observability stack (Jaeger, Prometheus, OTel Collector).
+observability stack (Jaeger, Prometheus, OTel Collector{% if feature_grafana_dashboards %}, Grafana{% endif %}).
 
 ```bash
 # Create the cluster and deploy everything (takes a few minutes the first time)
@@ -94,6 +97,9 @@ make dev-forward
 | Application | http://localhost:8080 |
 | Jaeger UI | http://localhost:16686 |
 | Prometheus | http://localhost:9090 |
+{%- if feature_grafana_dashboards %}
+| Grafana | http://localhost:3000 (`admin` / `admin`) |
+{%- endif %}
 {%- if feature_s3 %}
 | RustFS API | http://localhost:9000 |
 | RustFS console | http://localhost:9001 (`rustfsadmin` / `rustfsadmin`, local dev only) |
@@ -476,9 +482,10 @@ Kellnr token is a BuildKit secret and is never written into an image layer.
 ## Observability
 
 - **Traces**: OTLP → Jaeger, B3 headers propagated through {% if workload_type == "Knative" %}Knative and {% endif %}Kafka.
-- **Metrics**: Prometheus scrapes `/metrics` (HTTP latency, Redis, {% if feature_kafka %}publisher and {% endif %}{% if workload_type == "Knative" %}Knative{% else %}stream{% endif %} metrics).
+- **Metrics**: Prometheus scrapes `/metrics` (HTTP request rate, status, and latency{% if feature_kafka %}, Kafka publisher{% endif %}{% if workload_type == "Deployment" %}, and streaming{% endif %} metrics).
 - **Logs**: structured `tracing` output with request IDs.
-
+{% if feature_grafana_dashboards %}- **Dashboards**: a generated Grafana dashboard is provisioned via a labeled ConfigMap; see `docs/GRAFANA_DASHBOARDS.md`.
+{% endif %}
 See `docs/MONITORING.md` and `docs/RUNBOOKS.md`.
 
 ## Troubleshooting

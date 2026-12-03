@@ -29,6 +29,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   CloudEvent `traceparent` propagation plus a Kafka `traceparent` record
   header, Knative `config-tracing` wiring for local dev, and span-hierarchy
   regression tests.
+- `feature_grafana_dashboards` prompt (default `false`). When enabled, the
+  template renders `deploy/components/grafana-dashboards`: a ConfigMap labeled
+  `grafana_dashboard: "1"` containing a service dashboard whose panels are
+  feature-gated for Kafka, bucket notifications, scheduled work, and the
+  Deployment/SSE workload. The dev stack gains
+  `deploy/dev/observability/grafana.yaml` (Grafana 11 + `k8s-sidecar`), with
+  `make dev-forward` exposing http://localhost:3000, and
+  `docs/GRAFANA_DASHBOARDS.md` documents the sidecar, operator, and managed
+  Grafana paths.
+- HTTP metrics now carry a `status` label, and the app records
+  `http_request_duration_seconds` as a true Prometheus histogram (explicit
+  buckets in `service-core`) so `histogram_quantile` and the generated dashboard
+  work. `scheduled_events_received_total` is recorded for cron ticks.
 - `workload_type` prompt (`Knative` default, `Deployment` alternative) for
   long-lived services such as WebSockets and SSE. Deployment mode renders an
   `apps/v1 Deployment`, a core Service, and an optional PodDisruptionBudget

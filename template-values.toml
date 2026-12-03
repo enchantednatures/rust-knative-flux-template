@@ -18,6 +18,7 @@ feature_cron = false
 feature_flagger = false
 feature_gha_runner = false
 feature_cluster_smoke = false
+feature_grafana_dashboards = false
 enable_image_updates = false
 target_namespace = "default"
 github_org = "your-org"

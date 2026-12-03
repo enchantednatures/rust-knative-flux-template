@@ -19,6 +19,9 @@ components:
   {% if feature_postgres %}
   - ../../components/postgres
   {% endif %}
+  {% if feature_grafana_dashboards %}
+  - ../../components/grafana-dashboards
+  {% endif %}
 
 patches:
   - target:

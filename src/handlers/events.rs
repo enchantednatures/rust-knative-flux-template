@@ -94,6 +94,7 @@ pub async fn handle_event(event: CloudEvent<serde_json::Value>) -> Response {
 async fn handle_scheduled_event(event: CloudEvent<serde_json::Value>) -> Response {
     // The cron payload is committed configuration (not a secret). It is also
     // the contract the scheduled-work E2E uses to locate this run's sentinel.
+    metrics::counter!("scheduled_events_received_total").increment(1);
     info!(
         event_id = %event.id(),
         event_type = %event.r#type(),

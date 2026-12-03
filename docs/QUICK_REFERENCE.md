@@ -145,6 +145,8 @@ cargo run
 # View observability
 # Jaeger: http://localhost:16686
 # Prometheus: http://localhost:9090
+{% if feature_grafana_dashboards %}# Grafana: http://localhost:3000 (admin/admin)
+{% endif %}
 ```
 
 ## Documentation Files
@@ -155,6 +157,9 @@ cargo run
 - **LONG_RUNNING_WORKLOADS.md** - Deployment values, ingress, and SSE
 {% endif %}
 - **MONITORING.md** - Observability setup and dashboards
+{% if feature_grafana_dashboards %}
+- **GRAFANA_DASHBOARDS.md** - Dashboard provisioning and customization
+{% endif %}
 {% if event_source_kafka and workload_type == "Knative" %}
 - **KAFKA_EVENTING.md** - Event-driven architecture guide
 {% endif %}

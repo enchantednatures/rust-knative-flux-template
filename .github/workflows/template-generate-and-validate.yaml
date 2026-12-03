@@ -105,6 +105,7 @@ jobs:
             feature_kafka: "true"
             feature_postgres: "true"
             feature_flagger: "true"
+            feature_grafana_dashboards: "true"
             event_source_kafka: "true"
             feature_cron: "false"
             enable_image_updates: "false"
@@ -114,6 +115,7 @@ jobs:
             feature_kafka: "true"
             feature_postgres: "true"
             feature_flagger: "true"
+            feature_grafana_dashboards: "true"
             event_source_kafka: "true"
             feature_cron: "false"
             enable_image_updates: "true"
@@ -237,6 +239,7 @@ jobs:
           feature_kafka = ${{ matrix.feature_kafka }}
           feature_postgres = ${{ matrix.feature_postgres }}
           feature_flagger = ${{ matrix.feature_flagger }}
+          feature_grafana_dashboards = ${{ matrix.feature_grafana_dashboards || 'false' }}
           event_source_kafka = ${{ matrix.event_source_kafka }}
           feature_cron = ${{ matrix.feature_cron }}
           enable_image_updates = ${{ matrix.enable_image_updates }}
@@ -724,6 +727,92 @@ jobs:
             || { echo "FAIL: operator metricsServer not templated"; exit 1; }
 
           echo "Flagger per-env metric gate validation passed"
+        shell: bash
+
+      - name: Validate Grafana dashboard artifacts
+        if: matrix.feature_grafana_dashboards == 'true'
+        run: |
+          set -euo pipefail
+          cd "$GENERATED_DIR"
+
+          [ -d deploy/components/grafana-dashboards ] \
+            || { echo "FAIL: grafana-dashboards component missing"; exit 1; }
+          [ -f deploy/dev/observability/grafana.yaml ] \
+            || { echo "FAIL: dev Grafana manifest missing"; exit 1; }
+          grep -q 'grafana-dashboards' deploy/overlays/dev/kustomization.yaml \
+            || { echo "FAIL: dev overlay does not include the dashboard component"; exit 1; }
+          grep -q 'grafana.yaml' deploy/dev/observability/kustomization.yaml \
+            || { echo "FAIL: dev observability does not include Grafana"; exit 1; }
+
+          python3 - <<'PY'
+          import json
+          import subprocess
+          import yaml
+
+          project = "example-app-all-features"
+          rendered = subprocess.check_output(
+              ["kubectl", "kustomize", "deploy/overlays/dev"], text=True
+          )
+          docs = [d for d in yaml.safe_load_all(rendered) if d]
+          dashboards = [
+              d for d in docs
+              if d.get("kind") == "ConfigMap"
+              and d.get("metadata", {}).get("labels", {}).get("grafana_dashboard") == "1"
+          ]
+          assert len(dashboards) == 1, f"expected 1 dashboard ConfigMap, got {len(dashboards)}"
+
+          data = dashboards[0]["data"]
+          key = f"{project}-overview.json"
+          assert key in data, f"missing dashboard key {key}: {list(data)}"
+          dashboard = json.loads(data[key])
+          assert dashboard["title"] == f"{project} Overview", dashboard["title"]
+          assert dashboard["uid"] == f"{project}-overview", dashboard["uid"]
+
+          titles = [panel["title"] for panel in dashboard["panels"]]
+          for expected in (
+              "Requests / second",
+              "5xx error ratio",
+              "Request latency percentiles",
+              "Request rate by status",
+              "Kafka events published / second",
+              "Kafka publish p99 (ms)",
+          ):
+              assert expected in titles, f"missing panel {expected!r}: {titles}"
+
+          # feature_cron is false in this scenario and the workload is Knative,
+          # so the Deployment-only and cron panels must not be rendered.
+          assert "Active SSE connections" not in titles, titles
+          assert "Scheduled events / second" not in titles, titles
+          print("✓ Grafana dashboard JSON, panel gating, and ConfigMap label validated")
+          PY
+
+          kubectl kustomize deploy/dev/observability > /tmp/dev-observability.yaml
+          grep -q 'name: grafana$' /tmp/dev-observability.yaml \
+            || { echo "FAIL: Grafana missing from dev observability render"; exit 1; }
+          grep -q 'kiwigrid/k8s-sidecar' /tmp/dev-observability.yaml \
+            || { echo "FAIL: Grafana dashboard sidecar missing"; exit 1; }
+          grep -q 'grafana_dashboard' /tmp/dev-observability.yaml \
+            || { echo "FAIL: sidecar label selector missing"; exit 1; }
+        shell: bash
+
+      - name: Assert no Grafana residue when disabled
+        if: matrix.feature_grafana_dashboards != 'true'
+        run: |
+          set -euo pipefail
+          cd "$GENERATED_DIR"
+
+          [ ! -d deploy/components/grafana-dashboards ] \
+            || { echo "FAIL: grafana-dashboards component shipped when disabled"; exit 1; }
+          [ ! -f deploy/dev/observability/grafana.yaml ] \
+            || { echo "FAIL: dev Grafana shipped when disabled"; exit 1; }
+          ! grep -q 'grafana-dashboards' deploy/overlays/dev/kustomization.yaml \
+            || { echo "FAIL: disabled dashboard component still referenced by the overlay"; exit 1; }
+          ! grep -q 'grafana.yaml' deploy/dev/observability/kustomization.yaml \
+            || { echo "FAIL: disabled Grafana still referenced by the observability kustomization"; exit 1; }
+          [ ! -f docs/GRAFANA_DASHBOARDS.md ] \
+            || { echo "FAIL: GRAFANA_DASHBOARDS.md shipped when disabled"; exit 1; }
+
+          echo "✓ no Grafana residue (feature_grafana_dashboards=false)"
         shell: bash
 
       - name: Validate Deployment workload render
@@ -1344,6 +1433,62 @@ jobs:
           grep -q 'test-app-full-events-dlq' /tmp/overlay-dev.yaml \
             || { echo "FAIL: dev overlay dropped the DLQ postRenderer target"; exit 1; }
           echo "✓ overlay render assertions passed"
+        shell: bash
+
+      - name: Validate Grafana dashboard render
+        run: |
+          set -euo pipefail
+          cd "$GENERATED_DIR"
+
+          python3 - <<'PY'
+          import json
+          import yaml
+
+          project = "test-app-full"
+          with open("/tmp/overlay-dev.yaml", encoding="utf-8") as handle:
+              docs = [d for d in yaml.safe_load_all(handle) if d]
+
+          dashboards = [
+              d for d in docs
+              if d.get("kind") == "ConfigMap"
+              and d.get("metadata", {}).get("labels", {}).get("grafana_dashboard") == "1"
+          ]
+          assert len(dashboards) == 1, f"expected 1 dashboard ConfigMap, got {len(dashboards)}"
+
+          config_map = dashboards[0]
+          assert config_map["metadata"]["namespace"] == "default", config_map["metadata"].get("namespace")
+          key = f"{project}-overview.json"
+          assert key in config_map["data"], list(config_map["data"])
+          dashboard = json.loads(config_map["data"][key])
+
+          assert dashboard["title"] == f"{project} Overview"
+          assert dashboard["uid"] == f"{project}-overview"
+          titles = [panel["title"] for panel in dashboard["panels"]]
+          for expected in (
+              "Requests / second",
+              "5xx error ratio",
+              "Request latency percentiles",
+              "Kafka events published / second",
+              "Scheduled events / second",
+          ):
+              assert expected in titles, f"missing panel {expected!r}: {titles}"
+          assert "Active SSE connections" not in titles, titles
+
+          # The raw dashboard JSON must not contain unrendered Liquid tags.
+          for token in ("{%", "{{ project_name", "{{ crate_name"):
+              assert token not in json.dumps(dashboard), token
+
+          print("✓ full-stack Grafana dashboard renders with feature-gated panels")
+          PY
+
+          kubectl kustomize deploy/dev/observability > /tmp/observability-grafana.yaml
+          grep -q 'name: grafana$' /tmp/observability-grafana.yaml \
+            || { echo "FAIL: Grafana Deployment/Service missing from dev observability"; exit 1; }
+          grep -q 'kiwigrid/k8s-sidecar' /tmp/observability-grafana.yaml \
+            || { echo "FAIL: dashboard sidecar missing from dev Grafana"; exit 1; }
+          grep -q 'NAMESPACE' /tmp/observability-grafana.yaml \
+            || { echo "FAIL: sidecar namespace watch not rendered"; exit 1; }
+          echo "✓ dev Grafana sidecar wiring rendered"
         shell: bash
 
       - name: Assert Kind overlay tolerates external-S3 projects

@@ -82,6 +82,9 @@ feature_kafka = { prompt = "Enable Kafka event publishing?", type = "bool", defa
 feature_flagger = { prompt = "Enable Flagger canary deployments? (Knative workload only; ignored for Deployment)", type = "bool", default = false }
 feature_gha_runner = { prompt = "Enable GitHub Actions self-hosted runner (ARC scale set)?", type = "bool", default = false }
 feature_cluster_smoke = { prompt = "Verify deployments on a real cluster after CI (smoke workflow)?", type = "bool", default = false }
+# Emits a labeled ConfigMap with a service dashboard plus a dev Grafana that
+# loads it through the k8s-sidecar (the kube-prometheus-stack contract).
+feature_grafana_dashboards = { prompt = "Generate a Grafana dashboard (labeled ConfigMap for a Grafana sidecar)?", type = "bool", default = false }
 event_source_kafka = { prompt = "Enable Kafka event source (consumer)? (Knative workload only; ignored for Deployment)", type = "bool", default = false }
 # Scheduled work uses a Knative PingSource because CronJobSource was removed in
 # Knative Eventing v0.14. The PingSource event type is fixed at
@@ -352,6 +355,13 @@ smoke_environment = { prompt = "Environment to verify after CI (dev, staging, pr
 [conditional.'!feature_cluster_smoke']
 ignore = [
   ".github/workflows/smoke-deploy.yaml",
+]
+
+[conditional.'!feature_grafana_dashboards']
+ignore = [
+  "deploy/components/grafana-dashboards",
+  "deploy/dev/observability/grafana.yaml",
+  "docs/GRAFANA_DASHBOARDS.md",
 ]
 
 [conditional.'!feature_gha_runner']

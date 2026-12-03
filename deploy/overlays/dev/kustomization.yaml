@@ -28,6 +28,9 @@ components:
   {% if feature_postgres and postgres_pooler %}
   - ../../components/postgres-pooler
   {% endif %}
+  {% if feature_grafana_dashboards %}
+  - ../../components/grafana-dashboards
+  {% endif %}
 
 patches:
   - target:

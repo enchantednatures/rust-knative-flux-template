@@ -7,3 +7,6 @@ resources:
   - jaeger.yaml
   - prometheus.yaml
   - otel-collector.yaml
+  {% if feature_grafana_dashboards %}
+  - grafana.yaml
+  {% endif %}

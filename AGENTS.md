@@ -1134,6 +1134,20 @@ deploy/
   the helper best-effort before pushing. GitHub does not offer account-wide
   Actions secrets for user accounts, so a per-repo helper is the portable path;
   an organization secret (`visibility: all`) remains the zero-touch option.
+- grafana-dashboards: Added the opt-in `feature_grafana_dashboards` prompt
+  (default `false`). Enabled projects get
+  `deploy/components/grafana-dashboards` (a `<project>-dashboard` ConfigMap
+  labeled `grafana_dashboard: "1"` with a feature-gated dashboard JSON) included
+  by all overlays. The dev observability stack gains
+  `deploy/dev/observability/grafana.yaml` (Grafana 11.3.1 + `k8s-sidecar`
+  1.27.4 watching `target_namespace`), and `make dev-forward` exposes Grafana on
+  :3000. The app's metrics contract was tightened: `http_requests_total` now
+  carries `status`, `http_request_duration_seconds` is a real histogram
+  (explicit buckets in `crates/service-core`), and cron ticks record
+  `scheduled_events_received_total`. `docs/GRAFANA_DASHBOARDS.md` documents the
+  sidecar/operator/managed-Grafana paths. The component is intentionally
+  template-side (app-specific panels and feature flags), not part of the `ksvc`
+  chart.
 - kellnr-published-crates: Moved `axum-cloudevents` and `axum-cloudevents-macros`
   out of the template into `enchantednatures/axum-cloudevents` (the old
   Copilot-generated 4-crate implementation is preserved on the
