@@ -203,8 +203,7 @@ async fn readiness_dependency_checks_are_nested() {
 async fn s3_operations_are_children_of_the_handler_span() {
     let mut state = common::create_test_state().await;
     state.storage = opendal::Operator::new(opendal::services::Memory::default())
-        .expect("memory operator")
-        .finish();
+        .expect("memory operator");
 
     let app = create_router(state).layer(axum::middleware::from_fn(inject_connect_info));
 
