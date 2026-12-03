@@ -2,7 +2,7 @@
 name = "service-core"
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.92"
+rust-version = "1.94"
 license = "MIT"
 description = "Shared infrastructure for Rust Knative + FluxCD services"
 
@@ -63,7 +63,7 @@ validator = { version = "0.21", features = ["derive"] }
 chrono = { version = "0.4", features = ["serde"] }
 
 # Optional infrastructure (enabled by feature)
-sqlx = { version = "0.8.6", features = ["runtime-tokio", "tls-rustls-ring", "postgres", "migrate", "chrono", "json"], optional = true }
+sqlx = { version = "0.9.0", features = ["runtime-tokio", "tls-rustls-ring", "postgres", "migrate", "chrono", "json"], optional = true }
 opendal = { version = "0.59", default-features = false, features = ["services-s3", "services-memory", "http-transport-reqwest", "executors-tokio", "auto-register-services"], optional = true }
 rdkafka = { version = "0.40", features = ["cmake-build", "tracing"], optional = true }
 

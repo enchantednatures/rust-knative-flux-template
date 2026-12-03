@@ -404,7 +404,7 @@ rustup update stable
 rustup default stable
 
 # Verify version
-rustc --version  # Should be 1.92+
+rustc --version  # Should be 1.94+
 ```
 
 #### 2. Dependencies

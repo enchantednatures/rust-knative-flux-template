@@ -12,7 +12,7 @@ template repository and freshly generated projects green.
 git clone https://github.com/enchantednatures/rust-knative-flux-template.git
 cd rust-knative-flux-template
 
-# Toolchain is pinned in rust-toolchain.toml (Rust 1.92+)
+# Toolchain is pinned in rust-toolchain.toml (Rust 1.94+)
 rustup show
 
 # axum-cloudevents resolves from the private Kellnr registry
