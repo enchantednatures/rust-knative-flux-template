@@ -323,9 +323,18 @@ spec:
 {% if feature_bucket_notifications %}
 ### Bucket notifications
 
-The project was generated with `feature_bucket_notifications=true`, so the
-`{{ project_name | replace: "_", "-" }}-app-data` bucket publishes Ceph RGW
-object events to the managed Kafka cluster.
+The `{{ project_name | replace: "_", "-" }}-app-data` bucket publishes Ceph RGW
+object events to the managed Kafka cluster. Each selected event gets its own
+`CephBucketTopic`, `CephBucketNotification`, Kafka `Topic`, `KafkaSource`,
+`Trigger`, and optional DLQ:
+
+{% for event in bucket_notification_events %}
+{% assign event_name = event | strip %}
+- `{{ event_name }}` -> topic
+  `{% if bucket_notification_topic_prefix != "" %}{{ bucket_notification_topic_prefix }}-{{ event_name }}{% else %}{{ project_name | replace: "_", "-" }}-app-data-{{ event_name }}{% endif %}`
+  -> `{{ project_name | replace: "_", "-" }}-s3-events-{{ event_name }}-kafka-source`
+  -> `{{ project_name | replace: "_", "-" }}-s3-events-{{ event_name }}-trigger`
+{% endfor %}
 
 The chart adds to the bucket entry:
 
@@ -336,19 +345,34 @@ objectStore:
 notifications:
   put:
     enabled: true
+    # Optional: only notify for matching object keys.
+    filter:
+      keyFilters:
+        - name: suffix
+          value: ".png"
 ```
 
-That renders a `CephBucketTopic`, a `CephBucketNotification`, and a Kafka topic
-`{{ project_name | replace: "_", "-" }}-app-data-put`. The HelmRelease adds:
+Each notification supports `topicName`, `filter.keyFilters` (`prefix`,
+`suffix`, or `regex`), and is individually opt-in. The per-event prompts set
+these values; the generated overlays are the source of truth. Per-event
+partition counts are applied to the chart-rendered topic CRs by the
+HelmRelease postRenderer.
 
-- **KafkaSource** `{{ project_name | replace: "_", "-" }}-s3-events-kafka-source`
-  consuming `{{ project_name | replace: "_", "-" }}-app-data-put` and sinking
-  to the Broker.
-- **Trigger** `{{ project_name | replace: "_", "-" }}-s3-events-trigger` with a
-  filter on the KafkaSource's CloudEvent `source`
-  (`/apis/v1/namespaces/{{ target_namespace }}/kafkasources/{{ project_name | replace: "_", "-" }}-s3-events-kafka-source#{{ project_name | replace: "_", "-" }}-app-data-put`),
-  routing the notification to the app. The filter is required: an unfiltered
-  trigger would also deliver the main `{{ kafka_topic }}` events a second time.
+Topics are chart-owned CRs (`Topic` for Redpanda, `KafkaTopic` for Strimzi) and
+broker autocreation is disabled. The main `{{ kafka_topic }}` topic and every
+notification topic must be created by the chart; do not set
+`kafka.cluster.topics.create=false` for this path. With the pinned `ksvc`
+1.2.1, per-event `partitions` values are applied to those chart-rendered CRs by
+the HelmRelease postRenderer; a future `ksvc` 1.3.0 release adds the
+same capability natively.
+
+Each `KafkaSource` sinks to the Broker and each `Trigger` filters on that
+source's CloudEvent `source`
+(`/apis/v1/namespaces/{{ target_namespace }}/kafkasources/<source>#<topic>`),
+so the main `{{ kafka_topic }}` events are not delivered twice. The per-event
+DLQ defaults to enabled; disabling it renders `dlq.enabled: false` and omits the
+DLQ Service. Sources that keep the DLQ set `dlq.env: []` because Knative >= 1.23
+rejects the chart's default `POD_NAME`/`POD_NAMESPACE` `fieldRef` entries.
 
 Prerequisites:
 
@@ -358,12 +382,18 @@ Prerequisites:
 - The managed Kafka cluster (plaintext, no auth). The chart rejects bucket
   notifications against external, authenticated, or TLS Kafka.
 - `kafka.cluster.topics.create=true` (the generated managed cluster).
+- For lag/broker dashboards: the provider's built-in metrics exports. Strimzi
+  uses the generated JMX metrics ConfigMap and Kafka Exporter; Redpanda uses
+  `monitoring.enabled` plus `enable_consumer_group_metrics`. Use the stock
+  Strimzi/Redpanda Grafana dashboards for consumer-group lag.
 
 The app handler accepts the S3 notification JSON (`Records[]`) in addition to
-the normal ping payload. The chart marks the feature Experimental; authenticated
-or TLS Kafka notifications are not supported yet. Kind does not run Rook/RGW or
-the Redpanda operator, so `deploy/dev/app-overlay` removes the bucket claims and
-this path is not exercised by `make local-up`.
+the normal ping payload and labels
+`bucket_notifications_received_total{event_type,topic}`. The chart marks the
+feature Experimental; authenticated or TLS Kafka notifications are not supported
+yet. Kind does not run Rook/RGW or the managed Kafka operator, so
+`deploy/dev/app-overlay` removes the bucket claims and every
+`s3-events-<event>` source.
 
 {% endif %}
 ### RustFS in Kubernetes

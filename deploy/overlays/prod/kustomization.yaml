@@ -22,6 +22,9 @@ components:
   {% if feature_grafana_dashboards %}
   - ../../components/grafana-dashboards
   {% endif %}
+  {% if event_source_kafka and kafka_managed_cluster and kafka_managed_provider == "strimzi" and workload_type == "Knative" %}
+  - ../../components/strimzi-metrics
+  {% endif %}
 
 patches:
   - target:
@@ -67,13 +70,51 @@ patches:
           app-data:
             storageClassName: "{{ ceph_bucket_storage_class }}"
             bucketName: "{{ project_name | replace: '_', '-' }}-app-data-prod"
-            {% if feature_bucket_notifications %}
+            {% if feature_bucket_notifications and workload_type == "Knative" %}
             objectStore:
               name: "{{ ceph_object_store_name }}"
               namespace: "{{ ceph_object_store_namespace }}"
             notifications:
-              put:
+              {% for event in bucket_notification_events %}
+              {% assign event_name = event | strip %}
+              {% case event_name %}
+              {% when "put" %}
+              {% assign key_prefix = bucket_notification_put_key_prefix | default: "" %}
+              {% assign key_suffix = bucket_notification_put_key_suffix | default: "" %}
+              {% when "post" %}
+              {% assign key_prefix = bucket_notification_post_key_prefix | default: "" %}
+              {% assign key_suffix = bucket_notification_post_key_suffix | default: "" %}
+              {% when "copy" %}
+              {% assign key_prefix = bucket_notification_copy_key_prefix | default: "" %}
+              {% assign key_suffix = bucket_notification_copy_key_suffix | default: "" %}
+              {% when "multipart" %}
+              {% assign key_prefix = bucket_notification_multipart_key_prefix | default: "" %}
+              {% assign key_suffix = bucket_notification_multipart_key_suffix | default: "" %}
+              {% when "delete" %}
+              {% assign key_prefix = bucket_notification_delete_key_prefix | default: "" %}
+              {% assign key_suffix = bucket_notification_delete_key_suffix | default: "" %}
+              {% when "delete-marker" %}
+              {% assign key_prefix = bucket_notification_delete_marker_key_prefix | default: "" %}
+              {% assign key_suffix = bucket_notification_delete_marker_key_suffix | default: "" %}
+              {% endcase %}
+              {{ event_name }}:
                 enabled: true
+                {% if bucket_notification_topic_prefix != "" %}
+                topicName: "{{ bucket_notification_topic_prefix }}-{{ event_name }}"
+                {% endif %}
+                {% if key_prefix != "" or key_suffix != "" %}
+                filter:
+                  keyFilters:
+                    {% if key_prefix != "" %}
+                    - name: prefix
+                      value: "{{ key_prefix }}"
+                    {% endif %}
+                    {% if key_suffix != "" %}
+                    - name: suffix
+                      value: "{{ key_suffix }}"
+                    {% endif %}
+                {% endif %}
+              {% endfor %}
             {% endif %}
           {% endif %}
       {% endif %}

@@ -22,6 +22,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   default model is `opencode-go/deepseek-v4.1-flash`, configurable with the
   `opencode_model` prompt, the `OPENCODE_MODEL` repository variable, or a
   per-run override. See `docs/OPENCODE_CI.md`.
+- `feature_bucket_notifications` now supports a multi-select event list
+  (`put`, `post`, `copy`, `multipart`, `delete`, `delete-marker`). Each selected
+  event gets its own `CephBucketTopic`, `CephBucketNotification`, Kafka topic,
+  KafkaSource, Trigger, and optional DLQ. Per-event key prefix/suffix filters,
+  partition counts, and DLQ toggles are generated; a global topic prefix derives
+  `<prefix>-<event>` topics. Topics remain chart-owned CRs and broker
+  autocreation is disabled. Strimzi enables its JMX metrics ConfigMap and Kafka
+  Exporter; Redpanda enables monitoring and consumer-group metrics for the
+  stock provider dashboards. `bucket_notifications_received_total` now carries
+  `event_type` and `topic`, and the app dashboard groups consumption by queue.
+  Requires `cargo-generate >= 0.23.14`. The template remains on the published
+  `ksvc` 1.2.1 and applies per-event partitions through the HelmRelease
+  postRenderer; a future chart release adds native per-topic partitions.
 - `make ci-secrets` (via `scripts/bootstrap-ci-secrets.sh`) sets the
   `KELLNR_TOKEN` GitHub Actions secret from the local Cargo/Kellnr token with
   `gh secret set`, without printing the value. `make deploy` runs the helper

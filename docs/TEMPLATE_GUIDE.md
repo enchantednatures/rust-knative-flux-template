@@ -401,7 +401,7 @@ Without `--allow-commands` in a non-interactive environment, cargo-generate deni
 
 ### cargo-generate v0.23.x Hook Lifecycle Notes
 
-Hooks behavior changed across cargo-generate versions. Verified against v0.23.x (required `>=0.23.0` in `cargo-generate.toml`):
+Hooks behavior changed across cargo-generate versions. Verified against v0.23.x (required `>=0.23.14` in `cargo-generate.toml`; array placeholders in conditionals need 0.23.14+):
 
 - **Hook scripts must NOT be listed in `[template] ignore`.** cargo-generate deletes ignored files *before* post hooks run, so an ignored hook script fails with "file not found" and aborts generation. Hook files are excluded from template rendering and removed from the generated output automatically — ignoring them is unnecessary (and harmful).
 - Post hooks run **after** Liquid expansion and **before** the output is copied to the destination directory, with the working directory set to the expanded project. Commands see fully-substituted file names and real project structure.

@@ -191,27 +191,38 @@ pods above before retrying. Non-managed projects keep Helm's default.
 {% if feature_s3 and feature_bucket_notifications %}
 ### Bucket notifications
 
-The project was generated with `feature_bucket_notifications=true`, so Ceph RGW
-object events are routed through the managed Kafka cluster:
+Ceph RGW object events are routed through the managed Kafka cluster, one
+independent queue per selected event:
 
 ```
-S3 object put -> CephBucketNotification -> <project>-app-data-put
-  -> KafkaSource s3-events -> Broker -> filtered Trigger -> app
+S3 event -> CephBucketNotification -> <topic>
+  -> KafkaSource s3-events-<event> -> Broker -> filtered Trigger -> app
 ```
 
-- The chart renders a `CephBucketTopic`, a `CephBucketNotification`, and the
-  Kafka topic `{{ project_name | replace: "_", "-" }}-app-data-put` for the
-  `{{ project_name | replace: "_", "-" }}-app-data` bucket.
-- The HelmRelease adds a second KafkaSource
-  (`{{ project_name | replace: "_", "-" }}-s3-events-kafka-source`) and a
-  Trigger (`{{ project_name | replace: "_", "-" }}-s3-events-trigger`).
-- The Trigger filters on the S3 KafkaSource's CloudEvent `source`, which Knative
-  sets to
-  `/apis/v1/namespaces/{{ target_namespace }}/kafkasources/{{ project_name | replace: "_", "-" }}-s3-events-kafka-source#{{ project_name | replace: "_", "-" }}-app-data-put`.
-  Without the filter, the broker would deliver the main `{{ kafka_topic }}`
-  events to the app twice.
-- The source DLQ sets `env: []` because Knative >= 1.23 rejects the chart's
-  default `POD_NAME`/`POD_NAMESPACE` `fieldRef` entries.
+{% for event in bucket_notification_events %}
+{% assign event_name = event | strip %}
+- `{{ event_name }}`:
+  topic `{% if bucket_notification_topic_prefix != "" %}{{ bucket_notification_topic_prefix }}-{{ event_name }}{% else %}{{ project_name | replace: "_", "-" }}-app-data-{{ event_name }}{% endif %}`,
+  source `{{ project_name | replace: "_", "-" }}-s3-events-{{ event_name }}-kafka-source`,
+  trigger `{{ project_name | replace: "_", "-" }}-s3-events-{{ event_name }}-trigger`
+  (DLQ `{{ project_name | replace: "_", "-" }}-s3-events-{{ event_name }}-dlq` when enabled).
+{% endfor %}
+
+The chart renders the `CephBucketTopic`, `CephBucketNotification`, and
+`Topic`/`KafkaTopic` CR for every selected event. Notification topics are
+chart-owned and broker autocreation is disabled; the main
+`{{ kafka_topic }}` topic is chart-owned too. With the pinned `ksvc` 1.2.1,
+per-event partition counts are applied to those topic CRs by the HelmRelease
+postRenderer, and per-event `filter.keyFilters` restrict the S3 keys that
+notify.
+
+The HelmRelease adds one KafkaSource and one Trigger per event. Each Trigger
+filters on its KafkaSource's CloudEvent `source`, which Knative sets to
+`/apis/v1/namespaces/{{ target_namespace }}/kafkasources/<source>#<topic>`.
+Without the filter, the broker would deliver the main `{{ kafka_topic }}`
+events to the app twice. Each source DLQ sets `env: []` because Knative >= 1.23
+rejects the chart's default `POD_NAME`/`POD_NAMESPACE` `fieldRef` entries; a
+disabled DLQ renders `dlq.enabled: false`.
 
 Prerequisites: Rook's `CephBucketTopic`/`CephBucketNotification` CRDs and a
 `CephObjectStore` named `{{ ceph_object_store_name }}` in
@@ -219,15 +230,24 @@ Prerequisites: Rook's `CephBucketTopic`/`CephBucketNotification` CRDs and a
 the managed cluster is plaintext/no-auth by design, and authenticated or TLS
 notifications are not supported yet.
 
-Kind does not run Rook/RGW or the Redpanda operator, so `make local-up` does not
-exercise this path. `deploy/dev/app-overlay` removes the bucket claims.
+For queue lag and broker health, use the stock provider dashboards: Strimzi's
+JMX metrics ConfigMap plus Kafka Exporter, or Redpanda's `monitoring.enabled`
+and consumer-group metrics. The app dashboard only adds consumed-events per
+queue from `bucket_notifications_received_total{event_type,topic}`.
+
+Kind does not run Rook/RGW or the managed Kafka operator, so `make local-up`
+does not exercise this path. `deploy/dev/app-overlay` removes the bucket claims
+and every `s3-events-<event>` source.
 {% endif %}
 
 ### Chart support
 
 Managed Kafka requires the ksvc chart that ships the `kafka.cluster`,
 `kafka.broker`, and `kafka.triggers` values (`ksvc >= 0.10.0`; the template
-pins `1.2.1`). Bucket notifications require `ksvc >= 1.2.1`.
+pins `1.2.1`). The notification wiring requires `ksvc >= 1.2.1`. Per-event
+partition counts are applied to the chart-rendered `Topic`/`KafkaTopic` CRs by
+the HelmRelease postRenderer; a future `ksvc` 1.3.0 release adds
+native per-topic partition values for the next release.
 {% endif %}
 
 ---
