@@ -51,6 +51,12 @@ spec:
       namespace: actions-runner-system
     template:
       spec:
+        # The Kubernetes-mode work volume is a PVC and the runner image runs as
+        # UID 1001. Without fsGroup the volume is mounted root-owned and the
+        # runner cannot create _work/_tool.
+        securityContext:
+          fsGroup: 1001
+          fsGroupChangePolicy: OnRootMismatch
         priorityClassName: {{ gha_runner_priority_class }}
         containers:
           - name: runner

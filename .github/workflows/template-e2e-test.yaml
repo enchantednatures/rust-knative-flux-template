@@ -520,6 +520,13 @@ jobs:
           fi
           echo "  ✓ storage size = 50Gi"
 
+          if ! grep -q "fsGroup: 1001" "$HR"; then
+            echo "❌ fsGroup is missing; the runner cannot write its PVC work volume"
+            grep "securityContext" "$HR" || true
+            exit 1
+          fi
+          echo "  ✓ fsGroup = 1001"
+
           RUNNER_NAME="${SERVICE_NAME}-runner"
           if ! grep -q "name: &name ${RUNNER_NAME}" "$HR"; then
             echo "❌ YAML anchor name not set correctly"
