@@ -1,0 +1,370 @@
+# =============================================================================
+# OpenCode — AI PR review, feature/fix PRs, and /oc comments
+# =============================================================================
+#
+# Runs on the ARC self-hosted runner when `feature_gha_runner` is enabled, so
+# the job executes inside the cluster and the runner pod scales to zero between
+# runs. No ingress or long-lived OpenCode server is required.
+#
+# Required secrets:
+#   OPENCODE_API_KEY       model provider key (OpenCode Go for the default model)
+#   OPENCODE_GITHUB_TOKEN  fine-grained PAT used by write jobs (contents + PRs
+#                          + issues; add Workflows if the agent may edit
+#                          .github/workflows). Review jobs use GITHUB_TOKEN.
+#   KELLNR_TOKEN           existing private-crate registry token
+#
+# The default model is {{ opencode_model }}. Set the OPENCODE_MODEL repository
+# variable to override it without editing this file, or pass the `model` input
+# on a manual run.
+#
+# Security model:
+#   - Automatic and manual review jobs only get GITHUB_TOKEN with read-only
+#     contents; they cannot push.
+#   - Write jobs and /oc comment jobs use the PAT and are limited to
+#     maintainers. /oc writes are limited to same-repo PRs.
+#   - Add the `no-ai-review` label to a PR (or set the OPENCODE_AUTO_REVIEW
+#     repository variable to `false`) to skip automatic reviews.
+#   - Branch protection on the default branch remains the hard guard; the
+#     templates open draft PRs and forbid pushing to the default branch.
+# =============================================================================
+
+name: OpenCode
+
+on:
+  workflow_dispatch:
+    inputs:
+      template:
+        description: "Template to run"
+        type: choice
+        required: true
+        default: review-pr
+        options:
+          - review-pr
+          - implement-feature
+          - fix-issue
+      target:
+        description: "PR number, issue number, or feature description"
+        type: string
+        required: true
+      model:
+        description: "Optional model override (provider/model#variant)"
+        type: string
+        required: false
+        default: ""
+{% if opencode_auto_review %}
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+{% endif %}
+  issue_comment:
+    types: [created]
+  pull_request_review_comment:
+    types: [created]
+
+permissions:
+  contents: read
+
+env:
+  OPENCODE_DEFAULT_MODEL: "{{ opencode_model }}"
+  OPENCODE_VERSION: "{{ opencode_version }}"
+  CARGO_REGISTRIES_KELLNR_TOKEN: {% raw %}${{ secrets.KELLNR_TOKEN }}{% endraw %}
+
+jobs:
+  dispatch-review:
+    name: Review pull request
+    if: github.event_name == 'workflow_dispatch' && inputs.template == 'review-pr'
+    runs-on: {% if feature_gha_runner %}{{ project_name | replace: "_", "-" }}-runner{% else %}ubuntu-latest{% endif %}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: write
+    concurrency:
+      group: {% raw %}opencode-review-${{ inputs.target }}{% endraw %}
+      cancel-in-progress: true
+    env:
+      OPENCODE_API_KEY: {% raw %}${{ secrets.OPENCODE_API_KEY }}{% endraw %}
+      GH_TOKEN: {% raw %}${{ secrets.GITHUB_TOKEN }}{% endraw %}
+      OPENCODE_TEMPLATE: review-pr
+      OPENCODE_TARGET: {% raw %}${{ inputs.target }}{% endraw %}
+      OPENCODE_MODEL_INPUT: {% raw %}${{ inputs.model || vars.OPENCODE_MODEL }}{% endraw %}
+      OPENCODE_REQUIRE_PR: "false"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Validate target
+        env:
+          TARGET: {% raw %}${{ inputs.target }}{% endraw %}
+        run: |
+          set -euo pipefail
+          case "$TARGET" in
+            '' | *[!0-9]*)
+              echo "::error::target must be a pull request number"
+              exit 1
+              ;;
+          esac
+
+      - uses: ./.github/actions/opencode-run
+
+  dispatch-write:
+    name: Implement or fix
+    if: github.event_name == 'workflow_dispatch' && inputs.template != 'review-pr'
+    runs-on: {% if feature_gha_runner %}{{ project_name | replace: "_", "-" }}-runner{% else %}ubuntu-latest{% endif %}
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    concurrency:
+      group: {% raw %}opencode-write-${{ github.run_id }}{% endraw %}
+      cancel-in-progress: false
+    env:
+      OPENCODE_API_KEY: {% raw %}${{ secrets.OPENCODE_API_KEY }}{% endraw %}
+      GH_TOKEN: {% raw %}${{ secrets.OPENCODE_GITHUB_TOKEN }}{% endraw %}
+      OPENCODE_TEMPLATE: {% raw %}${{ inputs.template }}{% endraw %}
+      OPENCODE_TARGET: {% raw %}${{ inputs.target }}{% endraw %}
+      OPENCODE_MODEL_INPUT: {% raw %}${{ inputs.model || vars.OPENCODE_MODEL }}{% endraw %}
+      OPENCODE_REQUIRE_PR: {% raw %}${{ inputs.template == 'implement-feature' }}{% endraw %}
+    steps:
+      - name: Require write token
+        env:
+          PAT: {% raw %}${{ secrets.OPENCODE_GITHUB_TOKEN }}{% endraw %}
+        run: |
+          set -euo pipefail
+          if [ -z "$PAT" ]; then
+            echo "::error::OPENCODE_GITHUB_TOKEN is required for write templates"
+            exit 1
+          fi
+
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          token: {% raw %}${{ secrets.OPENCODE_GITHUB_TOKEN }}{% endraw %}
+          fetch-depth: 0
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential pkg-config libssl-dev cmake \
+            libsasl2-dev libcurl4-openssl-dev libzstd-dev zlib1g-dev
+
+      - name: Validate target
+        env:
+          TEMPLATE: {% raw %}${{ inputs.template }}{% endraw %}
+          TARGET: {% raw %}${{ inputs.target }}{% endraw %}
+        run: |
+          set -euo pipefail
+          if [ "$TEMPLATE" = "fix-issue" ]; then
+            case "$TARGET" in
+              '' | *[!0-9]*)
+                echo "::error::target must be an issue number for fix-issue"
+                exit 1
+                ;;
+            esac
+          elif [ -z "$TARGET" ]; then
+            echo "::error::target must be a feature description"
+            exit 1
+          fi
+
+      - uses: ./.github/actions/opencode-run
+
+{% if opencode_auto_review %}
+  auto-review:
+    name: Review pull request automatically
+    if: |
+      github.event_name == 'pull_request' &&
+      !github.event.pull_request.draft &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      !startsWith(github.event.pull_request.head.ref, 'opencode/') &&
+      !contains(github.event.pull_request.labels.*.name, 'no-ai-review') &&
+      vars.OPENCODE_AUTO_REVIEW != 'false'
+    runs-on: {% if feature_gha_runner %}{{ project_name | replace: "_", "-" }}-runner{% else %}ubuntu-latest{% endif %}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: write
+    concurrency:
+      group: {% raw %}opencode-review-${{ github.event.pull_request.number }}{% endraw %}
+      cancel-in-progress: true
+    env:
+      OPENCODE_API_KEY: {% raw %}${{ secrets.OPENCODE_API_KEY }}{% endraw %}
+      GH_TOKEN: {% raw %}${{ secrets.GITHUB_TOKEN }}{% endraw %}
+      OPENCODE_TEMPLATE: review-pr
+      OPENCODE_TARGET: {% raw %}${{ github.event.pull_request.number }}{% endraw %}
+      OPENCODE_MODEL_INPUT: {% raw %}${{ vars.OPENCODE_MODEL }}{% endraw %}
+      OPENCODE_REQUIRE_PR: "false"
+    steps:
+      - name: Checkout base branch
+        uses: actions/checkout@v7
+        with:
+          ref: {% raw %}${{ github.event.pull_request.base.sha }}{% endraw %}
+          persist-credentials: false
+
+      - uses: ./.github/actions/opencode-run
+{% endif %}
+
+  comment:
+    name: Respond to /oc
+    if: |
+      (github.event_name == 'issue_comment' || github.event_name == 'pull_request_review_comment') &&
+      (contains(github.event.comment.body, '/oc') || contains(github.event.comment.body, '/OC') || contains(github.event.comment.body, '/opencode') || contains(github.event.comment.body, '/OpenCode')) &&
+      (github.event.comment.author_association == 'OWNER' || github.event.comment.author_association == 'MEMBER' || github.event.comment.author_association == 'COLLABORATOR') &&
+      github.event.comment.user.type != 'Bot' &&
+      !contains(github.event.comment.body, '<!-- opencode')
+    runs-on: {% if feature_gha_runner %}{{ project_name | replace: "_", "-" }}-runner{% else %}ubuntu-latest{% endif %}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    concurrency:
+      group: {% raw %}opencode-comment-${{ github.event.issue.number || github.event.pull_request.number }}{% endraw %}
+      cancel-in-progress: false
+    env:
+      OPENCODE_API_KEY: {% raw %}${{ secrets.OPENCODE_API_KEY }}{% endraw %}
+      GH_TOKEN: {% raw %}${{ secrets.OPENCODE_GITHUB_TOKEN }}{% endraw %}
+      OPENCODE_MODEL_INPUT: {% raw %}${{ vars.OPENCODE_MODEL }}{% endraw %}
+      OPENCODE_REQUIRE_PR: "false"
+    steps:
+      - name: Require write token
+        env:
+          PAT: {% raw %}${{ secrets.OPENCODE_GITHUB_TOKEN }}{% endraw %}
+        run: |
+          set -euo pipefail
+          if [ -z "$PAT" ]; then
+            echo "::error::OPENCODE_GITHUB_TOKEN is required for /oc write runs"
+            exit 1
+          fi
+
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          token: {% raw %}${{ secrets.OPENCODE_GITHUB_TOKEN }}{% endraw %}
+          fetch-depth: 0
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential pkg-config libssl-dev cmake \
+            libsasl2-dev libcurl4-openssl-dev libzstd-dev zlib1g-dev
+
+      - name: Install GitHub CLI
+        run: bash scripts/install-gh.sh
+
+      - name: Determine PR context
+        id: pr
+        env:
+          EVENT_NAME: {% raw %}${{ github.event_name }}{% endraw %}
+          ISSUE_NUMBER: {% raw %}${{ github.event.issue.number }}{% endraw %}
+          PR_NUMBER: {% raw %}${{ github.event.pull_request.number }}{% endraw %}
+        run: |
+          set -euo pipefail
+          pr=""
+          if [ "$EVENT_NAME" = "pull_request_review_comment" ]; then
+            pr="$PR_NUMBER"
+          elif [ "$EVENT_NAME" = "issue_comment" ] && [ -n "$ISSUE_NUMBER" ]; then
+            is_pr="$(gh api "repos/${GITHUB_REPOSITORY}/issues/${ISSUE_NUMBER}" --jq 'has("pull_request")')"
+            if [ "$is_pr" = "true" ]; then
+              pr="$ISSUE_NUMBER"
+            fi
+          fi
+          if [ -n "$pr" ]; then
+            head_repo="$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${pr}" --jq '.head.repo.full_name')"
+            if [ "$head_repo" != "$GITHUB_REPOSITORY" ]; then
+              echo "::error::/oc write runs are limited to same-repo pull requests; dispatch the review-pr workflow for fork PRs"
+              exit 1
+            fi
+          fi
+          echo "pr=$pr" >> "$GITHUB_OUTPUT"
+
+      - name: Build prompt
+        env:
+          COMMENT_BODY: {% raw %}${{ github.event.comment.body }}{% endraw %}
+          COMMENT_PATH: {% raw %}${{ github.event.comment.path }}{% endraw %}
+          COMMENT_LINE: {% raw %}${{ github.event.comment.line || github.event.comment.original_line }}{% endraw %}
+          COMMENT_DIFF: {% raw %}${{ github.event.comment.diff_hunk }}{% endraw %}
+          ISSUE_NUMBER: {% raw %}${{ github.event.issue.number }}{% endraw %}
+          PR: {% raw %}${{ steps.pr.outputs.pr }}{% endraw %}
+        run: |
+          set -euo pipefail
+          text="$(printf '%s' "$COMMENT_BODY" \
+            | sed -E 's#(^|[[:space:]])/(oc|opencode)([[:space:]]|$)#\1#I' \
+            | sed -E 's/^[[:space:]]+//' \
+            | sed -E 's/[[:space:]]+$//')"
+          if [ -z "$text" ]; then
+            echo "::error::/oc needs a prompt or command name"
+            exit 1
+          fi
+
+          first="${text%% *}"
+          rest=""
+          if [ "$first" != "$text" ]; then
+            rest="${text#* }"
+          fi
+
+          if [ -f ".opencode/commands/${first}.md" ]; then
+            if [ -z "$rest" ]; then
+              case "$first" in
+                review-pr)
+                  if [ -z "$PR" ]; then
+                    echo "::error::review-pr needs a pull request number"
+                    exit 1
+                  fi
+                  rest="$PR"
+                  ;;
+                fix-issue)
+                  if [ -z "$ISSUE_NUMBER" ]; then
+                    echo "::error::fix-issue needs an issue number"
+                    exit 1
+                  fi
+                  rest="$ISSUE_NUMBER"
+                  ;;
+                *)
+                  echo "::error::${first} needs an argument"
+                  exit 1
+                  ;;
+              esac
+            fi
+            echo "OPENCODE_TEMPLATE=$first" >> "$GITHUB_ENV"
+            target_delim="OPENCODE_TARGET_$(date +%s)_${RANDOM}"
+            {
+              echo "OPENCODE_TARGET<<${target_delim}"
+              printf '%s\n' "$rest"
+              echo "$target_delim"
+            } >> "$GITHUB_ENV"
+            title="$(printf '%s' "$rest" | tr '\n' ' ' | cut -c1-80)"
+            echo "OPENCODE_TITLE=opencode: $first $title" >> "$GITHUB_ENV"
+          else
+            if [ -n "$PR" ]; then
+              prefix="You are responding to a GitHub comment on pull request #${PR}. The pull request branch is checked out. If the comment is a question, answer it with a PR comment. If it asks for a code change, make the change, run the relevant checks, commit, push to the PR branch, and reply with a short summary. Do not merge or close the pull request. End every comment you post with the marker <!-- opencode -->."
+            else
+              prefix="You are responding to a GitHub comment on issue #${ISSUE_NUMBER}. If the comment asks for a fix, create a branch from the default branch, implement the change, run the relevant checks, and open a draft pull request that references the issue. If it is a question, answer it with an issue comment. Do not push to the default branch or merge anything. End every comment you post with the marker <!-- opencode -->."
+            fi
+            if [ -n "${COMMENT_PATH:-}" ]; then
+              prefix="${prefix}"$'\n'"File: ${COMMENT_PATH}:${COMMENT_LINE:-?}"$'\n'"Diff hunk:"$'\n'"${COMMENT_DIFF:-}"
+            fi
+            delim="OPENCODE_PROMPT_$(date +%s)_${RANDOM}"
+            {
+              echo "OPENCODE_PROMPT<<${delim}"
+              printf '%s\n\n%s\n' "$prefix" "$text"
+              echo "$delim"
+            } >> "$GITHUB_ENV"
+            echo "OPENCODE_TITLE=opencode: comment #${PR:-$ISSUE_NUMBER}" >> "$GITHUB_ENV"
+          fi
+
+          if [ -n "$PR" ]; then
+            echo "OPENCODE_CHECKOUT_PR=$PR" >> "$GITHUB_ENV"
+          fi
+
+      - uses: ./.github/actions/opencode-run

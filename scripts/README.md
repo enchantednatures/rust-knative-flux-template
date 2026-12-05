@@ -9,6 +9,9 @@ scripts/
 ├── bootstrap-git-auth.sh         # Create the Flux SSH deploy-key Secret
 ├── bootstrap-ci-secrets.sh       # Set the KELLNR_TOKEN Actions secret
 ├── setup-github-runners.sh       # Register the ARC runner scale set secrets
+├── opencode-command.sh           # Expand an OpenCode CI command template
+├── install-gh.sh                 # Install the GitHub CLI when the runner lacks it
+├── test-opencode-command.sh      # Checks for the OpenCode template wrapper
 ├── validate-postgres-manifests.sh # Validate CloudNativePG manifests
 └── dev/                          # Local Kind lifecycle
     ├── setup-kind.sh             # Create the Kind cluster + local registry
@@ -64,6 +67,13 @@ preflight. Use `make ci-secrets-check` to verify the secret.
 
 Creates the `github-auth-secret` the ARC runner scale set needs. Only relevant
 when the project was generated with `feature_gha_runner`.
+
+#### `opencode-command.sh`
+
+Expands a `.opencode/commands/*.md` template for CI. `opencode run` does not
+expand slash commands, so the generated OpenCode workflow uses `--print` to get
+the prompt and `--meta` for the command's `agent`/`model` frontmatter. Run
+`test-opencode-command.sh` after changing the wrapper.
 
 ### Development Scripts
 

@@ -1,0 +1,138 @@
+name: OpenCode run
+description: Install OpenCode and the GitHub CLI, then run a command template or free-form prompt.
+
+# This composite action is called with a job-level environment:
+#
+#   OPENCODE_API_KEY       provider key (required)
+#   GH_TOKEN               GitHub token used by git/gh (required)
+#   OPENCODE_TEMPLATE      .opencode/commands/<name>.md to expand
+#   OPENCODE_TARGET        argument passed to the template
+#   OPENCODE_PROMPT        free-form prompt (overrides the template)
+#   OPENCODE_CHECKOUT_PR   PR number to check out before running (optional)
+#   OPENCODE_MODEL_INPUT   explicit model override (optional)
+#   OPENCODE_AGENT_INPUT   explicit agent override (optional)
+#   OPENCODE_DEFAULT_MODEL fallback model when the command sets none
+#   OPENCODE_VERSION       OpenCode CLI version (default: 2.4.4)
+#   GH_VERSION             optional pinned GitHub CLI version
+#   OPENCODE_REQUIRE_PR    fail unless the log contains a PR URL (default: false)
+#
+# The caller is responsible for checkout, Rust toolchain setup, and build
+# dependencies for templates that compile code.
+
+outputs:
+  pr_url:
+    description: First pull request URL found in the OpenCode log, if any
+    value: ${{ steps.run.outputs.pr_url }}
+
+runs:
+  using: composite
+  steps:
+    - name: Install OpenCode
+      shell: bash
+      run: |
+        set -euo pipefail
+        if command -v opencode >/dev/null 2>&1; then
+          opencode --version
+          exit 0
+        fi
+
+        VERSION="${OPENCODE_VERSION:-}"
+        if [ -z "$VERSION" ] || [ "$VERSION" = "latest" ]; then
+          curl -fsSL https://opencode.ai/v2/install | bash -s -- --no-modify-path
+        else
+          curl -fsSL https://opencode.ai/v2/install | bash -s -- --version "$VERSION" --no-modify-path
+        fi
+
+        export PATH="$HOME/.opencode/bin:$PATH"
+        command -v opencode >/dev/null 2>&1 \
+          || { echo "::error::OpenCode installation failed"; exit 1; }
+        opencode --version
+
+    - name: Install GitHub CLI
+      shell: bash
+      run: bash "$GITHUB_WORKSPACE/scripts/install-gh.sh"
+
+    - name: Prepare repository
+      shell: bash
+      run: |
+        set -euo pipefail
+        : "${GH_TOKEN:?GH_TOKEN is not set}"
+
+        git config --global user.name "${OPENCODE_GIT_NAME:-opencode}"
+        git config --global user.email "${OPENCODE_GIT_EMAIL:-opencode@users.noreply.github.com}"
+        git config --global --add safe.directory "$GITHUB_WORKSPACE"
+        gh auth setup-git
+
+    - name: Run OpenCode
+      id: run
+      shell: bash
+      run: |
+        set -euo pipefail
+        : "${OPENCODE_API_KEY:?OPENCODE_API_KEY is not set}"
+        : "${GH_TOKEN:?GH_TOKEN is not set}"
+
+        template="${OPENCODE_TEMPLATE:-}"
+        target="${OPENCODE_TARGET:-}"
+        prompt="${OPENCODE_PROMPT:-}"
+        agent="${OPENCODE_AGENT_INPUT:-}"
+        model="${OPENCODE_MODEL_INPUT:-}"
+
+        if [ -z "$prompt" ]; then
+          [ -n "$template" ] || { echo "::error::No OPENCODE_TEMPLATE or OPENCODE_PROMPT provided"; exit 1; }
+          prompt="$(bash scripts/opencode-command.sh --print "$template" ${target:+"$target"})"
+          meta="$(bash scripts/opencode-command.sh --meta "$template")"
+          command_agent="$(printf '%s\n' "$meta" | sed -n 's/^agent=//p' | head -n 1)"
+          command_model="$(printf '%s\n' "$meta" | sed -n 's/^model=//p' | head -n 1)"
+          [ -n "$model" ] || model="$command_model"
+          [ -n "$agent" ] || agent="$command_agent"
+          title="${OPENCODE_TITLE:-opencode: $template ${target}}"
+        else
+          title="${OPENCODE_TITLE:-opencode: comment}"
+        fi
+
+        [ -n "$model" ] || model="${OPENCODE_DEFAULT_MODEL:-}"
+        [ -n "$agent" ] || agent="build"
+
+        # Resolve the template from the base checkout *before* switching to a
+        # PR branch: an older PR may not contain the command file yet.
+        if [ -n "${OPENCODE_CHECKOUT_PR:-}" ]; then
+          gh pr checkout "$OPENCODE_CHECKOUT_PR"
+        fi
+
+        args=(--standalone --auto --archived --title "$title")
+        if [ -n "$model" ]; then args+=(--model "$model"); fi
+        if [ -n "$agent" ]; then args+=(--agent "$agent"); fi
+
+        log="$RUNNER_TEMP/opencode-run-$(date +%s).log"
+        set +e
+        printf '%s\n' "$prompt" | opencode run "${args[@]}" 2>&1 | tee "$log"
+        status=${PIPESTATUS[1]}
+        set -e
+
+        if [ "$status" -ne 0 ]; then
+          echo "::error::OpenCode exited with status $status"
+          tail -n 40 "$log" || true
+          exit "$status"
+        fi
+
+        pr_url="$(grep -Eo 'https://github\.com/[^[:space:]]+/pull/[0-9]+' "$log" | tail -n 1 || true)"
+        echo "pr_url=$pr_url" >> "$GITHUB_OUTPUT"
+
+        if [ "${OPENCODE_REQUIRE_PR:-false}" = "true" ] && [ -z "$pr_url" ]; then
+          echo "::error::OpenCode did not create a pull request (no PR URL in the log)"
+          exit 1
+        fi
+
+        {
+          echo "### OpenCode"
+          echo ""
+          echo "| Field | Value |"
+          echo "| --- | --- |"
+          echo "| Template | \`${template:-free-form}\` |"
+          echo "| Target | \`${target:-comment}\` |"
+          echo "| Model | \`${model:-default}\` |"
+          echo "| Agent | \`${agent:-default}\` |"
+          if [ -n "$pr_url" ]; then
+            echo "| Pull request | $pr_url |"
+          fi
+        } >> "$GITHUB_STEP_SUMMARY"

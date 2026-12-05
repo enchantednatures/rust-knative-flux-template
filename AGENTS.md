@@ -1125,7 +1125,92 @@ deploy/
     └── gha-runner-kustomization.yaml  # FluxCD Kustomization, dependsOn ARC controller
 ```
 
+## OpenCode AI Workflows (feature_opencode_ci)
+
+When `feature_opencode_ci` is selected, generated projects get a GitHub Actions
+workflow that runs the OpenCode CLI on the ARC self-hosted runner inside the
+cluster. No Deployment, Service, ingress, or persistent OpenCode server is
+needed: the runner pod is ephemeral and scales to zero.
+
+### Architecture
+
+```
+GitHub event (workflow_dispatch / pull_request / /oc comment)
+  -> Actions job on <project>-runner
+  -> ARC runner pod in actions-runner-system
+  -> install opencode + gh, expand a command template
+  -> opencode run --standalone --auto --archived --model <model>
+  -> review comment or branch + draft PR
+```
+
+### Templates and wrapper
+
+- Commands live in `.opencode/commands/{review-pr,implement-feature,fix-issue}.md`.
+- `.opencode/agents/reviewer.md` is read-only: shell is allowlisted to
+  `gh pr view/diff/review`, `git diff/log/show`, and `rg`; edits, pushes,
+  merges, and network fetches are denied.
+- `opencode run` does **not** expand slash commands; `scripts/opencode-command.sh`
+  strips frontmatter, substitutes `$ARGUMENTS`, and prints/runs the prompt.
+- CI templates support `$ARGUMENTS` only. Do not use positional `$1` placeholders
+  or `!` shell blocks in commands shipped to CI; the wrapper does not implement
+  them. The TUI still supports them.
+- `scripts/test-opencode-command.sh` covers substitution, fallback append,
+  frontmatter metadata, unknown commands, and path traversal.
+- `scripts/install-gh.sh` installs the GitHub CLI on the minimal ARC runner
+  before any `gh` call.
+
+### Workflow
+
+- Source: `.github/workflows/opencode.yaml.liquid`; rendered as
+  `.github/workflows/opencode.yaml`.
+- `runs-on` follows `feature_gha_runner`: `<project>-runner` when enabled,
+  otherwise `ubuntu-latest`.
+- Jobs: manual review, manual implement/fix, automatic review, and `/oc`.
+- Review jobs use only `GITHUB_TOKEN` (`contents: read`, PR/issue write) and
+  cannot push. Write jobs and `/oc` use the `OPENCODE_GITHUB_TOKEN` fine-grained
+  PAT and open draft PRs.
+- Automatic review skips drafts, fork PRs, `opencode/*` branches, PRs labeled
+  `no-ai-review`, and honors `OPENCODE_AUTO_REVIEW != 'false'`.
+- `/oc` write runs are limited to owners/members/collaborators and same-repo PRs.
+- AI comments carry `<!-- opencode -->` markers and AI branches start with
+  `opencode/`, which prevents trigger loops.
+- The default model is `opencode-go/deepseek-v4.1-flash`; `OPENCODE_MODEL`
+  (repository variable) or the `model` dispatch input override it.
+
+### Secrets
+
+- `OPENCODE_API_KEY`: model provider key (OpenCode Go for the default).
+- `OPENCODE_GITHUB_TOKEN`: fine-grained PAT with Contents/Pull requests/Issues
+  read-write and Actions read. Add Workflows read-write only if the agent may
+  edit `.github/workflows`.
+- `KELLNR_TOKEN`: existing private-crate registry token.
+
+### cargo-generate wiring
+
+- The top-level `ignore` no longer drops all of `.opencode`; it ignores
+  `.opencode/command` (speckit), `node_modules`, and package/lock files.
+- `[conditional.'!feature_opencode_ci']` ignores the rendered workflow, the
+  composite action, `.opencode/commands`, `.opencode/agents`, the wrapper, the
+  GitHub CLI installer, its test, and `docs/OPENCODE_CI.md`.
+- `.github/workflows/opencode-self.yaml` is the concrete self-hosted copy for
+  this repository and is template-only. Keep it in sync with
+  `opencode.yaml.liquid`.
+- The template CI asserts the rendered runner label, triggers, model, files, and
+  absence when the feature is off.
+
 ## Recent Changes
+- opencode-ci: Added the opt-in `feature_opencode_ci` prompt. Generated
+  projects get an OpenCode workflow that runs on the ARC runner (or
+  `ubuntu-latest` when `feature_gha_runner` is off) with `review-pr`,
+  `implement-feature`, `fix-issue`, automatic PR review, and `/oc` comment
+  triggers. `.opencode/commands/*` and `.opencode/agents/reviewer.md` are shared
+  with the TUI; `scripts/opencode-command.sh` expands `$ARGUMENTS` because
+  `opencode run` does not expand slash commands. Review jobs are read-only
+  (`GITHUB_TOKEN`); write jobs use the `OPENCODE_GITHUB_TOKEN` fine-grained PAT
+  and open draft PRs. The default model is `opencode-go/deepseek-v4.1-flash`.
+  `.github/workflows/opencode.yml` was replaced by
+  `.github/workflows/opencode-self.yaml` for this repository; generated
+  projects get the rendered `opencode.yaml`. See `docs/OPENCODE_CI.md`.
 - ci-secrets-automation: Added `scripts/bootstrap-ci-secrets.sh` and
   `make ci-secrets`/`make ci-secrets-check` to set/verify the `KELLNR_TOKEN`
   Actions secret from the local Cargo/Kellnr token via `gh secret set` (token

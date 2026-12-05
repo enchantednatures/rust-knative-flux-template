@@ -43,6 +43,9 @@ A production-ready Rust microservice for {% if workload_type == "Deployment" %}l
 {%- if feature_gha_runner %}
 - 🏃 **Self-Hosted Runners**: ARC runner scale set with a Docker-in-Docker sidecar
 {%- endif %}
+{%- if feature_opencode_ci %}
+- 🤖 **OpenCode AI Workflows**: PR review, feature/fix PRs, and `/oc` comments
+{%- endif %}
 - 🔍 **Observability**: OpenTelemetry instrumentation with Jaeger and Prometheus
 {%- if feature_grafana_dashboards %}
 - 📈 **Grafana Dashboard**: A feature-aware dashboard provisioned through a labeled ConfigMap
@@ -303,6 +306,18 @@ The `gha-runner-scale-set` HelmRelease registers a runner scale set named
 with `runs-on: {{ project_name | replace: "_", "-" }}-runner`. The ARC controller
 and a `github-auth-secret` in `actions-runner-system` are cluster prerequisites.
 See `docs/SELF_HOSTED_RUNNERS.md`.
+{% endif %}
+
+{% if feature_opencode_ci %}
+## AI Workflows (OpenCode)
+
+Run `review-pr`, `implement-feature`, and `fix-issue` from the Actions tab, or
+comment `/oc <request>` on a pull request or issue. OpenCode runs on the
+{% if feature_gha_runner %}ARC self-hosted runner inside the cluster{% else %}GitHub-hosted runner{% endif %}
+with the `{{ opencode_model }}` model. Review jobs cannot push code; write jobs
+use the `OPENCODE_GITHUB_TOKEN` fine-grained PAT and open draft PRs. See
+`docs/OPENCODE_CI.md` for the required secrets, security model, and
+troubleshooting.
 {% endif %}
 
 ## Project Structure

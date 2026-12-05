@@ -17,6 +17,7 @@ event_source_kafka = false
 feature_cron = false
 feature_flagger = false
 feature_gha_runner = false
+feature_opencode_ci = false
 feature_cluster_smoke = false
 feature_grafana_dashboards = false
 enable_image_updates = false

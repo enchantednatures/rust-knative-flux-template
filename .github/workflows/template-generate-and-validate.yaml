@@ -106,6 +106,7 @@ jobs:
             feature_postgres: "true"
             feature_flagger: "true"
             feature_grafana_dashboards: "true"
+            feature_opencode_ci: "true"
             event_source_kafka: "true"
             feature_cron: "false"
             enable_image_updates: "false"
@@ -240,6 +241,7 @@ jobs:
           feature_postgres = ${{ matrix.feature_postgres }}
           feature_flagger = ${{ matrix.feature_flagger }}
           feature_grafana_dashboards = ${{ matrix.feature_grafana_dashboards || 'false' }}
+          feature_opencode_ci = ${{ matrix.feature_opencode_ci || 'false' }}
           event_source_kafka = ${{ matrix.event_source_kafka }}
           feature_cron = ${{ matrix.feature_cron }}
           enable_image_updates = ${{ matrix.enable_image_updates }}
@@ -255,6 +257,15 @@ jobs:
           kellnr_index = "sparse+https://crates.enchantednatures.com/api/v1/crates/"
           use_default_scaling = true
           TOML_COMMON
+
+          # OpenCode values (prompted when feature_opencode_ci = true)
+          if [[ "${{ matrix.feature_opencode_ci || 'false' }}" == "true" ]]; then
+            cat >> "$TEMP_DIR/template-values.toml" <<'TOML_OPENCODE'
+          opencode_model = "opencode-go/deepseek-v4.1-flash"
+          opencode_version = "2.4.4"
+          opencode_auto_review = true
+          TOML_OPENCODE
+          fi
 
           # Flagger-specific values (prompted when feature_flagger = true)
           if [[ "${{ matrix.feature_flagger }}" == "true" ]]; then
@@ -423,7 +434,9 @@ jobs:
             scripts/test-service-renders.sh \
             generated \
             .github/workflows/dev-setup-validation.yaml \
-            .github/workflows/opencode.yml; do
+            .github/workflows/opencode-self.yaml \
+            .opencode/command \
+            .opencode/node_modules; do
             if [ -e "$path" ]; then
               echo "FAIL: template-only artifact leaked into generated output: $path"
               status=1
@@ -431,6 +444,31 @@ jobs:
           done
           [ "$status" -eq 0 ]
           echo "✓ no template-only artifacts leaked"
+        shell: bash
+
+      - name: Assert OpenCode files absent when disabled
+        if: matrix.feature_opencode_ci != 'true'
+        run: |
+          set -euo pipefail
+          cd "$GENERATED_DIR"
+
+          status=0
+          for path in \
+            .github/workflows/opencode.yaml \
+            .github/actions/opencode-run \
+            .opencode/commands \
+            .opencode/agents \
+            scripts/opencode-command.sh \
+            scripts/install-gh.sh \
+            scripts/test-opencode-command.sh \
+            docs/OPENCODE_CI.md; do
+            if [ -e "$path" ]; then
+              echo "FAIL: OpenCode path shipped with feature_opencode_ci=false: $path"
+              status=1
+            fi
+          done
+          [ "$status" -eq 0 ]
+          echo "✓ OpenCode files absent when disabled"
         shell: bash
 
       - name: Validate generated CI and service discovery
@@ -1320,6 +1358,57 @@ jobs:
           echo "✓ cluster smoke workflow rendered and valid"
         shell: bash
 
+      - name: Validate OpenCode workflow
+        run: |
+          set -euo pipefail
+          WF="${GENERATED_DIR}/.github/workflows/opencode.yaml"
+          test -f "$WF" || { echo "❌ OpenCode workflow missing"; exit 1; }
+          grep -q "runs-on: test-app-full-runner" "$WF" \
+            || { echo "❌ OpenCode workflow does not use the self-hosted runner"; exit 1; }
+          grep -q 'OPENCODE_DEFAULT_MODEL: "opencode-go/deepseek-v4.1-flash"' "$WF" \
+            || { echo "❌ OpenCode default model not rendered"; exit 1; }
+          grep -q 'OPENCODE_VERSION: "2.4.4"' "$WF" \
+            || { echo "❌ OpenCode version not rendered"; exit 1; }
+          for trigger in pull_request issue_comment pull_request_review_comment workflow_dispatch; do
+            grep -q "^  ${trigger}:" "$WF" \
+              || { echo "❌ OpenCode workflow missing trigger: $trigger"; exit 1; }
+          done
+          grep -q 'OPENCODE_TEMPLATE: review-pr' "$WF" \
+            || { echo "❌ review-pr job missing"; exit 1; }
+          grep -q 'OPENCODE_GITHUB_TOKEN' "$WF" \
+            || { echo "❌ OpenCode workflow does not reference OPENCODE_GITHUB_TOKEN"; exit 1; }
+          grep -q 'no-ai-review' "$WF" \
+            || { echo "❌ auto-review opt-out label missing"; exit 1; }
+          if grep -nE '\{%|\{\{ (project_name|opencode_model|opencode_version|feature_)' "$WF"; then
+            echo "❌ unrendered liquid syntax or placeholders"
+            exit 1
+          fi
+          yq eval '.' "$WF" > /dev/null
+
+          ACT="${GENERATED_DIR}/.github/actions/opencode-run/action.yml"
+          test -f "$ACT" || { echo "❌ OpenCode composite action missing"; exit 1; }
+          for path in \
+            .opencode/commands/review-pr.md \
+            .opencode/commands/implement-feature.md \
+            .opencode/commands/fix-issue.md \
+            .opencode/agents/reviewer.md \
+            scripts/opencode-command.sh \
+            scripts/install-gh.sh \
+            scripts/test-opencode-command.sh \
+            docs/OPENCODE_CI.md; do
+            test -f "${GENERATED_DIR}/${path}" \
+              || { echo "❌ missing OpenCode file: $path"; exit 1; }
+          done
+          if [ -e "${GENERATED_DIR}/.opencode/command" ]; then
+            echo "❌ template-only .opencode/command leaked"
+            exit 1
+          fi
+          bash -n "${GENERATED_DIR}/scripts/opencode-command.sh"
+          bash -n "${GENERATED_DIR}/scripts/install-gh.sh"
+          bash "${GENERATED_DIR}/scripts/test-opencode-command.sh"
+          echo "✓ OpenCode workflow, action, templates, and wrapper rendered and valid"
+        shell: bash
+
       - name: Lint, format, and build generated project
         run: |
           set -euo pipefail
@@ -1587,7 +1676,9 @@ jobs:
             scripts/test-service-renders.sh \
             generated \
             .github/workflows/dev-setup-validation.yaml \
-            .github/workflows/opencode.yml; do
+            .github/workflows/opencode-self.yaml \
+            .opencode/command \
+            .opencode/node_modules; do
             if [ -e "$path" ]; then
               echo "FAIL: template-only artifact leaked into generated output: $path"
               status=1
@@ -1640,7 +1731,9 @@ jobs:
             docs/CLOUDEVENTS_KAFKA_RESEARCH_SUMMARY.md
             docs/CLOUDEVENTS_KAFKA_QUICK_REFERENCE.md
             docs/TEMPLATE_GUIDE.md
-            .github/workflows/opencode.yml
+            .opencode/command
+            .opencode/node_modules
+            .github/workflows/opencode-self.yaml
             .github/workflows/dev-setup-validation.yaml
             .github/workflows/template-e2e-test.yaml
             .github/workflows/template-generate-and-validate.yaml

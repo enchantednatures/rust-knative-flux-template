@@ -10,6 +10,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `feature_opencode_ci` prompt (default `false`). Generated projects get an
+  OpenCode GitHub Actions workflow that runs on the ARC self-hosted runner (or
+  `ubuntu-latest` when `feature_gha_runner` is off) with `review-pr`,
+  `implement-feature`, `fix-issue`, automatic PR review, and `/oc` comment
+  triggers. The templates live in `.opencode/commands/`, the read-only reviewer
+  agent in `.opencode/agents/reviewer.md`, and
+  `scripts/opencode-command.sh` expands `$ARGUMENTS` because `opencode run` does
+  not expand slash commands. Review jobs use only `GITHUB_TOKEN`; write jobs
+  use the `OPENCODE_GITHUB_TOKEN` fine-grained PAT and open draft PRs. The
+  default model is `opencode-go/deepseek-v4.1-flash`, configurable with the
+  `opencode_model` prompt, the `OPENCODE_MODEL` repository variable, or a
+  per-run override. See `docs/OPENCODE_CI.md`.
 - `make ci-secrets` (via `scripts/bootstrap-ci-secrets.sh`) sets the
   `KELLNR_TOKEN` GitHub Actions secret from the local Cargo/Kellnr token with
   `gh secret set`, without printing the value. `make deploy` runs the helper

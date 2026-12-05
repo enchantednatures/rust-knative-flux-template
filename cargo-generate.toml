@@ -11,7 +11,14 @@ ignore = [
   "tests/add-service",
   "tests/e2e",
   "scripts/test-service-renders.sh",
-  ".opencode",
+  # OpenCode command templates ship when feature_opencode_ci is enabled; the
+  # speckit authoring commands and local tooling stay in the template only.
+  ".opencode/command",
+  ".opencode/node_modules",
+  ".opencode/package.json",
+  ".opencode/package-lock.json",
+  ".opencode/bun.lock",
+  ".opencode/.gitignore",
   ".specify",
   "target",
   "generated",
@@ -22,7 +29,7 @@ ignore = [
   ".github/workflows/template-e2e-test.yaml",
   ".github/workflows/template-generate-and-validate.yaml",
   ".github/workflows/naming-convention-tests.yaml",
-  ".github/workflows/opencode.yml",
+  ".github/workflows/opencode-self.yaml",
   "docs/FEATURE_ANALYSIS.md",
   "docs/IMPROVEMENTS_SUMMARY.md",
   "docs/CLOUDEVENTS_KAFKA_RESEARCH.md",
@@ -81,6 +88,7 @@ feature_postgres = { prompt = "Enable CloudNativePG PostgreSQL?", type = "bool",
 feature_kafka = { prompt = "Enable Kafka event publishing?", type = "bool", default = false }
 feature_flagger = { prompt = "Enable Flagger canary deployments? (Knative workload only; ignored for Deployment)", type = "bool", default = false }
 feature_gha_runner = { prompt = "Enable GitHub Actions self-hosted runner (ARC scale set)?", type = "bool", default = false }
+feature_opencode_ci = { prompt = "Enable OpenCode AI workflows (PR review, feature/fix PRs, /oc comments)?", type = "bool", default = false }
 feature_cluster_smoke = { prompt = "Verify deployments on a real cluster after CI (smoke workflow)?", type = "bool", default = false }
 # Emits a labeled ConfigMap with a service dashboard plus a dev Grafana that
 # loads it through the k8s-sidecar (the kube-prometheus-stack contract).
@@ -340,6 +348,29 @@ gha_runner_storage_class = { prompt = "StorageClass for runner work volume", typ
 gha_runner_priority_class = { prompt = "PriorityClass for runner pods", type = "string", default = "actions-runner-high-priority" }
 # Work volume size
 gha_runner_storage_size = { prompt = "Runner work volume size", type = "string", default = "50Gi" }
+
+[conditional.'feature_opencode_ci'.placeholders]
+# Model used by the generated OpenCode workflow. OPENCODE_API_KEY must be a
+# key for this provider (OpenCode Go by default).
+opencode_model = { prompt = "OpenCode model (provider/model)", type = "string", default = "opencode-go/deepseek-v4.1-flash" }
+# Pinned OpenCode CLI version installed by the composite action.
+opencode_version = { prompt = "OpenCode CLI version", type = "string", default = "2.4.4" }
+# Automatically review same-repo pull requests when they open or change.
+opencode_auto_review = { prompt = "Automatically review pull requests with OpenCode?", type = "bool", default = true }
+
+[conditional.'!feature_opencode_ci']
+ignore = [
+  # Ignore entries match the RENDERED filename, not the `.liquid` source.
+  ".github/workflows/opencode.yaml",
+  ".github/actions/opencode-run",
+  ".opencode",
+  ".opencode/commands",
+  ".opencode/agents",
+  "scripts/opencode-command.sh",
+  "scripts/install-gh.sh",
+  "scripts/test-opencode-command.sh",
+  "docs/OPENCODE_CI.md",
+]
 
 [conditional.'!enable_image_updates']
 ignore = [
