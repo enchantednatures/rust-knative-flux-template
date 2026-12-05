@@ -30,9 +30,9 @@ spec:
   # post-render — the event_display image does not need them.
   #
   # ksvc 1.2.1 renders every Topic/KafkaTopic with the global
-  # kafka.cluster.topics.partitions value. Until ksvc 1.3.0 is published,
-  # per-event notification partitions are applied to the chart-owned topic CRs
-  # here. The CRs themselves remain chart-managed.
+  # kafka.cluster.topics.partitions value. Until the chart exposes per-topic
+  # partitions natively, per-event notification partitions are applied to the
+  # chart-owned topic CRs here. The CRs themselves remain chart-managed.
   postRenderers:
     - kustomize:
         patches:
