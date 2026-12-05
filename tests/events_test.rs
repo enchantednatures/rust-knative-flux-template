@@ -125,6 +125,7 @@ async fn test_cloudevent_with_custom_message() {
 
 {% if feature_s3 and feature_bucket_notifications %}
 #[tokio::test]
+#[ignore = "requires live Redis; run in the live-infra integration workflow"]
 async fn test_bucket_notification_cloudevent() {
     let state = common::create_test_state().await;
     let server = common::create_test_server(state);
