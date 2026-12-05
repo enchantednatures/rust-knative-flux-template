@@ -246,7 +246,7 @@ Managed Kafka requires the ksvc chart that ships the `kafka.cluster`,
 `kafka.broker`, and `kafka.triggers` values (`ksvc >= 0.10.0`; the template
 pins `1.2.1`). The notification wiring requires `ksvc >= 1.2.1`. Per-event
 partition counts are applied to the chart-rendered `Topic`/`KafkaTopic` CRs by
-the HelmRelease postRenderer; a future `ksvc` 1.3.0 release adds
+the HelmRelease postRenderer; a future `ksvc` release adds
 native per-topic partition values for the next release.
 {% endif %}
 

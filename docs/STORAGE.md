@@ -363,8 +363,8 @@ broker autocreation is disabled. The main `{{ kafka_topic }}` topic and every
 notification topic must be created by the chart; do not set
 `kafka.cluster.topics.create=false` for this path. With the pinned `ksvc`
 1.2.1, per-event `partitions` values are applied to those chart-rendered CRs by
-the HelmRelease postRenderer; a future `ksvc` 1.3.0 release adds the
-same capability natively.
+the HelmRelease postRenderer; a future `ksvc` release adds the same capability
+natively.
 
 Each `KafkaSource` sinks to the Broker and each `Trigger` filters on that
 source's CloudEvent `source`
