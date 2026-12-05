@@ -8,6 +8,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- ARC runner HelmRelease now leaves the chart-created
+  `<name>-gha-rs-kube-mode` ServiceAccount/Role/RoleBinding intact (no
+  `template.spec.serviceAccountName` override) and sets
+  `securityContext.fsGroup: 1001` / `fsGroupChangePolicy: OnRootMismatch` on
+  the PVC-backed work volume, so runner pods can create `_work/_tool`. The
+  runner and dind images stay pinned for clusters running
+  `disallow-latest-tag`. The template E2E asserts both the fsGroup and the
+  absence of a serviceAccountName override.
+
 ### Added
 
 - `feature_opencode_ci` prompt (default `false`). Generated projects get an

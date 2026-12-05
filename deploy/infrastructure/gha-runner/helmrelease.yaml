@@ -51,6 +51,8 @@ spec:
       namespace: actions-runner-system
     template:
       spec:
+        # Do not set serviceAccountName: the chart creates
+        # <name>-gha-rs-kube-mode with the Kubernetes-mode RBAC.
         # The Kubernetes-mode work volume is a PVC and the runner image runs as
         # UID 1001. Without fsGroup the volume is mounted root-owned and the
         # runner cannot create _work/_tool.

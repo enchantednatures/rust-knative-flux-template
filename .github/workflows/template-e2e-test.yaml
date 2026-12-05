@@ -527,6 +527,13 @@ jobs:
           fi
           echo "  ✓ fsGroup = 1001"
 
+          if grep -q "serviceAccountName" "$HR"; then
+            echo "❌ do not override template.spec.serviceAccountName; the chart creates its kube-mode SA/RBAC"
+            grep "serviceAccountName" "$HR"
+            exit 1
+          fi
+          echo "  ✓ no runner serviceAccountName override"
+
           RUNNER_NAME="${SERVICE_NAME}-runner"
           if ! grep -q "name: &name ${RUNNER_NAME}" "$HR"; then
             echo "❌ YAML anchor name not set correctly"

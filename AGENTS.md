@@ -1082,6 +1082,19 @@ The ARC controller operator must be installed cluster-wide **before** deploying 
 
 A `github-auth-secret` Kubernetes Secret must exist in `actions-runner-system` namespace with a GitHub App or PAT for runner registration.
 
+### Runner Pod Requirements
+
+- The chart creates the runner's `<name>-gha-rs-kube-mode` ServiceAccount, Role,
+  and RoleBinding. Do **not** set `template.spec.serviceAccountName`; a custom
+  name without matching RBAC produces `serviceaccount ... not found` and the
+  scale set cannot create runner pods.
+- The Kubernetes-mode work volume is a PVC. Set
+  `template.spec.securityContext.fsGroup: 1001` and
+  `fsGroupChangePolicy: OnRootMismatch`; otherwise the runner cannot create
+  `/home/runner/_work/_tool` and every job fails before its first step.
+- Pin both the runner and dind images. `:latest` violates the
+  `disallow-latest-tag` Kyverno policy used in some clusters.
+
 ### Template Variables
 
 | Variable | Default | Description |
