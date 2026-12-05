@@ -62,10 +62,13 @@ patches:
         path: /spec/values/kafka/sources/{{ kafka_topic }}/sink
         value: app
       {% if feature_s3 and feature_bucket_notifications %}
-      # Kind has no Rook/RGW and no managed Broker, so the notification source
-      # cannot deliver. Clearing objectBuckets above also drops the topic.
+      # Kind has no Rook/RGW and no managed Broker, so the notification sources
+      # cannot deliver. Clearing objectBuckets above also drops the topics.
+      {% for event in bucket_notification_events %}
+      {% assign event_name = event | strip %}
       - op: remove
-        path: /spec/values/kafka/sources/s3-events
+        path: /spec/values/kafka/sources/s3-events-{{ event_name }}
+      {% endfor %}
       {% endif %}
 {% endif %}
 {% endif %}

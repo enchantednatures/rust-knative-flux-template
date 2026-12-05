@@ -78,7 +78,7 @@ pub fn init_metrics(service_name: &str) -> anyhow::Result<PrometheusHandle> {
     {
         describe_counter!(
             "bucket_notifications_received_total",
-            "Total number of Ceph RGW bucket notifications received"
+            "Total number of Ceph RGW bucket notifications received, by S3 event type and Kafka topic"
         );
     }
     #[cfg(feature = "kafka")]

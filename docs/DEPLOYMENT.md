@@ -453,7 +453,7 @@ The local Kind suite (`make local-up`, `make dev-test`) proves the manifests ren
 - Flux stays the only deployer. The job reconciles the `{{ project_name | replace: "_", "-" }}-<env>` Kustomization, waits for the `HelmRelease` and {% if workload_type == "Deployment" %}Deployment{% else %}Knative Service{% endif %}, then asserts the running image digest equals the digest of the `sha-<commit>` tag CI just pushed.
 - Endpoint checks run against the live URL: `/health/live`, `/health/ready`, `/metrics`, `/api/v1/hello`, plus a Postgres upsert/read-back and an S3 write/read/delete when those features are enabled.
 {% if feature_s3 and feature_bucket_notifications %}
-- Bucket notifications: the S3 check writes an object, then the job polls `/metrics` for `bucket_notifications_received_total`. The cluster must have Rook Ceph (`CephObjectStore` + bucket StorageClass) and the `{{ kafka_managed_provider }}` operator installed.
+- Bucket notifications: when the `put` event is selected without a key filter, the S3 check writes an object, then the job polls `/metrics` for `bucket_notifications_received_total`. The cluster must have Rook Ceph (`CephObjectStore` + bucket StorageClass) and the `{{ kafka_managed_provider }}` operator installed. If `put` is not selected or has a key prefix/suffix, the notification assertion is skipped.
 {% endif %}
 - Without `SMOKE_KUBECONFIG_B64` the job is a no-op (green), so enabling the prompt before wiring a cluster breaks nothing.
 

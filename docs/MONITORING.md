@@ -252,8 +252,13 @@ scheduled_events_received_total (counter)  labels: service
 {% if feature_s3 and feature_bucket_notifications and workload_type == "Knative" %}
 **Bucket-notification metric**:
 ```
-bucket_notifications_received_total (counter)  labels: service
+bucket_notifications_received_total (counter)  labels: service, event_type, topic
 ```
+`event_type` is the S3 event (`s3:ObjectCreated:Put`, `s3:ObjectRemoved:Delete`,
+…) and `topic` is the notification Kafka topic parsed from the CloudEvent
+source. The generated app dashboard groups consumption by those labels. Broker
+and consumer-group lag are provided by the stock Strimzi and Redpanda
+dashboards through their built-in metrics exports.
 {% endif %}
 {% if workload_type == "Deployment" %}
 **Streaming metrics**:
@@ -317,7 +322,7 @@ histogram_quantile(0.99, sum by (le, topic) (rate(kafka_publish_latency_ms_bucke
 {% if feature_s3 and feature_bucket_notifications and workload_type == "Knative" %}
 **Bucket notifications**:
 ```promql
-sum(rate(bucket_notifications_received_total[5m]))
+sum by (topic, event_type) (rate(bucket_notifications_received_total[5m]))
 ```
 {% endif %}
 
@@ -651,7 +656,7 @@ The application exports these metrics from `/metrics`:
 | `kafka_events_failed_total` | counter | `service`, `topic`, `error_type` |
 | `kafka_publish_latency_ms` | histogram | `service`, `topic` |
 {% endif %}{% if feature_cron and workload_type == "Knative" %}| `scheduled_events_received_total` | counter | `service` |
-{% endif %}{% if feature_s3 and feature_bucket_notifications and workload_type == "Knative" %}| `bucket_notifications_received_total` | counter | `service` |
+{% endif %}{% if feature_s3 and feature_bucket_notifications and workload_type == "Knative" %}| `bucket_notifications_received_total` | counter | `service`, `event_type`, `topic` |
 {% endif %}{% if workload_type == "Deployment" %}| `stream_connections_total` | counter | `service` |
 | `stream_connections_active` | gauge | `service` |
 | `stream_heartbeats_sent_total` | counter | `service` |

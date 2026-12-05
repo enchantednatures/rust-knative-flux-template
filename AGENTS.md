@@ -1224,6 +1224,22 @@ GitHub event (workflow_dispatch / pull_request / /oc comment)
   `.github/workflows/opencode.yml` was replaced by
   `.github/workflows/opencode-self.yaml` for this repository; generated
   projects get the rendered `opencode.yaml`. See `docs/OPENCODE_CI.md`.
+- bucket-notification-queues: `feature_bucket_notifications` is now a
+  multi-select event set (`put`, `post`, `copy`, `multipart`, `delete`,
+  `delete-marker`). Each selected event gets its own `CephBucketTopic`,
+  `CephBucketNotification`, Kafka `Topic`/`KafkaTopic`, `KafkaSource`,
+  `Trigger`, and optional DLQ. Per-event prompts cover key prefix/suffix
+  filters, partition counts (empty = `kafka.cluster.topics.partitions`), and
+  DLQ enablement. `bucket_notification_topic_prefix` derives `<prefix>-<event>`
+  topics. The template remains on the published `ksvc` 1.2.1 and applies
+  per-event partition counts through the HelmRelease postRenderer; a future
+  `ksvc` release adds native per-topic partitions. Broker autocreation is
+  disabled and topics are chart-owned CRs. Strimzi enables its JMX metrics
+  ConfigMap plus Kafka Exporter, and Redpanda enables `monitoring` plus
+  consumer-group metrics, so the stock provider dashboards cover lag. The app
+  metric now carries `event_type` and `topic`, and the app dashboard groups
+  consumed notifications by queue. Array conditionals require
+  `cargo-generate >= 0.23.14`.
 - ci-secrets-automation: Added `scripts/bootstrap-ci-secrets.sh` and
   `make ci-secrets`/`make ci-secrets-check` to set/verify the `KELLNR_TOKEN`
   Actions secret from the local Cargo/Kellnr token via `gh secret set` (token
