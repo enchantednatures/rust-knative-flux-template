@@ -126,6 +126,11 @@ async fn test_cloudevent_with_custom_message() {
 {% if feature_s3 and feature_bucket_notifications %}
 #[tokio::test]
 async fn test_bucket_notification_cloudevent() {
+    if !common::redis_reachable().await {
+        eprintln!("skipping test_bucket_notification_cloudevent: Redis is not reachable");
+        return;
+    }
+
     let state = common::create_test_state().await;
     let server = common::create_test_server(state);
 

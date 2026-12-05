@@ -2047,6 +2047,60 @@ jobs:
           cargo test --all-features -- --ignored --test-threads=1
         shell: bash
 
+      - name: Run bucket notification event test with live Redis
+        env:
+          APP__REDIS__URL: redis://localhost:6379
+        run: |
+          set -euo pipefail
+
+          TEMPLATE_SRC=$(mktemp -d)
+          rsync -a --exclude='.git' --exclude='target' "$GITHUB_WORKSPACE/" "$TEMPLATE_SRC/"
+
+          TEMP_DIR=$(mktemp -d)
+          cat > "$TEMP_DIR/template-values.toml" <<'TOML'
+          [values]
+          project_name = "test-bucket-events"
+          project_author = "CI Bot <ci@github.com>"
+          workload_type = "Knative"
+          feature_s3 = true
+          feature_kafka = false
+          feature_postgres = false
+          feature_flagger = false
+          event_source_kafka = true
+          kafka_managed_cluster = true
+          kafka_managed_provider = "redpanda"
+          feature_bucket_notifications = true
+          ceph_object_store_name = "ceph-objectstore"
+          ceph_object_store_namespace = "rook-ceph"
+          ceph_bucket_storage_class = "ceph-bucket"
+          feature_cron = false
+          enable_image_updates = false
+          target_namespace = "default"
+          github_org = "enchantednatures"
+          github_repo = "rust-knative-flux-template"
+          default_branch = "main"
+          image_registry = "ghcr.io"
+          kellnr_index = "sparse+https://crates.enchantednatures.com/api/v1/crates/"
+          use_default_scaling = true
+          kafka_topic = "events"
+          kafka_consumer_group = "test-bucket-events-consumers"
+          kafka_bootstrap_servers_staging = "kafka.staging.svc.cluster.local:9092"
+          kafka_bootstrap_servers_prod = "kafka.prod.svc.cluster.local:9092"
+          kafka_storage_class = "ceph-block"
+          TOML
+
+          cargo generate \
+            --path "$TEMPLATE_SRC" \
+            --name "test-bucket-events" \
+            --template-values-file "$TEMP_DIR/template-values.toml" \
+            --destination "$TEMP_DIR" \
+            --silent \
+            --allow-commands
+
+          cd "$TEMP_DIR/test-bucket-events"
+          cargo test --all-features --test events_test test_bucket_notification_cloudevent -- --test-threads=1
+        shell: bash
+
       - name: Dump service logs on failure
         if: failure()
         run: |

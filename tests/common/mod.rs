@@ -44,6 +44,30 @@ pub async fn create_test_state() -> AppState {
     AppState::builder(conn, metrics_handle){%- if feature_s3 %}.storage(create_test_storage()){%- endif %}{%- if feature_kafka %}.kafka_publisher(None){%- endif %}{%- if feature_postgres %}.postgres(None){%- endif %}.build().expect("Failed to build test AppState")
 }
 
+{% if feature_s3 and feature_bucket_notifications %}
+/// Return true when the configured Redis instance accepts a connection.
+///
+/// The bucket-notification event test exercises the handler and only needs
+/// Redis because `create_test_state` builds the shared app state. Treat an
+/// unreachable Redis as a skip so plain `cargo test` works on developer
+/// machines; the live-infra integration job runs the test with Redis up.
+pub async fn redis_reachable() -> bool {
+    let redis_url =
+        std::env::var("APP__REDIS__URL").unwrap_or_else(|_| "redis://localhost:6379".to_string());
+    let Ok(client) = redis::Client::open(redis_url) else {
+        return false;
+    };
+    matches!(
+        tokio::time::timeout(
+            std::time::Duration::from_secs(2),
+            client.get_multiplexed_async_connection(),
+        )
+        .await,
+        Ok(Ok(_))
+    )
+}
+{% endif %}
+
 /// Build a `TestServer` for the app router with a synthetic peer address.
 ///
 /// The rate limiter (`tower_governor`) reads the client IP from the
