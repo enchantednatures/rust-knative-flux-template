@@ -102,6 +102,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Managed Redpanda no longer sets
+  `config.cluster.auto_create_topics_enabled`. The `ksvc` chart owns topic
+  lifecycle (`kafka.cluster.topics.create: true`), and `ksvc` 2.0.0 rejects the
+  provider override while chart-managed topics are enabled.
 - `axum-cloudevents` and `axum-cloudevents-macros` are no longer vendored. They
   are published to the `kellnr` registry from
   [`enchantednatures/axum-cloudevents`](https://github.com/enchantednatures/axum-cloudevents),
