@@ -361,11 +361,12 @@ jobs:
           fi
           {% endif %}
 
+          {% if feature_s3 and feature_bucket_notifications %}
           {% assign notification_put_selected = false %}
           {% for event in bucket_notification_events %}
           {% if event == "put" %}{% assign notification_put_selected = true %}{% endif %}
           {% endfor %}
-          {% if feature_s3 and feature_bucket_notifications and notification_put_selected and bucket_notification_put_key_prefix == "" and bucket_notification_put_key_suffix == "" %}
+          {% if notification_put_selected and bucket_notification_put_key_prefix == "" and bucket_notification_put_key_suffix == "" %}
           echo ""
           # The storage check above writes an object. Rook publishes the put
           # event, the s3-events-put KafkaSource delivers it, and the app
@@ -386,6 +387,7 @@ jobs:
             echo "  FAIL  bucket notifications received (counter not observed after 150s)"
             FAILED=$((FAILED + 1))
           fi
+          {% endif %}
           {% endif %}
 
           echo ""

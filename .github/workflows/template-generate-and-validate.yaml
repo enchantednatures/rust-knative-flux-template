@@ -784,10 +784,11 @@ jobs:
 
           python3 - <<'PY'
           import json
+          import os
           import subprocess
           import yaml
 
-          project = "example-app-all-features"
+          project = os.path.basename(os.getcwd())
           rendered = subprocess.check_output(
               ["kubectl", "kustomize", "deploy/overlays/dev"], text=True
           )
