@@ -12,6 +12,7 @@ scripts/
 ├── opencode-command.sh           # Expand an OpenCode CI command template
 ├── install-gh.sh                 # Install the GitHub CLI when the runner lacks it
 ├── test-opencode-command.sh      # Checks for the OpenCode template wrapper
+├── update-from-template.sh       # Re-render + three-way merge template changes
 ├── validate-postgres-manifests.sh # Validate CloudNativePG manifests
 └── dev/                          # Local Kind lifecycle
     ├── setup-kind.sh             # Create the Kind cluster + local registry
@@ -74,6 +75,17 @@ Expands a `.opencode/commands/*.md` template for CI. `opencode run` does not
 expand slash commands, so the generated OpenCode workflow uses `--print` to get
 the prompt and `--meta` for the command's `agent`/`model` frontmatter. Run
 `test-opencode-command.sh` after changing the wrapper.
+
+#### `update-from-template.sh`
+
+Re-renders the template with `.cargo-generate/values.toml` at two refs (the
+recorded release as the base, the target ref as theirs) and three-way merges the
+result into the checkout. Preview by default; `--apply` writes it. Driven by the
+`make template-update` target. Template-only companion scripts (not shipped):
+
+- `check-template-values.sh` — CI guard: the hook's placeholder list and the
+  version constants match `cargo-generate.toml`; `--fix` regenerates them.
+- `test-template-values.sh` — end-to-end test for the snapshot and update flow.
 
 ### Development Scripts
 
