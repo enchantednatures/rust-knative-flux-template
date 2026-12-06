@@ -527,7 +527,7 @@ jobs:
           fi
           echo "  ✓ fsGroup = 1001"
 
-          if grep -q "serviceAccountName" "$HR"; then
+          if grep -vE '^[[:space:]]*#' "$HR" | grep -q "serviceAccountName"; then
             echo "❌ do not override template.spec.serviceAccountName; the chart creates its kube-mode SA/RBAC"
             grep "serviceAccountName" "$HR"
             exit 1
