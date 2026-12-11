@@ -42,8 +42,8 @@ figment = { version = "0.10", features = ["toml", "env", "test"] }
 utoipa = { version = "5", features = ["axum_extras"] }
 utoipa-swagger-ui = { version = "9", features = ["axum"] }
 
-# CloudEvents support (private Kellnr registry; see docs/CRATES.md)
-axum-cloudevents = { version = "0.1", registry = "kellnr" }
+# CloudEvents support (public git repository; see docs/CRATES.md)
+axum-cloudevents = { git = "https://github.com/enchantednatures/axum-cloudevents", tag = "v0.1.2" }
 
 # Observability - Tracing
 tracing = "0.1"
