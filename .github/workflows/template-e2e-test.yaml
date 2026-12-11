@@ -215,7 +215,7 @@ jobs:
           key: rustfs-cli-0.1.36-${{ runner.os }}
 
       - name: Install Flux CLI
-        uses: fluxcd/flux2/action@v2.10.1
+        uses: fluxcd/flux2/action@v2.10.2
 
       - name: Setup Kind cluster
         if: matrix.deploy == 'true'
@@ -527,7 +527,7 @@ jobs:
           fi
           echo "  ✓ fsGroup = 1001"
 
-          if grep -q "serviceAccountName" "$HR"; then
+          if grep -vE '^[[:space:]]*#' "$HR" | grep -q "serviceAccountName"; then
             echo "❌ do not override template.spec.serviceAccountName; the chart creates its kube-mode SA/RBAC"
             grep "serviceAccountName" "$HR"
             exit 1
