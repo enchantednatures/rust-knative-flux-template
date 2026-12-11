@@ -124,15 +124,27 @@ async fn test_cloudevent_with_custom_message() {
 }
 
 {% if feature_s3 and feature_bucket_notifications %}
+use {{ crate_name }}::handlers::events::BUCKET_NOTIFICATION_TOPICS;
+
 #[tokio::test]
 async fn test_bucket_notification_cloudevent() {
     if !common::redis_reachable().await {
+        assert!(
+            std::env::var("REQUIRE_REDIS").is_err(),
+            "REQUIRE_REDIS is set but Redis is unreachable"
+        );
         eprintln!("skipping test_bucket_notification_cloudevent: Redis is not reachable");
         return;
     }
 
     let state = common::create_test_state().await;
-    let server = common::create_test_server(state);
+    let server = common::create_test_server(state.clone());
+    let Some(&topic) = BUCKET_NOTIFICATION_TOPICS.first() else {
+        eprintln!("skipping: no bucket notification topics configured");
+        return;
+    };
+    let source =
+        format!("/apis/v1/namespaces/default/kafkasources/s3-events-put-kafka-source#{topic}");
 
     let response = server
         .post("/")
@@ -141,7 +153,7 @@ async fn test_bucket_notification_cloudevent() {
             "specversion": "1.0",
             "id": "s3-123",
             "type": "com.amazonaws.s3.objectcreated",
-            "source": "/s3",
+            "source": source,
             "data": {
                 "Records": [{
                     "eventName": "s3:ObjectCreated:Put",
@@ -160,6 +172,50 @@ async fn test_bucket_notification_cloudevent() {
         "event_id": "s3-123",
         "records": 1
     }));
+
+    // A caller-controlled source and event name must not become label values.
+    let response = server
+        .post("/")
+        .content_type("application/json")
+        .json(&json!({
+            "specversion": "1.0",
+            "id": "s3-456",
+            "type": "com.amazonaws.s3.objectcreated",
+            "source": "/not-a-kafka-source#caller-topic",
+            "data": {
+                "Records": [{
+                    "eventName": "caller:chosen",
+                    "s3": {
+                        "bucket": { "name": "bn-test-app-data" },
+                        "object": { "key": "uploads/other.txt" }
+                    }
+                }]
+            }
+        }))
+        .await;
+    response.assert_status_ok();
+
+    let rendered = state.metrics_handle.render();
+    assert!(
+        rendered.contains("event_type=\"put\""),
+        "missing bounded put label: {rendered}"
+    );
+    assert!(
+        rendered.contains(&format!("topic=\"{topic}\"")),
+        "missing canonical topic label: {rendered}"
+    );
+    assert!(
+        rendered.contains("event_type=\"unknown\""),
+        "unknown event name was not bounded: {rendered}"
+    );
+    assert!(
+        rendered.contains("topic=\"unknown\""),
+        "non-KafkaSource topic was not bounded: {rendered}"
+    );
+    assert!(
+        !rendered.contains("caller-topic") && !rendered.contains("caller:chosen"),
+        "caller-controlled values leaked into metrics: {rendered}"
+    );
 }
 {% endif %}
 

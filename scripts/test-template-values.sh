@@ -165,6 +165,84 @@ diff -r --exclude=.git "$PROJECT" "$ROUNDTRIP/$PROJECT_INPUT" ||
 	fail "re-generation from the snapshot is not byte-identical"
 pass "snapshot reproduces the generated tree"
 
+# ── 2b. Array placeholders round trip ─────────────────────────────────────
+
+section "array placeholder round trip"
+NOTIFY_VALUES="$WORKDIR/notify-values.toml"
+cat >"$NOTIFY_VALUES" <<'TOML'
+[values]
+project_name = "notify-app"
+project_author = "Template Values Test <test@example.com>"
+workload_type = "Knative"
+feature_s3 = true
+feature_postgres = false
+feature_kafka = true
+event_source_kafka = true
+feature_cron = false
+feature_flagger = false
+feature_gha_runner = false
+feature_opencode_ci = false
+feature_cluster_smoke = false
+feature_grafana_dashboards = true
+enable_image_updates = false
+target_namespace = "default"
+github_org = "your-org"
+github_repo = "your-repo"
+default_branch = "main"
+image_registry = "ghcr.io"
+git_auth_secret = ""
+image_pull_secret = ""
+custom_domain = ""
+network_policy_allow_all = false
+use_default_scaling = true
+kafka_managed_cluster = true
+kafka_managed_provider = "redpanda"
+feature_bucket_notifications = true
+bucket_notification_events = ["put", "delete"]
+bucket_notification_topic_prefix = ""
+ceph_object_store_name = "ceph-objectstore"
+ceph_object_store_namespace = "rook-ceph"
+ceph_bucket_storage_class = "ceph-bucket"
+kafka_topic = "events"
+kafka_consumer_group = "notify-app-consumers"
+kafka_bootstrap_servers_staging = "kafka.staging.svc.cluster.local:9092"
+kafka_bootstrap_servers_prod = "kafka.prod.svc.cluster.local:9092"
+kafka_storage_class = "ceph-block"
+TOML
+
+NOTIFY_DIR="$WORKDIR/generated-notify"
+mkdir -p "$NOTIFY_DIR"
+if ! cargo generate --path "$TEMPLATE_SRC" \
+	--name "notify-app" \
+	--template-values-file "$NOTIFY_VALUES" \
+	--silent --allow-commands \
+	--destination "$NOTIFY_DIR" >"$WORKDIR/generate-notify.log" 2>&1; then
+	tail -40 "$WORKDIR/generate-notify.log" >&2
+	fail "generation with an array placeholder failed"
+fi
+NOTIFY_PROJECT="$NOTIFY_DIR/notify-app"
+NOTIFY_SNAPSHOT="$NOTIFY_PROJECT/.cargo-generate/values.toml"
+python3 - "$NOTIFY_SNAPSHOT" <<'PY' || fail "array placeholder is missing from the snapshot"
+import sys, tomllib
+with open(sys.argv[1], "rb") as fh:
+    data = tomllib.load(fh)
+events = data["values"].get("bucket_notification_events")
+assert events == ["put", "delete"], f"bucket_notification_events = {events!r}"
+PY
+NOTIFY_ROUNDTRIP="$WORKDIR/roundtrip-notify"
+mkdir -p "$NOTIFY_ROUNDTRIP"
+if ! cargo generate --path "$TEMPLATE_SRC" \
+	--name "notify-app" \
+	--template-values-file "$NOTIFY_SNAPSHOT" \
+	--silent --allow-commands \
+	--destination "$NOTIFY_ROUNDTRIP" >"$WORKDIR/roundtrip-notify.log" 2>&1; then
+	tail -40 "$WORKDIR/roundtrip-notify.log" >&2
+	fail "re-generation with an array placeholder failed"
+fi
+diff -r --exclude=.git "$NOTIFY_PROJECT" "$NOTIFY_ROUNDTRIP/notify-app" ||
+	fail "array placeholder round trip is not byte-identical"
+pass "array placeholder is recorded and reproduces the generated tree"
+
 # ── 3. Scratch template with an upstream change ───────────────────────────
 
 section "update from a newer template"
@@ -186,16 +264,16 @@ import sys
 root = pathlib.Path(sys.argv[1])
 
 cfg = root / "cargo-generate.toml"
-cfg.write_text(cfg.read_text().replace('version = "1.2.0"', 'version = "1.2.1"', 1))
+cfg.write_text(cfg.read_text().replace('version = "1.2.1"', 'version = "1.2.2"', 1))
 service_cfg = root / "service-template/cargo-generate.toml"
 service_cfg.write_text(
-    service_cfg.read_text().replace('version = "1.2.0"', 'version = "1.2.1"', 1)
+    service_cfg.read_text().replace('version = "1.2.1"', 'version = "1.2.2"', 1)
 )
 hook = root / "post-generate.rhai"
 hook.write_text(
     hook.read_text().replace(
-        'const TEMPLATE_VALUES_VERSION = "1.2.0";',
         'const TEMPLATE_VALUES_VERSION = "1.2.1";',
+        'const TEMPLATE_VALUES_VERSION = "1.2.2";',
         1,
     )
 )
@@ -207,8 +285,8 @@ service_readme = root / "service-template/README.md.liquid"
 service_readme.write_text(service_readme.read_text() + "\nUpstream service tweak.\n")
 PY
 gitc "$SCRATCH" add -A
-gitc "$SCRATCH" commit -qm "template 1.2.1"
-gitc "$SCRATCH" tag v1.2.1
+gitc "$SCRATCH" commit -qm "template 1.2.2"
+gitc "$SCRATCH" tag v1.2.2
 
 # Local changes in the generated project.
 python3 - "$PROJECT" <<'PY'
@@ -310,7 +388,7 @@ grep -q "services/payments-api/deploy/overlays/dev" "$PROJECT/deploy/overlays/de
 	fail "apply dropped the overlay registration added by add-service"
 [[ "$(toml_get "$SNAPSHOT" template name)" == "$PROJECT_INPUT" ]] ||
 	fail "apply changed [template] name"
-[[ "$(toml_get "$SNAPSHOT" template version)" == "1.2.1" ]] ||
+[[ "$(toml_get "$SNAPSHOT" template version)" == "1.2.2" ]] ||
 	fail "apply did not advance the recorded template version"
 pass "apply merged, preserved local work, and reported the conflict"
 
@@ -334,10 +412,10 @@ if [[ -d "$PROJECT/services/payments-api" ]]; then
 		fail "service update did not merge the upstream service-template change"
 	grep -q "already up to date" "$WORKDIR/service-apply.log" &&
 		fail "service update should not have been a no-op"
-	[[ "$(toml_get "$SERVICE_SNAPSHOT" template version)" == "1.2.1" ]] ||
+	[[ "$(toml_get "$SERVICE_SNAPSHOT" template version)" == "1.2.2" ]] ||
 		fail "service update did not advance the recorded template version"
 
-	# With the base advanced to v1.2.1 the second run is a no-op.
+	# With the base advanced to v1.2.2 the second run is a no-op.
 	gitc "$PROJECT" add -A
 	gitc "$PROJECT" commit -qm "apply service update"
 	if ! bash "$PROJECT/scripts/update-from-template.sh" \

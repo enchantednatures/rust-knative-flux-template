@@ -1,6 +1,6 @@
 [template]
 # Template release version (metadata only; bumped with each Git tag).
-version = "1.2.0"
+version = "1.2.1"
 cargo_generate_version = ">=0.23.14"
 subfolder = "."
 ignore = [
@@ -80,8 +80,8 @@ template_ref = { prompt = "Service template git ref (branch, tag, or revision)",
 # KafkaSource/Trigger sinks, PingSource, and DomainMapping.
 workload_type = { prompt = "Workload type", choices = ["Knative", "Deployment"], default = "Knative", type = "string" }
 
-# Feature toggles (individual booleans — cargo-generate v0.23.x cannot evaluate
-# array variables in conditional expressions due to a bug in the Rhai on_var callback)
+# Feature toggles (individual booleans). Array conditionals elsewhere in this
+# file require cargo-generate >= 0.23.14; see `[template] cargo_generate_version`.
 feature_s3 = { prompt = "Enable S3-compatible object storage (RustFS)?", type = "bool", default = false }
 feature_postgres = { prompt = "Enable CloudNativePG PostgreSQL?", type = "bool", default = false }
 feature_kafka = { prompt = "Enable Kafka event publishing?", type = "bool", default = false }
@@ -228,38 +228,38 @@ ceph_object_store_namespace = { prompt = "Rook CephObjectStore namespace (used w
 # Per-event options. These blocks are only prompted for selected events; the
 # array conditionals require cargo-generate >= 0.23.14.
 [conditional.'event_source_kafka && kafka_managed_cluster && feature_bucket_notifications && bucket_notification_events.contains("put")'.placeholders]
-bucket_notification_put_key_prefix = { prompt = "Only notify on put keys with this prefix (empty = all keys)", type = "string", default = "" }
-bucket_notification_put_key_suffix = { prompt = "Only notify on put keys with this suffix (empty = none)", type = "string", default = "" }
+bucket_notification_put_key_prefix = { prompt = "Only notify on put keys with this prefix (empty = all keys)", type = "string", default = "", regex = '^[^"\\\n]*$' }
+bucket_notification_put_key_suffix = { prompt = "Only notify on put keys with this suffix (empty = none)", type = "string", default = "", regex = '^[^"\\\n]*$' }
 bucket_notification_put_partitions = { prompt = "Partitions for the put notification topic (empty = kafka.cluster.topics.partitions)", type = "string", default = "", regex = "^$|^[1-9][0-9]*$" }
 bucket_notification_put_dlq = { prompt = "Create a dead-letter queue for put notification events?", type = "bool", default = true }
 
 [conditional.'event_source_kafka && kafka_managed_cluster && feature_bucket_notifications && bucket_notification_events.contains("post")'.placeholders]
-bucket_notification_post_key_prefix = { prompt = "Only notify on post keys with this prefix (empty = all keys)", type = "string", default = "" }
-bucket_notification_post_key_suffix = { prompt = "Only notify on post keys with this suffix (empty = none)", type = "string", default = "" }
+bucket_notification_post_key_prefix = { prompt = "Only notify on post keys with this prefix (empty = all keys)", type = "string", default = "", regex = '^[^"\\\n]*$' }
+bucket_notification_post_key_suffix = { prompt = "Only notify on post keys with this suffix (empty = none)", type = "string", default = "", regex = '^[^"\\\n]*$' }
 bucket_notification_post_partitions = { prompt = "Partitions for the post notification topic (empty = kafka.cluster.topics.partitions)", type = "string", default = "", regex = "^$|^[1-9][0-9]*$" }
 bucket_notification_post_dlq = { prompt = "Create a dead-letter queue for post notification events?", type = "bool", default = true }
 
 [conditional.'event_source_kafka && kafka_managed_cluster && feature_bucket_notifications && bucket_notification_events.contains("copy")'.placeholders]
-bucket_notification_copy_key_prefix = { prompt = "Only notify on copy keys with this prefix (empty = all keys)", type = "string", default = "" }
-bucket_notification_copy_key_suffix = { prompt = "Only notify on copy keys with this suffix (empty = none)", type = "string", default = "" }
+bucket_notification_copy_key_prefix = { prompt = "Only notify on copy keys with this prefix (empty = all keys)", type = "string", default = "", regex = '^[^"\\\n]*$' }
+bucket_notification_copy_key_suffix = { prompt = "Only notify on copy keys with this suffix (empty = none)", type = "string", default = "", regex = '^[^"\\\n]*$' }
 bucket_notification_copy_partitions = { prompt = "Partitions for the copy notification topic (empty = kafka.cluster.topics.partitions)", type = "string", default = "", regex = "^$|^[1-9][0-9]*$" }
 bucket_notification_copy_dlq = { prompt = "Create a dead-letter queue for copy notification events?", type = "bool", default = true }
 
 [conditional.'event_source_kafka && kafka_managed_cluster && feature_bucket_notifications && bucket_notification_events.contains("multipart")'.placeholders]
-bucket_notification_multipart_key_prefix = { prompt = "Only notify on multipart keys with this prefix (empty = all keys)", type = "string", default = "" }
-bucket_notification_multipart_key_suffix = { prompt = "Only notify on multipart keys with this suffix (empty = none)", type = "string", default = "" }
+bucket_notification_multipart_key_prefix = { prompt = "Only notify on multipart keys with this prefix (empty = all keys)", type = "string", default = "", regex = '^[^"\\\n]*$' }
+bucket_notification_multipart_key_suffix = { prompt = "Only notify on multipart keys with this suffix (empty = none)", type = "string", default = "", regex = '^[^"\\\n]*$' }
 bucket_notification_multipart_partitions = { prompt = "Partitions for the multipart notification topic (empty = kafka.cluster.topics.partitions)", type = "string", default = "", regex = "^$|^[1-9][0-9]*$" }
 bucket_notification_multipart_dlq = { prompt = "Create a dead-letter queue for multipart notification events?", type = "bool", default = true }
 
 [conditional.'event_source_kafka && kafka_managed_cluster && feature_bucket_notifications && bucket_notification_events.contains("delete")'.placeholders]
-bucket_notification_delete_key_prefix = { prompt = "Only notify on delete keys with this prefix (empty = all keys)", type = "string", default = "" }
-bucket_notification_delete_key_suffix = { prompt = "Only notify on delete keys with this suffix (empty = none)", type = "string", default = "" }
+bucket_notification_delete_key_prefix = { prompt = "Only notify on delete keys with this prefix (empty = all keys)", type = "string", default = "", regex = '^[^"\\\n]*$' }
+bucket_notification_delete_key_suffix = { prompt = "Only notify on delete keys with this suffix (empty = none)", type = "string", default = "", regex = '^[^"\\\n]*$' }
 bucket_notification_delete_partitions = { prompt = "Partitions for the delete notification topic (empty = kafka.cluster.topics.partitions)", type = "string", default = "", regex = "^$|^[1-9][0-9]*$" }
 bucket_notification_delete_dlq = { prompt = "Create a dead-letter queue for delete notification events?", type = "bool", default = true }
 
 [conditional.'event_source_kafka && kafka_managed_cluster && feature_bucket_notifications && bucket_notification_events.contains("delete-marker")'.placeholders]
-bucket_notification_delete_marker_key_prefix = { prompt = "Only notify on delete-marker keys with this prefix (empty = all keys)", type = "string", default = "" }
-bucket_notification_delete_marker_key_suffix = { prompt = "Only notify on delete-marker keys with this suffix (empty = none)", type = "string", default = "" }
+bucket_notification_delete_marker_key_prefix = { prompt = "Only notify on delete-marker keys with this prefix (empty = all keys)", type = "string", default = "", regex = '^[^"\\\n]*$' }
+bucket_notification_delete_marker_key_suffix = { prompt = "Only notify on delete-marker keys with this suffix (empty = none)", type = "string", default = "", regex = '^[^"\\\n]*$' }
 bucket_notification_delete_marker_partitions = { prompt = "Partitions for the delete-marker notification topic (empty = kafka.cluster.topics.partitions)", type = "string", default = "", regex = "^$|^[1-9][0-9]*$" }
 bucket_notification_delete_marker_dlq = { prompt = "Create a dead-letter queue for delete-marker notification events?", type = "bool", default = true }
 

@@ -171,6 +171,9 @@ jobs:
         run: cargo test --workspace
         env:
           APP__REDIS__URL: redis://localhost:6379
+          # The bucket-notification test sets this and fails instead of
+          # skipping when Redis is unreachable; this job starts Redis above.
+          REQUIRE_REDIS: "1"
           {% if feature_s3 %}
           APP__S3__ENDPOINT: http://localhost:9000
           APP__S3__BUCKET: data
