@@ -8,8 +8,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- ARC runner HelmRelease now leaves the chart-created
+  `<name>-gha-rs-kube-mode` ServiceAccount/Role/RoleBinding intact (no
+  `template.spec.serviceAccountName` override) and sets
+  `securityContext.fsGroup: 1001` / `fsGroupChangePolicy: OnRootMismatch` on
+  the PVC-backed work volume, so runner pods can create `_work/_tool`. The
+  runner and dind images stay pinned for clusters running
+  `disallow-latest-tag`. The template E2E asserts both the fsGroup and the
+  absence of a serviceAccountName override.
+
 ### Added
 
+- Generation-input snapshots. Every generated project records its answers in
+  `.cargo-generate/values.toml` (hook-written, committed) and every service added
+  with `make add-service` records its own in
+  `services/<slug>/.cargo-generate/values.toml`. `make template-update`
+  (`scripts/update-from-template.sh`) re-renders the template with those values
+  at the recorded release (base) and the target ref (theirs) and three-way merges
+  the result into the checkout: preview by default, `APPLY=1` to write,
+  `NAME=<slug>` to scope to one service, `REF=<ref>` to pick a release,
+  `ARGS='--base-ref …'` to override the base. Local edits, `add-service`
+  overlay-registration lines, and conflicts are preserved or reported instead of
+  being clobbered. Snapshots also record `[template] name` (the `--name` input
+  that decides `crate_name`, which is independent of `project_name`) and the
+  template version, so re-renders keep the crate name and advance the merge base.
+  `scripts/check-template-values.sh` guards placeholder-list and version drift
+  (root config, hook constant, service-template config) and
+  `scripts/test-template-values.sh` covers generation, byte-identical round trip,
+  service snapshots, and the merge/conflict/no-op paths.
 - `feature_opencode_ci` prompt (default `false`). Generated projects get an
   OpenCode GitHub Actions workflow that runs on the ARC self-hosted runner (or
   `ubuntu-latest` when `feature_gha_runner` is off) with `review-pr`,
