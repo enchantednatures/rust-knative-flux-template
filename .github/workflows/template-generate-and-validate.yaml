@@ -1185,6 +1185,10 @@ jobs:
             "$(yq 'select(.kind == "Redpanda") | .spec.clusterSpec.statefulset.podTemplate.spec.containers[] | select(.name == "sidecar") | .resources.limits.memory' /tmp/managed-render.yaml | head -1)"
           require_value "managed broker StorageClass" "ceph-block" \
             "$(yq 'select(.kind == "Redpanda") | .spec.clusterSpec.storage.persistentVolume.storageClass' /tmp/managed-render.yaml | head -1)"
+          # ksvc 2.0.0 rejects provider auto-create while chart-managed topics
+          # are enabled, so no generated values may set this override.
+          require_value "provider auto-create disabled" "false" \
+            "$(yq 'select(.kind == "Redpanda") | .spec.clusterSpec.config.cluster.auto_create_topics_enabled // false' /tmp/managed-render.yaml | head -1)"
           require_value "Helm install timeout" "10m" \
             "$(yq '.spec.install.timeout' deploy/base/helmrelease.yaml)"
           require_value "Helm upgrade timeout" "10m" \
