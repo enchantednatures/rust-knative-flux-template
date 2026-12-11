@@ -29,7 +29,7 @@ spec:
   # service hardcodes POD_NAME/POD_NAMESPACE via fieldRef. Strip the env list
   # post-render — the event_display image does not need them.
   #
-  # ksvc 1.2.1 renders every Topic/KafkaTopic with the global
+  # The ksvc chart renders every Topic/KafkaTopic with the global
   # kafka.cluster.topics.partitions value. Until the chart exposes per-topic
   # partitions natively, per-event notification partitions are applied to the
   # chart-owned topic CRs here. The CRs themselves remain chart-managed.
@@ -340,8 +340,6 @@ spec:
                 memory: "2.5Gi"
             config:
               cluster:
-                # Topics are chart-owned CRs; never let the broker autocreate.
-                auto_create_topics_enabled: false
                 # Required for the built-in Redpanda consumer-lag panels.
                 enable_consumer_group_metrics: "consumer_lag,group,partition"
             console:

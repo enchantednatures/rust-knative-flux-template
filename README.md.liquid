@@ -70,14 +70,11 @@ A production-ready Rust microservice for {% if workload_type == "Deployment" %}l
 | kustomize | 5.4+ | overlay rendering |
 | Flux CLI | 2.3+ | `make bootstrap` / `make deploy` (real clusters) |
 | cargo-generate | 0.23+ | `make template-update` (template upgrades) |
-| Kellnr access | — | `axum-cloudevents` dependency (see `docs/CRATES.md`) |
 
-> `axum-cloudevents` is fetched from the private Kellnr registry. Authenticate
-> once with `cargo login --registry kellnr` or set
-> `CARGO_REGISTRIES_KELLNR_TOKEN`. CI uses the `KELLNR_TOKEN` repository secret;
-> set it before the first pipeline run with `make ci-secrets` (it reads the
-> local Cargo token and calls `gh secret set`). `make deploy` also runs the
-> helper best-effort before pushing.
+`axum-cloudevents` is fetched from the public
+[`enchantednatures/axum-cloudevents`](https://github.com/enchantednatures/axum-cloudevents)
+git repository, pinned to the `v0.1.2` tag. No registry token is needed; see
+`docs/CRATES.md`.
 
 Knative Serving 1.12+ is required for the default Knative workload. Deployment
 mode does not need Knative.
@@ -483,20 +480,14 @@ cargo bench                     # criterion benchmarks
 ```
 
 CI runs the same commands for the all-features project, plus a release-profile
-build. The `axum-cloudevents` dependency resolves from Kellnr, so CI needs the
-`KELLNR_TOKEN` repository secret and local development needs
-`cargo login --registry kellnr` (or `CARGO_REGISTRIES_KELLNR_TOKEN`). Run
-`make ci-secrets` once to copy the local token into the repository secret; see
-`docs/CRATES.md`.
+build. The `axum-cloudevents` dependency resolves from the public git repository,
+so no registry token or secret is required; see `docs/CRATES.md`.
 
 ### Building the Image
 
 ```bash
 cargo build --release
-export CARGO_REGISTRIES_KELLNR_TOKEN=...   # or cargo login --registry kellnr
-docker build \
-  --secret id=cargo_token,env=CARGO_REGISTRIES_KELLNR_TOKEN \
-  -t {{ project_name }}:latest .
+docker build -t {{ project_name }}:latest .
 ```
 
 The Dockerfile is a multi-stage build using `cargo-chef`; the runtime stage

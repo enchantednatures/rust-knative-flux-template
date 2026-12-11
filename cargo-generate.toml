@@ -1,7 +1,7 @@
 [template]
 # Template release version (metadata only; bumped with each Git tag).
-version = "1.1.0"
-cargo_generate_version = ">=0.23.0"
+version = "1.2.0"
+cargo_generate_version = ">=0.23.14"
 subfolder = "."
 ignore = [
   ".git",
@@ -72,11 +72,6 @@ project_author = { prompt = "Project authors", type = "string", default = "Your 
 # `make add-service` keeps using their own template fork/ref.
 template_repo_url = { prompt = "Service template repository URL (used by make add-service)", type = "string", default = "https://github.com/enchantednatures/rust-knative-flux-template" }
 template_ref = { prompt = "Service template git ref (branch, tag, or revision)", type = "string", default = "main" }
-
-# Private crate registry used for axum-cloudevents. The generated
-# .cargo/config.toml points at this sparse index; the token is supplied by
-# `cargo login --registry kellnr` or CARGO_REGISTRIES_KELLNR_TOKEN.
-kellnr_index = { prompt = "Kellnr sparse index URL", type = "string", default = "sparse+https://crates.enchantednatures.com/api/v1/crates/" }
 
 # Workload type. `Knative` renders a Knative Service (serverless, scale-to-zero,
 # 300s request timeout). `Deployment` renders a standard apps/v1 Deployment plus

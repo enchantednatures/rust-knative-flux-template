@@ -42,8 +42,8 @@ figment = { version = "0.10", features = ["toml", "env", "test"] }
 utoipa = { version = "5", features = ["axum_extras"] }
 utoipa-swagger-ui = { version = "9", features = ["axum"] }
 
-# CloudEvents support (private Kellnr registry; see docs/CRATES.md)
-axum-cloudevents = { version = "0.1", registry = "kellnr" }
+# CloudEvents support (public git repository; see docs/CRATES.md)
+axum-cloudevents = { git = "https://github.com/enchantednatures/axum-cloudevents", tag = "v0.1.2" }
 
 # Observability - Tracing
 tracing = "0.1"
@@ -150,7 +150,7 @@ chrono = { version = "0.4", features = ["serde"] }
 
 {% if feature_s3 %}
 # Object Storage (S3-compatible via OpenDAL)
-opendal = { version = "0.59", default-features = false, features = ["services-s3", "http-transport-reqwest", "executors-tokio", "auto-register-services"] }
+opendal = { version = "0.60", default-features = false, features = ["services-s3", "http-transport-reqwest", "executors-tokio", "auto-register-services", "reqsign-rustcrypto"] }
 
 {%- unless feature_kafka %}
 # Time handling (for S3)
