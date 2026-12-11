@@ -150,7 +150,7 @@ chrono = { version = "0.4", features = ["serde"] }
 
 {% if feature_s3 %}
 # Object Storage (S3-compatible via OpenDAL)
-opendal = { version = "0.59", default-features = false, features = ["services-s3", "http-transport-reqwest", "executors-tokio", "auto-register-services"] }
+opendal = { version = "0.60", default-features = false, features = ["services-s3", "http-transport-reqwest", "executors-tokio", "auto-register-services"] }
 
 {%- unless feature_kafka %}
 # Time handling (for S3)
