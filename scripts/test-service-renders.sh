@@ -17,7 +17,7 @@
 #   WORKDIR           Fixture directory (default: mktemp under /tmp)
 #   KEEP_WORKDIR=1    Keep the fixture directory after the run
 #
-# Requires: bash, cargo-generate >= 0.23, helm, kubectl (kustomize), yq v4,
+# Requires: bash, cargo-generate >= 0.23.14, helm, kubectl (kustomize), yq v4,
 # python3 with PyYAML. No Kubernetes cluster is contacted.
 
 set -euo pipefail
@@ -56,7 +56,7 @@ have kubectl || die "kubectl is required"
 have python3 || die "python3 is required"
 have yq || die "yq (mikefarah v4) is required"
 have tar || die "tar is required"
-cargo generate --version >/dev/null 2>&1 || die "cargo-generate >= 0.23 is required"
+cargo generate --version >/dev/null 2>&1 || die "cargo-generate >= 0.23.14 is required"
 python3 -c 'import yaml' >/dev/null 2>&1 || die "python3 PyYAML is required"
 [[ -f "$TEMPLATE_PATH/cargo-generate.toml" ]] || die "service-template not found at $TEMPLATE_PATH"
 [[ -f "$PLATFORM_TEMPLATE/cargo-generate.toml" ]] || die "platform template not found at $PLATFORM_TEMPLATE"

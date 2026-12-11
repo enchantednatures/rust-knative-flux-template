@@ -1242,6 +1242,20 @@ GitHub event (workflow_dispatch / pull_request / /oc comment)
   absence when the feature is off.
 
 ## Recent Changes
+- bucket-notification-review: Follow-up fixes from the #240 review. The
+  generation-input hook writes `type = "array"` values (so
+  `bucket_notification_events` survives `make template-update`), with an array
+  round-trip in `scripts/test-template-values.sh`. The
+  `bucket_notifications_received_total` labels are bounded: `event_type` maps
+  only known S3 operations, and `topic` accepts only canonical
+  `/apis/.../kafkasources/<name>#<topic>` sources; both fall back to `unknown`.
+  The bucket-notification test fails under `REQUIRE_REDIS=1` instead of
+  skipping and asserts the metric labels. Redpanda `monitoring` is gated on
+  `feature_grafana_dashboards`, and `enable_consumer_group_metrics` is a YAML
+  list. Unknown events are skipped and per-event Liquid state resets each
+  iteration; key filters reject quotes/backslashes/newlines; topic names are no
+  longer truncated. CI renders the Strimzi chart and exercises all six events
+  with default topic naming. Template version is `1.2.1`.
 - template-input-snapshot: Generated projects now record their prompt answers in
   `.cargo-generate/values.toml` (hook-written, committed) and every added service
   in `services/<slug>/.cargo-generate/values.toml`. `make template-update`

@@ -21,6 +21,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Bucket-notification review follow-up. The generation-input snapshot now
+  records array placeholders, so `make template-update` keeps a multi-event
+  `bucket_notification_events` list instead of reverting to `["put"]`; an array
+  round-trip test covers it. `bucket_notifications_received_total` labels are
+  bounded: only the known S3 operations map to `event_type`, and only canonical
+  `/apis/.../kafkasources/<name>#<topic>` sources map to `topic` (otherwise
+  `unknown`), so callers cannot grow the Prometheus label space. The
+  bucket-notification test fails instead of skipping when `REQUIRE_REDIS` is set
+  and asserts the metric labels. Redpanda `monitoring` is gated on
+  `feature_grafana_dashboards` (its resources need the Prometheus Operator
+  CRDs), and `enable_consumer_group_metrics` is a YAML list. Unknown notification
+  events are skipped and per-event Liquid state is reset each iteration. Key
+  prefix/suffix prompts reject quotes, backslashes, and newlines. Topic names are
+  no longer truncated, so the KafkaSource/Trigger match the chart-created topic.
+  CI renders the Strimzi chart (metricsConfig, Kafka Exporter, rendered
+  `KafkaTopic` partitions) and exercises all six events with the default topic
+  naming.
 - ARC runner HelmRelease now leaves the chart-created
   `<name>-gha-rs-kube-mode` ServiceAccount/Role/RoleBinding intact (no
   `template.spec.serviceAccountName` override) and sets
