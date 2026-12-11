@@ -37,6 +37,9 @@ A production-ready Rust microservice for {% if workload_type == "Deployment" %}l
 {%- if feature_cron and workload_type == "Knative" %}
 - ⏰ **Scheduled Work**: Knative PingSource sends a fixed CloudEvent on a cron schedule
 {%- endif %}
+{%- if feature_kyverno_guardrails %}
+- 🛡️ **Kyverno Guardrails**: NamespacedValidatingPolicy admission checks for Knative, CNPG, and Dragonfly scale values
+{%- endif %}
 {%- if feature_flagger and workload_type == "Knative" %}
 - 🚦 **Canary Releases**: Automated progressive delivery with Flagger (Knative provider)
 {%- endif %}
@@ -67,6 +70,7 @@ A production-ready Rust microservice for {% if workload_type == "Deployment" %}l
 | kind | 0.20+ | `make local-up` |
 | kubectl | 1.28+ | local cluster, deployments |
 | helm | 3.14+ | chart rendering |
+{% if feature_kyverno_guardrails %}| Kyverno | 1.16+ (1.17+ for `policies.kyverno.io/v1`) | scaling guardrails |{% endif %}
 | kustomize | 5.4+ | overlay rendering |
 | Flux CLI | 2.3+ | `make bootstrap` / `make deploy` (real clusters) |
 | cargo-generate | 0.23+ | `make template-update` (template upgrades) |
@@ -294,6 +298,19 @@ A Knative PingSource delivers a fixed `dev.knative.sources.ping` CloudEvent to
 the service on the configured cron schedule. Deliveries are not retried and
 missed ticks are not replayed, so handlers must be idempotent. See
 `docs/SCHEDULED_WORK.md`.
+{% endif %}
+
+{% if feature_kyverno_guardrails %}
+## Kyverno Guardrails
+
+The chart renders `NamespacedValidatingPolicy` resources for Knative
+autoscaling annotations, CNPG instance counts, and Dragonfly replicas/PDB.
+`kyverno_scaling_enforcement` is `{{ kyverno_scaling_enforcement }}` and the
+policy `apiVersion` is `{{ kyverno_scaling_api_version }}`; Kyverno >= 1.16 is
+required (`v1` needs >= 1.17). `make local-up` installs Kyverno into Kind, and
+`make dev-kyverno` installs it on an existing local cluster. See
+`docs/KYVERNO_GUARDRAILS.md` for the Audit vs Deny trade-off and verification
+commands.
 {% endif %}
 
 {% if feature_flagger and workload_type == "Knative" %}

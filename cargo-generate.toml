@@ -97,6 +97,10 @@ event_source_kafka = { prompt = "Enable Kafka event source (consumer)? (Knative 
 # Knative Eventing v0.14. The PingSource event type is fixed at
 # `dev.knative.sources.ping`, so there is no custom-event-type prompt.
 feature_cron = { prompt = "Enable scheduled work (Knative PingSource)? (ignored for Deployment)", type = "bool", default = false }
+# Kyverno admission guardrails (chart-rendered NamespacedValidatingPolicy CRs).
+# Requires Kyverno >= 1.16 in the cluster; the chart's policy API version is
+# selected below.
+feature_kyverno_guardrails = { prompt = "Enable Kyverno scaling guardrails (admission policies)?", type = "bool", default = false }
 
 enable_image_updates = { prompt = "Enable automated image updates?", type = "bool", default = false }
 target_namespace = { prompt = "Target namespace", type = "string", default = "default" }
@@ -299,6 +303,21 @@ cron_payload = { prompt = "PingSource event payload (JSON)", type = "string", de
 ignore = [
   "scripts/dev/install-knative-eventing.sh",
   "docs/SCHEDULED_WORK.md",
+]
+
+[conditional.'feature_kyverno_guardrails'.placeholders]
+# The chart renders NamespacedValidatingPolicy CRs from `kyverno.scaling`.
+# `policies.kyverno.io/v1beta1` is the surface from Kyverno 1.16; `v1` is
+# available from 1.17 onward.
+kyverno_scaling_api_version = { prompt = "Kyverno policy apiVersion (v1 for Kyverno >= 1.17, v1beta1 for >= 1.16)", choices = ["policies.kyverno.io/v1", "policies.kyverno.io/v1beta1"], default = "policies.kyverno.io/v1", type = "string" }
+# `Deny` blocks invalid scale values at admission; `Audit` records a policy
+# report but admits the object. Start with Audit on an existing cluster.
+kyverno_scaling_enforcement = { prompt = "Kyverno guardrail enforcement", choices = ["Deny", "Audit"], default = "Deny", type = "string" }
+
+[conditional.'!feature_kyverno_guardrails']
+ignore = [
+  "scripts/dev/install-kyverno.sh",
+  "docs/KYVERNO_GUARDRAILS.md",
 ]
 
 [conditional.'feature_postgres'.placeholders]

@@ -32,6 +32,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Kyverno scaling guardrails (`feature_kyverno_guardrails`, default `false`).
+  The app chart renders three `NamespacedValidatingPolicy` CRs for Knative
+  autoscaling annotations, CNPG `instances`, and Dragonfly replicas/PDB. The
+  HelmRelease sets `kyverno.enabled` / `kyverno.scaling.enabled`; new prompts
+  pick the policy `apiVersion` (`policies.kyverno.io/v1` needs Kyverno >= 1.17,
+  `v1beta1` works from 1.16) and the enforcement action (`Deny` or `Audit`).
+  `scripts/dev/install-kyverno.sh` and `make dev-kyverno` install Kyverno into
+  Kind, `make local-up` runs the install automatically, and the Kind E2E asserts
+  an out-of-range Knative scale range is denied while a valid one is admitted.
+  See `docs/KYVERNO_GUARDRAILS.md`.
 - Generation-input snapshots. Every generated project records its answers in
   `.cargo-generate/values.toml` (hook-written, committed) and every service added
   with `make add-service` records its own in

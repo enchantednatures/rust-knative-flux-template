@@ -1242,6 +1242,21 @@ GitHub event (workflow_dispatch / pull_request / /oc comment)
   absence when the feature is off.
 
 ## Recent Changes
+- kyverno-scaling-guardrails: Added the opt-in `feature_kyverno_guardrails`
+  prompt (default `false`). The HelmRelease sets `kyverno.enabled` and
+  `kyverno.scaling.enabled`; `kyverno_scaling_api_version`
+  (`policies.kyverno.io/v1` default, `v1beta1` for Kyverno 1.16) and
+  `kyverno_scaling_enforcement` (`Deny` default, `Audit` alternative) control
+  the chart-rendered `NamespacedValidatingPolicy` CRs for Knative autoscaling
+  annotations, CNPG `instances`, and Dragonfly replicas/PDB. The CNPG policy is
+  inert without `feature_postgres`; the Knative policy is inert for Deployment
+  workloads. `scripts/dev/install-kyverno.sh` (Kyverno 1.20.0 by default) and
+  `make dev-kyverno` install Kyverno into Kind, `make local-up` inserts the
+  install step when the feature is on, and the `with-kyverno-guardrails` E2E
+  asserts an invalid min/max range is denied while a valid one is admitted.
+  `docs/KYVERNO_GUARDRAILS.md` covers the policies and the Audit vs Deny
+  trade-off; the template render scenario `kyverno-guardrails` asserts the
+  HelmRelease values and their absence when the feature is off.
 - template-input-snapshot: Generated projects now record their prompt answers in
   `.cargo-generate/values.toml` (hook-written, committed) and every added service
   in `services/<slug>/.cargo-generate/values.toml`. `make template-update`
