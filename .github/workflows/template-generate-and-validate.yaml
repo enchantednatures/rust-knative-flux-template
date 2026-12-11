@@ -1042,7 +1042,6 @@ jobs:
     name: "Managed Kafka render"
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    env:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -1313,9 +1312,6 @@ jobs:
     name: "Generation inputs flow"
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    env:
-      # `cargo fmt` in the post-generation hook resolves the workspace, which
-      # reads the Kellnr index; match the other generation jobs.
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -1345,7 +1341,6 @@ jobs:
     name: "Full-stack validation"
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    env:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -1791,7 +1786,6 @@ jobs:
     name: "Integration tests (ignored suites, live infra)"
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    env:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
