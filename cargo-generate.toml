@@ -1,7 +1,7 @@
 [template]
 # Template release version (metadata only; bumped with each Git tag).
-version = "1.0.0"
-cargo_generate_version = ">=0.23.14"
+version = "1.1.0"
+cargo_generate_version = ">=0.23.0"
 subfolder = "."
 ignore = [
   ".git",
@@ -19,6 +19,10 @@ ignore = [
   ".opencode/package-lock.json",
   ".opencode/bun.lock",
   ".opencode/.gitignore",
+  # Generation-input snapshot tooling is template-authoring only. The runtime
+  # helper (scripts/update-from-template.sh) does ship.
+  "scripts/check-template-values.sh",
+  "scripts/test-template-values.sh",
   ".specify",
   "target",
   "generated",

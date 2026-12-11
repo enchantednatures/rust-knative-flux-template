@@ -215,7 +215,7 @@ jobs:
           key: rustfs-cli-0.1.36-${{ runner.os }}
 
       - name: Install Flux CLI
-        uses: fluxcd/flux2/action@v2.10.1
+        uses: fluxcd/flux2/action@v2.10.2
 
       - name: Setup Kind cluster
         if: matrix.deploy == 'true'
@@ -526,6 +526,13 @@ jobs:
             exit 1
           fi
           echo "  ✓ fsGroup = 1001"
+
+          if grep -vE '^[[:space:]]*#' "$HR" | grep -q "serviceAccountName"; then
+            echo "❌ do not override template.spec.serviceAccountName; the chart creates its kube-mode SA/RBAC"
+            grep "serviceAccountName" "$HR"
+            exit 1
+          fi
+          echo "  ✓ no runner serviceAccountName override"
 
           RUNNER_NAME="${SERVICE_NAME}-runner"
           if ! grep -q "name: &name ${RUNNER_NAME}" "$HR"; then
