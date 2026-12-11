@@ -58,10 +58,11 @@ spec:
     spec:
       containers:
       - name: otel-collector
-        image: otel/opentelemetry-collector:latest
+        # The core image dropped the zipkin receiver; the contrib image keeps
+        # it. Pin the version: `latest` changes receivers without notice.
+        image: otel/opentelemetry-collector-contrib:0.167.0
         imagePullPolicy: IfNotPresent
-        command:
-          - /otelcol
+        args:
           - --config=/etc/otel-collector-config/config.yaml
         ports:
           - name: otlp-grpc

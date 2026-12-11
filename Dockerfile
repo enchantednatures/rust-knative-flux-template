@@ -39,11 +39,9 @@ RUN cargo install cargo-chef
 
 WORKDIR /app
 
-# Prepare the recipe (analyzes the whole workspace without building). The
-# private Kellnr index needs the token even for metadata resolution.
+# Prepare the recipe (analyzes the whole workspace without building).
 COPY . .
-RUN --mount=type=secret,id=cargo_token,env=CARGO_REGISTRIES_KELLNR_TOKEN \
-    cargo chef prepare --recipe-path recipe.json
+RUN cargo chef prepare --recipe-path recipe.json
 
 # ==============================================================================
 # Stage 2: Build dependencies using chef recipe
@@ -76,11 +74,6 @@ WORKDIR /app
 COPY --from=chef /app/recipe.json recipe.json
 COPY --from=chef /app/Cargo.lock Cargo.lock
 
-# Registry configuration (index only; no credentials). The Kellnr token is
-# supplied as a BuildKit secret so it never lands in an image layer:
-#   docker build --secret id=cargo_token,env=CARGO_REGISTRIES_KELLNR_TOKEN .
-COPY .cargo ./.cargo
-
 # Copy the whole workspace layout the recipe resolves: the shared core crate,
 # added services (empty-safe directory copy) and the root manifest. Only changes
 # here invalidate the dependency cook layer.
@@ -89,14 +82,12 @@ COPY services ./services
 COPY Cargo.toml ./
 
 # Build dependencies using the recipe (cached layer)
-RUN --mount=type=secret,id=cargo_token,env=CARGO_REGISTRIES_KELLNR_TOKEN \
-    cargo chef cook --release --recipe-path recipe.json
+RUN cargo chef cook --release --recipe-path recipe.json
 
 # Copy source code and build the selected service. Package selection is
 # required: a non-virtual workspace root builds only the root package by default.
 COPY . .
-RUN --mount=type=secret,id=cargo_token,env=CARGO_REGISTRIES_KELLNR_TOKEN \
-    cargo build --release -p "${SERVICE_PKG}" --bin "${SERVICE_BIN}"
+RUN cargo build --release -p "${SERVICE_PKG}" --bin "${SERVICE_BIN}"
 
 # ==============================================================================
 # Stage 3: Runtime (Debian Slim — must match the builder's Debian release for
