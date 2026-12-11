@@ -125,7 +125,7 @@ time, so disabled features do not leave empty panels:
 | Request rate by status | `http_requests_total` |
 | Scrape targets up | `up` |
 | Kafka events published / failures / p99 | `kafka_events_*`, `kafka_publish_latency_ms` |
-| Bucket notifications | `bucket_notifications_received_total` |
+| Bucket notification queues | `bucket_notifications_received_total{event_type,topic}` |
 | Active SSE connections, churn, heartbeats | `stream_*` (Deployment workload only) |
 | Scheduled events | `scheduled_events_received_total` (Knative + cron only) |
 | Application info | `app_info` |
@@ -141,7 +141,7 @@ The full metric contract:
 | `kafka_events_failed_total` | counter | `service`, `topic`, `error_type` | `feature_kafka` |
 | `kafka_publish_latency_ms` | histogram | `service`, `topic` (and `error=true` on failures) | `feature_kafka` |
 | `scheduled_events_received_total` | counter | `service` | `feature_cron` (Knative) |
-| `bucket_notifications_received_total` | counter | `service` | bucket notifications |
+| `bucket_notifications_received_total` | counter | `service`, `event_type`, `topic` | bucket notifications |
 | `stream_connections_total` | counter | `service` | Deployment workload |
 | `stream_connections_active` | gauge | `service` | Deployment workload |
 | `stream_heartbeats_sent_total` | counter | `service` | Deployment workload |

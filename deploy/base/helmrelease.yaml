@@ -28,6 +28,11 @@ spec:
   # Knative >=1.23 rejects valueFrom.fieldRef env vars; the ksvc chart's DLQ
   # service hardcodes POD_NAME/POD_NAMESPACE via fieldRef. Strip the env list
   # post-render — the event_display image does not need them.
+  #
+  # The ksvc chart renders every Topic/KafkaTopic with the global
+  # kafka.cluster.topics.partitions value. Until the chart exposes per-topic
+  # partitions natively, per-event notification partitions are applied to the
+  # chart-owned topic CRs here. The CRs themselves remain chart-managed.
   postRenderers:
     - kustomize:
         patches:
@@ -38,6 +43,33 @@ spec:
               - op: replace
                 path: /spec/template/spec/containers/0/env
                 value: []
+          {% if feature_s3 and feature_bucket_notifications %}
+          {% for event in bucket_notification_events %}
+          {% assign event_name = event | strip %}
+          {% if bucket_notification_topic_prefix != "" %}
+          {% assign notification_topic = bucket_notification_topic_prefix | replace: "_", "-" | append: "-" | append: event_name | slice: 0, 63 %}
+          {% else %}
+          {% assign notification_topic = project_name | replace: "_", "-" | append: "-app-data-" | append: event_name | slice: 0, 63 %}
+          {% endif %}
+          {% case event_name %}
+          {% when "put" %}{% assign event_partitions = bucket_notification_put_partitions | default: "" %}
+          {% when "post" %}{% assign event_partitions = bucket_notification_post_partitions | default: "" %}
+          {% when "copy" %}{% assign event_partitions = bucket_notification_copy_partitions | default: "" %}
+          {% when "multipart" %}{% assign event_partitions = bucket_notification_multipart_partitions | default: "" %}
+          {% when "delete" %}{% assign event_partitions = bucket_notification_delete_partitions | default: "" %}
+          {% when "delete-marker" %}{% assign event_partitions = bucket_notification_delete_marker_partitions | default: "" %}
+          {% endcase %}
+          {% if event_partitions != "" %}
+          - target:
+              kind: {% if kafka_managed_provider == "redpanda" %}Topic{% else %}KafkaTopic{% endif %}
+              name: "{{ notification_topic }}"
+            patch: |-
+              - op: replace
+                path: /spec/partitions
+                value: {{ event_partitions }}
+          {% endif %}
+          {% endfor %}
+          {% endif %}
   {% endif %}
   values:
     global:
@@ -306,10 +338,15 @@ spec:
               limits:
                 cpu: "2"
                 memory: "2.5Gi"
+            config:
+              cluster:
+                # Required for the built-in Redpanda consumer-lag panels.
+                enable_consumer_group_metrics: "consumer_lag,group,partition"
             console:
               enabled: false
+            # Feed the built-in Redpanda Grafana dashboards.
             monitoring:
-              enabled: false
+              enabled: true
             auth:
               sasl:
                 enabled: false
@@ -357,6 +394,26 @@ spec:
                 limits:
                   memory: "128Mi"
         {% endif %}
+        {% if kafka_managed_provider == "strimzi" %}
+        strimzi:
+          # Enable the provider's built-in exports used by the stock Strimzi
+          # dashboards: JMX metrics (via the generated ConfigMap) and Kafka
+          # Exporter consumer-group lag.
+          extraSpec:
+            kafkaExporter:
+              topicRegex: ".*"
+              groupRegex: ".*"
+            kafka:
+              config:
+                # Topics are chart-owned KafkaTopic CRs; never autocreate.
+                auto.create.topics.enable: "false"
+              metricsConfig:
+                type: jmxPrometheusExporter
+                valueFrom:
+                  configMapKeyRef:
+                    name: "{{ project_name | replace: '_', '-' }}-kafka-metrics"
+                    key: kafka-metrics-config.yml
+        {% endif %}
       broker:
         enabled: true
         config:
@@ -373,19 +430,28 @@ spec:
             backoffPolicy: exponential
             backoffDelay: "PT1S"
         {% if feature_s3 and feature_bucket_notifications %}
-        # Ceph RGW object events are published to their own Kafka topic. Filter
-        # on the S3 KafkaSource so the main trigger above is not duplicated and
-        # this trigger does not receive application events.
-        s3-events:
+        # One filtered Trigger per notification event. Filtering on the S3
+        # KafkaSource keeps the main trigger from delivering S3 events twice
+        # and keeps these triggers from receiving application events.
+        {% for event in bucket_notification_events %}
+        {% assign event_name = event | strip %}
+        {% if bucket_notification_topic_prefix != "" %}
+        {% assign notification_topic = bucket_notification_topic_prefix | replace: "_", "-" | append: "-" | append: event_name | slice: 0, 63 %}
+        {% else %}
+        {% assign notification_topic = project_name | replace: "_", "-" | append: "-app-data-" | append: event_name | slice: 0, 63 %}
+        {% endif %}
+        {% assign notification_source = project_name | replace: "_", "-" | append: "-s3-events-" | append: event_name | append: "-kafka-source" | slice: 0, 63 %}
+        s3-events-{{ event_name }}:
           subscriber: "app"
           filter:
             # KafkaSource sets the CloudEvent source to
             # /apis/v1/namespaces/<ns>/kafkasources/<name>#<topic>.
-            source: "/apis/v1/namespaces/{{ target_namespace }}/kafkasources/{{ project_name | replace: '_', '-' }}-s3-events-kafka-source#{{ project_name | replace: '_', '-' }}-app-data-put"
+            source: "/apis/v1/namespaces/{{ target_namespace }}/kafkasources/{{ notification_source }}#{{ notification_topic }}"
           delivery:
             retry: 5
             backoffPolicy: exponential
             backoffDelay: "PT1S"
+        {% endfor %}
         {% endif %}
       {% endif %}
       sources:
@@ -421,14 +487,27 @@ spec:
                 cpu: "200m"
                 memory: "128Mi"
         {% if feature_s3 and feature_bucket_notifications %}
-        # Ceph RGW bucket notifications are published by Rook to this topic
-        # (the chart default for the app-data bucket's `put` event). The
-        # KafkaSource sinks to the Broker; the filtered `s3-events` Trigger
-        # routes it to the app. `dlq.env: []` opts out of the chart's
+        # One KafkaSource per notification event. The chart creates the
+        # matching Topic/KafkaTopic CR; `dlq.env: []` opts out of the chart's
         # POD_NAME/POD_NAMESPACE fieldRef env, which Knative >= 1.23 rejects.
-        s3-events:
-          topic: "{{ project_name | replace: '_', '-' }}-app-data-put"
-          consumerGroup: "{{ project_name | replace: '_', '-' }}-s3-events"
+        {% for event in bucket_notification_events %}
+        {% assign event_name = event | strip %}
+        {% if bucket_notification_topic_prefix != "" %}
+        {% assign notification_topic = bucket_notification_topic_prefix | replace: "_", "-" | append: "-" | append: event_name | slice: 0, 63 %}
+        {% else %}
+        {% assign notification_topic = project_name | replace: "_", "-" | append: "-app-data-" | append: event_name | slice: 0, 63 %}
+        {% endif %}
+        {% case event_name %}
+        {% when "put" %}{% assign dlq_enabled = bucket_notification_put_dlq %}
+        {% when "post" %}{% assign dlq_enabled = bucket_notification_post_dlq %}
+        {% when "copy" %}{% assign dlq_enabled = bucket_notification_copy_dlq %}
+        {% when "multipart" %}{% assign dlq_enabled = bucket_notification_multipart_dlq %}
+        {% when "delete" %}{% assign dlq_enabled = bucket_notification_delete_dlq %}
+        {% when "delete-marker" %}{% assign dlq_enabled = bucket_notification_delete_marker_dlq %}
+        {% endcase %}
+        s3-events-{{ event_name }}:
+          topic: "{{ notification_topic }}"
+          consumerGroup: "{{ project_name | replace: '_', '-' }}-s3-events-{{ event_name }}"
           consumers: 1
           initialOffset: latest
           delivery:
@@ -436,7 +515,8 @@ spec:
             backoffPolicy: exponential
             backoffDelay: "PT1S"
           dlq:
-            enabled: true
+            enabled: {{ dlq_enabled }}
+            {% if dlq_enabled %}
             env: []
             image:
               repository: "gcr.io/knative-releases/knative.dev/eventing/cmd/event_display"
@@ -451,6 +531,8 @@ spec:
               limits:
                 cpu: "200m"
                 memory: "128Mi"
+            {% endif %}
+        {% endfor %}
         {% endif %}
     {% endif %}
 

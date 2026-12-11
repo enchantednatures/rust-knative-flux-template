@@ -191,7 +191,7 @@ Marker contract (in each service HelmRelease):
 - `flagger.enabled` is Knative-only; the chart fails closed for a Deployment.
 - `kafka.sources.*.sink` must reference a Knative service; the chart fails
   closed for a Deployment sink.
-- The template does not use the 1.2.1 `pingsources` addition.
+- The template uses the `pingsources` addition when `feature_cron` is enabled.
 
 ## 8. Verification for a composed project
 
@@ -212,6 +212,6 @@ helm dependency build deploy/chart          # resolves ksvc 1.2.1
 kubectl kustomize deploy/dev/app-overlay
 ```
 
-The first service's dev/staging/prod renders are identical on ksvc 1.2.1 and
-0.8.0 apart from the whitespace the 1.2.1 loader inserts for the unused
-PingSource block; no functional fields change.
+The first service's dev/staging/prod renders are validated by the template CI
+against the pinned chart; loader whitespace for unused blocks does not change
+functional fields.

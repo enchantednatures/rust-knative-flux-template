@@ -1,7 +1,7 @@
 [template]
 # Template release version (metadata only; bumped with each Git tag).
 version = "1.2.0"
-cargo_generate_version = ">=0.23.0"
+cargo_generate_version = ">=0.23.14"
 subfolder = "."
 ignore = [
   ".git",
@@ -180,6 +180,7 @@ ignore = [
   "scripts/dev/install-knative-eventing.sh",
   "docs/KAFKA_EVENTING.md",
   "scripts/dev/install-knative-kafka.sh",
+  "deploy/components/strimzi-metrics",
   "deploy/kyverno",
   "deploy/overlays/dev/domain-mapping.yaml",
 ]
@@ -214,8 +215,53 @@ kafka_storage_class = { prompt = "StorageClass for the managed Kafka brokers (em
 # also requires feature_s3 (there must be a bucket to notify on) and the Rook
 # CephBucketTopic/CephBucketNotification CRDs on the cluster.
 feature_bucket_notifications = { prompt = "Publish Ceph RGW bucket notifications to the managed Kafka cluster (requires S3)?", type = "bool", default = false }
+
+[conditional.'event_source_kafka && kafka_managed_cluster && feature_bucket_notifications'.placeholders]
+# Multi-select: each selected S3 event gets its own CephBucketTopic,
+# CephBucketNotification, Kafka Topic, KafkaSource, Trigger, and optional DLQ.
+bucket_notification_events = { prompt = "Bucket notification events (multi-select)", type = "array", choices = ["put", "post", "copy", "multipart", "delete", "delete-marker"], default = ["put"] }
+# Empty derives <project>-app-data-<event>; otherwise <prefix>-<event>.
+bucket_notification_topic_prefix = { prompt = "Kafka topic prefix for bucket notifications (empty = <project>-app-data-<event>; lowercase DNS label, max 40 chars)", type = "string", default = "", regex = "^$|^[a-z0-9]([-a-z0-9]{0,38}[a-z0-9])?$" }
 ceph_object_store_name = { prompt = "Rook CephObjectStore name (used when bucket notifications are enabled)", type = "string", default = "ceph-objectstore" }
 ceph_object_store_namespace = { prompt = "Rook CephObjectStore namespace (used when bucket notifications are enabled)", type = "string", default = "rook-ceph" }
+
+# Per-event options. These blocks are only prompted for selected events; the
+# array conditionals require cargo-generate >= 0.23.14.
+[conditional.'event_source_kafka && kafka_managed_cluster && feature_bucket_notifications && bucket_notification_events.contains("put")'.placeholders]
+bucket_notification_put_key_prefix = { prompt = "Only notify on put keys with this prefix (empty = all keys)", type = "string", default = "" }
+bucket_notification_put_key_suffix = { prompt = "Only notify on put keys with this suffix (empty = none)", type = "string", default = "" }
+bucket_notification_put_partitions = { prompt = "Partitions for the put notification topic (empty = kafka.cluster.topics.partitions)", type = "string", default = "", regex = "^$|^[1-9][0-9]*$" }
+bucket_notification_put_dlq = { prompt = "Create a dead-letter queue for put notification events?", type = "bool", default = true }
+
+[conditional.'event_source_kafka && kafka_managed_cluster && feature_bucket_notifications && bucket_notification_events.contains("post")'.placeholders]
+bucket_notification_post_key_prefix = { prompt = "Only notify on post keys with this prefix (empty = all keys)", type = "string", default = "" }
+bucket_notification_post_key_suffix = { prompt = "Only notify on post keys with this suffix (empty = none)", type = "string", default = "" }
+bucket_notification_post_partitions = { prompt = "Partitions for the post notification topic (empty = kafka.cluster.topics.partitions)", type = "string", default = "", regex = "^$|^[1-9][0-9]*$" }
+bucket_notification_post_dlq = { prompt = "Create a dead-letter queue for post notification events?", type = "bool", default = true }
+
+[conditional.'event_source_kafka && kafka_managed_cluster && feature_bucket_notifications && bucket_notification_events.contains("copy")'.placeholders]
+bucket_notification_copy_key_prefix = { prompt = "Only notify on copy keys with this prefix (empty = all keys)", type = "string", default = "" }
+bucket_notification_copy_key_suffix = { prompt = "Only notify on copy keys with this suffix (empty = none)", type = "string", default = "" }
+bucket_notification_copy_partitions = { prompt = "Partitions for the copy notification topic (empty = kafka.cluster.topics.partitions)", type = "string", default = "", regex = "^$|^[1-9][0-9]*$" }
+bucket_notification_copy_dlq = { prompt = "Create a dead-letter queue for copy notification events?", type = "bool", default = true }
+
+[conditional.'event_source_kafka && kafka_managed_cluster && feature_bucket_notifications && bucket_notification_events.contains("multipart")'.placeholders]
+bucket_notification_multipart_key_prefix = { prompt = "Only notify on multipart keys with this prefix (empty = all keys)", type = "string", default = "" }
+bucket_notification_multipart_key_suffix = { prompt = "Only notify on multipart keys with this suffix (empty = none)", type = "string", default = "" }
+bucket_notification_multipart_partitions = { prompt = "Partitions for the multipart notification topic (empty = kafka.cluster.topics.partitions)", type = "string", default = "", regex = "^$|^[1-9][0-9]*$" }
+bucket_notification_multipart_dlq = { prompt = "Create a dead-letter queue for multipart notification events?", type = "bool", default = true }
+
+[conditional.'event_source_kafka && kafka_managed_cluster && feature_bucket_notifications && bucket_notification_events.contains("delete")'.placeholders]
+bucket_notification_delete_key_prefix = { prompt = "Only notify on delete keys with this prefix (empty = all keys)", type = "string", default = "" }
+bucket_notification_delete_key_suffix = { prompt = "Only notify on delete keys with this suffix (empty = none)", type = "string", default = "" }
+bucket_notification_delete_partitions = { prompt = "Partitions for the delete notification topic (empty = kafka.cluster.topics.partitions)", type = "string", default = "", regex = "^$|^[1-9][0-9]*$" }
+bucket_notification_delete_dlq = { prompt = "Create a dead-letter queue for delete notification events?", type = "bool", default = true }
+
+[conditional.'event_source_kafka && kafka_managed_cluster && feature_bucket_notifications && bucket_notification_events.contains("delete-marker")'.placeholders]
+bucket_notification_delete_marker_key_prefix = { prompt = "Only notify on delete-marker keys with this prefix (empty = all keys)", type = "string", default = "" }
+bucket_notification_delete_marker_key_suffix = { prompt = "Only notify on delete-marker keys with this suffix (empty = none)", type = "string", default = "" }
+bucket_notification_delete_marker_partitions = { prompt = "Partitions for the delete-marker notification topic (empty = kafka.cluster.topics.partitions)", type = "string", default = "", regex = "^$|^[1-9][0-9]*$" }
+bucket_notification_delete_marker_dlq = { prompt = "Create a dead-letter queue for delete-marker notification events?", type = "bool", default = true }
 
 [conditional.'!event_source_kafka']
 ignore = [
@@ -228,6 +274,7 @@ ignore = [
   "tests/e2e/fixtures/kafka",
   # Only a managed Redpanda cluster needs the Kyverno tuning exception.
   "deploy/kyverno",
+  "deploy/components/strimzi-metrics",
 ]
 
 # `kafka_managed_cluster` is only defined when `event_source_kafka` is on, so
@@ -235,6 +282,12 @@ ignore = [
 [conditional.'event_source_kafka && kafka_managed_cluster == false']
 ignore = [
   "deploy/kyverno",
+  "deploy/components/strimzi-metrics",
+]
+
+[conditional.'event_source_kafka && kafka_managed_cluster && kafka_managed_provider != "strimzi"']
+ignore = [
+  "deploy/components/strimzi-metrics",
 ]
 
 [conditional.'feature_cron'.placeholders]

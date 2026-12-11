@@ -23,7 +23,7 @@ A production-ready Rust microservice for {% if workload_type == "Deployment" %}l
 - 🐉 **Managed Kafka**: Chart-rendered Redpanda cluster, Knative Kafka Broker, and Trigger
 {%- endif %}
 {%- if feature_s3 and feature_bucket_notifications %}
-- 🪣 **Bucket Notifications**: Ceph RGW object events published to Kafka and routed to the app
+- 🪣 **Bucket Notifications**: Per-event Ceph RGW queues with filters, partitions, and optional DLQs, published to Kafka and routed to the app
 {%- endif %}
 {%- endif %}
 {%- if feature_kafka %}
@@ -237,13 +237,18 @@ Prerequisites on a real cluster:
 {% if feature_s3 and feature_bucket_notifications %}
 ### Bucket notifications
 
-The `<project>-app-data` bucket publishes `put` events to the managed Kafka
-cluster. The chart creates a `CephBucketTopic`, a `CephBucketNotification`, and
-the Kafka topic `<project>-app-data-put`. The HelmRelease adds an `s3-events`
-KafkaSource that sinks to the Broker, plus an `s3-events` Trigger filtered on
-the KafkaSource's CloudEvent `source`
-(`/apis/v1/namespaces/<namespace>/kafkasources/<project>-s3-events-kafka-source#<project>-app-data-put`)
-that routes the notification to the app.
+The `<project>-app-data` bucket publishes selected Ceph RGW object events to the
+managed Kafka cluster. Every event is its own queue: the chart creates a
+`CephBucketTopic`, a `CephBucketNotification`, and a Kafka `Topic` (or
+`KafkaTopic`), and the HelmRelease adds a matching `s3-events-<event>`
+KafkaSource and Trigger. Notification topics and the main events topic are
+chart-owned CRs; broker autocreation is disabled.
+
+Each event supports an optional key prefix/suffix filter, a partition-count
+override, and a per-event DLQ (default enabled). Abandoned deliveries land in
+`<project>-s3-events-<event>-dlq` unless disabled. The topic follows
+`<prefix>-<event>` when a prefix is configured, otherwise
+`<project>-app-data-<event>`.
 
 Prerequisites:
 
@@ -254,10 +259,13 @@ Prerequisites:
   generates.
 
 The chart marks bucket notifications Experimental. Authenticated or TLS Kafka
-notifications are not supported yet.
+notifications are not supported yet. For lag and broker health, use the stock
+Strimzi or Redpanda dashboards backed by the provider's built-in metrics
+exports; the app dashboard only adds consumed events per queue.
 
-Kind does not run Rook/RGW or the Redpanda operator, so `make local-up` does not
-exercise this path; `deploy/dev/app-overlay` removes the bucket claims.
+Kind does not run Rook/RGW or the managed Kafka operator, so `make local-up`
+does not exercise this path; `deploy/dev/app-overlay` removes the bucket claims
+and every `s3-events-<event>` source.
 {% endif %}
 
 Kind has no Redpanda operator, so `deploy/dev/app-overlay` reverts managed mode

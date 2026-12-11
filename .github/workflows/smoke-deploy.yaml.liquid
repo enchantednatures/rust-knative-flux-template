@@ -22,9 +22,10 @@
 #
 # Bucket notifications are enabled: the cluster must have Rook Ceph with a
 # CephObjectStore and the bucket StorageClass, plus the chart-managed Kafka
-# operator ({{ kafka_managed_provider }}). The storage check below writes an
-# object; the app's bucket_notifications_received_total metric proves the Rook
-# notification reached the s3-events KafkaSource/Trigger.
+# operator ({{ kafka_managed_provider }}). When the `put` event is selected
+# without a key filter, the storage check writes an object and polls the app's
+# bucket_notifications_received_total metric to prove the Rook notification
+# reached the s3-events-put KafkaSource/Trigger.
 {% endif %}
 #
 # Without SMOKE_KUBECONFIG_B64 the job is a no-op (green), so a project that
@@ -361,10 +362,16 @@ jobs:
           {% endif %}
 
           {% if feature_s3 and feature_bucket_notifications %}
+          {% assign notification_put_selected = false %}
+          {% for event in bucket_notification_events %}
+          {% if event == "put" %}{% assign notification_put_selected = true %}{% endif %}
+          {% endfor %}
+          {% if notification_put_selected and bucket_notification_put_key_prefix == "" and bucket_notification_put_key_suffix == "" %}
           echo ""
           # The storage check above writes an object. Rook publishes the put
-          # event, the s3-events KafkaSource delivers it, and the app increments
-          # bucket_notifications_received_total.
+          # event, the s3-events-put KafkaSource delivers it, and the app
+          # increments bucket_notifications_received_total. A custom put
+          # prefix/suffix would exclude the test/... key, so skip this check.
           BUCKET_NOTIFICATION_OK=0
           for attempt in $(seq 1 30); do
             METRICS_OUTPUT="$(probe /metrics || true)"
@@ -380,6 +387,7 @@ jobs:
             echo "  FAIL  bucket notifications received (counter not observed after 150s)"
             FAILED=$((FAILED + 1))
           fi
+          {% endif %}
           {% endif %}
 
           echo ""

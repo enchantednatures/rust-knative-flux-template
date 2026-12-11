@@ -125,11 +125,34 @@ async fn handle_bucket_notification(
     event: CloudEvent<serde_json::Value>,
     records: usize,
 ) -> Response {
-    metrics::counter!("bucket_notifications_received_total").increment(1);
+    // The S3 event name distinguishes put/post/copy/delete, while the
+    // CloudEvent source embeds the Kafka topic after `#`. Both labels keep
+    // the dashboard's per-queue panels bounded and useful.
+    let event_type = event
+        .data
+        .get("Records")
+        .and_then(|value| value.as_array())
+        .and_then(|values| values.first())
+        .and_then(|record| record.get("eventName"))
+        .and_then(|value| value.as_str())
+        .unwrap_or("unknown");
+    let topic = event
+        .source()
+        .rsplit_once('#')
+        .map(|(_, topic)| topic)
+        .unwrap_or_else(|| event.source());
+    metrics::counter!(
+        "bucket_notifications_received_total",
+        "event_type" => event_type.to_string(),
+        "topic" => topic.to_string()
+    )
+    .increment(1);
     info!(
         event_id = %event.id(),
         event_type = %event.r#type(),
         source = %event.source(),
+        s3_event_type = %event_type,
+        topic = %topic,
         records = records,
         "Received Ceph RGW bucket notification"
     );

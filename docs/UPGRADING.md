@@ -30,7 +30,7 @@ The template version is declared in `cargo-generate.toml`:
 ```toml
 [template]
 version = "1.0.0"                # template release (this repo)
-cargo_generate_version = ">=0.23.0"   # minimum cargo-generate CLI
+cargo_generate_version = ">=0.23.14"   # minimum cargo-generate CLI
 ```
 
 `version` is template metadata (cargo-generate ignores unknown keys), and is
