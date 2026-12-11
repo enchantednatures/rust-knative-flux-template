@@ -38,6 +38,58 @@ pub struct BucketNotificationAck {
     pub event_id: String,
     pub records: usize,
 }
+
+/// Map the S3 `eventName` from a Ceph RGW notification to the bounded event
+/// set used by the `bucket_notifications_received_total` metric.
+///
+/// The event name is request-controlled, so only the known S3 operations map
+/// to a label value; anything else becomes `unknown`.
+fn bucket_event_type(record: &serde_json::Value) -> &'static str {
+    match record.get("eventName").and_then(|value| value.as_str()) {
+        Some("s3:ObjectCreated:Put") => "put",
+        Some("s3:ObjectCreated:Post") => "post",
+        Some("s3:ObjectCreated:Copy") => "copy",
+        Some("s3:ObjectCreated:CompleteMultipartUpload") => "multipart",
+        Some("s3:ObjectRemoved:Delete") => "delete",
+        Some("s3:ObjectRemoved:DeleteMarkerCreated") => "delete-marker",
+        _ => "unknown",
+    }
+}
+
+/// Notification topics generated for this project. The metric label is
+/// restricted to this list, so a caller cannot grow the Prometheus label space
+/// by inventing topics in the CloudEvent source.
+pub const BUCKET_NOTIFICATION_TOPICS: &[&str] = &[
+{% for event in bucket_notification_events %}
+{% assign event_name = event | strip %}
+{% if bucket_notification_topic_prefix != "" %}
+    "{{ bucket_notification_topic_prefix | append: "-" | append: event_name }}",
+{% else %}
+    "{{ project_name | replace: "_", "-" | append: "-app-data-" | append: event_name }}",
+{% endif %}
+{% endfor %}
+];
+
+/// Extract the Kafka topic from a Knative KafkaSource CloudEvent source.
+///
+/// Only the canonical
+/// `/apis/<group>/<version>/namespaces/<ns>/kafkasources/<name>#<topic>` shape
+/// with a topic generated for this project is accepted. The source is
+/// request-controlled, so anything else becomes `unknown`.
+fn bucket_notification_topic(source: &str) -> &'static str {
+    let Some((path, topic)) = source.rsplit_once('#') else {
+        return "unknown";
+    };
+    let canonical = path.starts_with("/apis/") && path.contains("/kafkasources/");
+    if canonical {
+        for expected in BUCKET_NOTIFICATION_TOPICS {
+            if *expected == topic {
+                return expected;
+            }
+        }
+    }
+    "unknown"
+}
 {% endif %}
 
 #[instrument(
@@ -126,21 +178,17 @@ async fn handle_bucket_notification(
     records: usize,
 ) -> Response {
     // The S3 event name distinguishes put/post/copy/delete, while the
-    // CloudEvent source embeds the Kafka topic after `#`. Both labels keep
-    // the dashboard's per-queue panels bounded and useful.
+    // CloudEvent source embeds the Kafka topic after `#`. Both labels are
+    // bounded: unknown event names and non-KafkaSource sources map to
+    // `unknown`, so callers cannot grow the Prometheus label space.
     let event_type = event
         .data
         .get("Records")
         .and_then(|value| value.as_array())
         .and_then(|values| values.first())
-        .and_then(|record| record.get("eventName"))
-        .and_then(|value| value.as_str())
+        .map(bucket_event_type)
         .unwrap_or("unknown");
-    let topic = event
-        .source()
-        .rsplit_once('#')
-        .map(|(_, topic)| topic)
-        .unwrap_or_else(|| event.source());
+    let topic = bucket_notification_topic(event.source());
     metrics::counter!(
         "bucket_notifications_received_total",
         "event_type" => event_type.to_string(),
@@ -163,6 +211,56 @@ async fn handle_bucket_notification(
         records,
     })
     .into_response()
+}
+
+#[cfg(test)]
+mod bucket_notification_tests {
+    use super::{
+        BUCKET_NOTIFICATION_TOPICS, bucket_event_type, bucket_notification_topic,
+    };
+    use serde_json::json;
+
+    #[test]
+    fn maps_known_s3_events_and_bounds_unknown_names() {
+        let record = |name: &str| json!({ "eventName": name });
+        assert_eq!(bucket_event_type(&record("s3:ObjectCreated:Put")), "put");
+        assert_eq!(bucket_event_type(&record("s3:ObjectCreated:Post")), "post");
+        assert_eq!(bucket_event_type(&record("s3:ObjectCreated:Copy")), "copy");
+        assert_eq!(
+            bucket_event_type(&record("s3:ObjectCreated:CompleteMultipartUpload")),
+            "multipart"
+        );
+        assert_eq!(bucket_event_type(&record("s3:ObjectRemoved:Delete")), "delete");
+        assert_eq!(
+            bucket_event_type(&record("s3:ObjectRemoved:DeleteMarkerCreated")),
+            "delete-marker"
+        );
+        assert_eq!(bucket_event_type(&record("s3:ObjectCreated:*")), "unknown");
+        assert_eq!(bucket_event_type(&record("caller:chosen")), "unknown");
+        assert_eq!(bucket_event_type(&json!({})), "unknown");
+    }
+
+    #[test]
+    fn accepts_only_generated_kafkasource_topics() {
+        let Some(&topic) = BUCKET_NOTIFICATION_TOPICS.first() else {
+            return;
+        };
+        let source =
+            format!("/apis/v1/namespaces/default/kafkasources/s3-events-put#{topic}");
+        assert_eq!(bucket_notification_topic(&source), topic);
+        assert_eq!(
+            bucket_notification_topic(
+                "/apis/v1/namespaces/default/kafkasources/s#attacker-invented"
+            ),
+            "unknown"
+        );
+        assert_eq!(bucket_notification_topic("/s3"), "unknown");
+        assert_eq!(bucket_notification_topic("attacker#topic"), "unknown");
+        assert_eq!(
+            bucket_notification_topic("/apis/v1/namespaces/default/kafkasources/s#"),
+            "unknown"
+        );
+    }
 }
 {% endif %}
 {%- else %}
