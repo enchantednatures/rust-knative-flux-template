@@ -1,85 +1,56 @@
-# CloudEvents crates (Kellnr)
+# CloudEvents crates (git dependency)
 
 The `axum-cloudevents` dependency is **not vendored** in this project. It is
-published to the private [Kellnr](https://kellnr.io/) registry and resolved from
-there at build time.
+consumed from the public
+[`enchantednatures/axum-cloudevents`](https://github.com/enchantednatures/axum-cloudevents)
+git repository, pinned to a release tag.
 
-## Registry configuration
+## Dependency
 
-The generated project contains `.cargo/config.toml`:
+`Cargo.toml` declares:
 
 ```toml
-[registries.kellnr]
-index = "sparse+https://crates.enchantednatures.com/api/v1/crates/"
-credential-provider = ["cargo:token"]
+axum-cloudevents = { git = "https://github.com/enchantednatures/axum-cloudevents", tag = "v0.1.2" }
 ```
 
-The index is configured with the `kellnr_index` template value. No token is
-committed.
+The derive macro crate (`axum-cloudevents-macros`) is a path dependency inside
+the crate repository, so Cargo resolves both crates from the same git checkout.
+No registry configuration, index, token, or repository secret is required.
 
-## Authentication
+The repository is public: CI, Docker builds, and new clones can fetch it over
+HTTPS without credentials.
 
-Kellnr requires authentication for index and crate downloads. Authenticate once
-per machine:
+## Updating
 
-```bash
-cargo login --registry kellnr
-```
+1. Pick a release tag (or a commit SHA) from the crate repository:
 
-Or provide the token through the environment:
+   ```bash
+   git ls-remote --tags https://github.com/enchantednatures/axum-cloudevents
+   ```
 
-```bash
-export CARGO_REGISTRIES_KELLNR_TOKEN=...
-```
+2. Update the tag in `Cargo.toml.liquid` and regenerate the project:
 
-The token is stored in `$CARGO_HOME/credentials.toml` by `cargo login`. Do not
-commit `.cargo/credentials.toml`; it is ignored by git.
+   ```bash
+   cargo generate --path . --name scratch \
+     --template-values-file ci/template-values-full.toml --allow-commands
+   cd scratch && cargo update -p axum-cloudevents
+   ```
 
-## CI
+3. Run `cargo fmt --all -- --check`, `cargo clippy`, and `cargo test`.
 
-The generated `.github/workflows/ci.yaml` and `release.yaml.liquid` read the
-token from the `KELLNR_TOKEN` repository secret. Authenticate the local Cargo
-client once (`cargo login --registry kellnr`, or set
-`CARGO_REGISTRIES_KELLNR_TOKEN`), then set the secret with the generated helper:
-
-```bash
-make ci-secrets
-```
-
-`make ci-secrets` reads the token from `CARGO_REGISTRIES_KELLNR_TOKEN`,
-`KELLNR_TOKEN`, or the `[registries.kellnr]` entry in
-`$CARGO_HOME/{credentials,config}.toml` and calls `gh secret set`. The token is
-never printed. `make deploy` runs the same helper best-effort before pushing,
-so the first CI run after a deploy has the secret.
-
-You can also set it manually; piping from stdin keeps the value out of shell
-history:
-
-```bash
-printf '%s' "$CARGO_REGISTRIES_KELLNR_TOKEN" \
-  | gh secret set KELLNR_TOKEN --repo <org>/<repo>
-# check it
-make ci-secrets-check
-```
-
-If the secret is missing, the pipeline fails early with a clear error. Fork pull
-requests do not receive repository secrets; they will need a maintainer-run
-workflow or a public read token.
+Pin a tag rather than a branch so builds are reproducible. A commit SHA works
+too (`rev = "<sha>"`) when a tag is not available.
 
 ## Docker builds
 
-The Dockerfile reads the token as a BuildKit secret and never writes it into an
-image layer:
+No BuildKit secret is needed:
 
 ```bash
-docker build \
-  --secret id=cargo_token,env=CARGO_REGISTRIES_KELLNR_TOKEN \
-  -t my-service:latest .
+docker build -t my-service:latest .
 ```
 
-`make dev-restart` and `scripts/dev/build-and-deploy.sh` resolve the token from
-`CARGO_REGISTRIES_KELLNR_TOKEN` or the `[registries.kellnr]` entry in
-`$CARGO_HOME/{credentials,config}.toml` and pass the secret automatically.
+The Dockerfile fetches the git dependency during `cargo chef prepare` and the
+build stages. Public HTTPS access is sufficient.
 
 ## Source and publishing
 
@@ -89,31 +60,17 @@ The crate source lives in
 - `axum-cloudevents` — extractor, metadata, headers, and the re-exported derive
 - `axum-cloudevents-macros` — the `CloudEventTagged` derive
 
-Publishing is handled by that repository's `crates-v*` workflow, which publishes
-the macros crate first and then the main crate. The workflow requires the
-`KELLNR_PUBLISH_TOKEN` secret.
-
-To consume a new release here:
-
-1. Publish the new version in the crate repository.
-2. Update the dependency range in `Cargo.toml` if the minor version changed:
-
-   ```toml
-   axum-cloudevents = { version = "0.2", registry = "kellnr" }
-   ```
-
-3. Run `cargo update -p axum-cloudevents` in the generated project and commit
-   the updated `Cargo.lock`.
+Publishing the crates to a registry is handled in that repository's
+`crates-v*` workflow and is independent of how this template consumes them.
+Git-consumption tags (`v*`) do not trigger a registry publish.
 
 ## Troubleshooting
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
-| `registry kellnr requires authentication` | No token available | `cargo login --registry kellnr` or set `CARGO_REGISTRIES_KELLNR_TOKEN` |
-| `no matching package named axum-cloudevents` | Wrong index or version | Check `.cargo/config.toml` and the published version |
-| CI fails with `KELLNR_TOKEN repository secret is required` | Repo secret not set | `make ci-secrets` (or `gh secret set KELLNR_TOKEN`) |
-| Docker build fails with an auth error | BuildKit secret not passed | Use `--secret id=cargo_token,env=CARGO_REGISTRIES_KELLNR_TOKEN` |
-| CI fails only on fork PRs | Secrets are not exposed to forks | Run the workflow from a branch in the main repository or provide a read-only public token |
+| `failed to load source for dependency axum-cloudevents` | No network access to github.com | Allow HTTPS egress to `github.com` and `codeload.github.com` |
+| `no matching package named axum-cloudevents` | Tag does not contain the crate workspace | Check the tag in `Cargo.toml.liquid` |
+| Docker build cannot fetch the dependency | Build network policy blocks GitHub | Allow HTTPS egress from the builder stage |
 
 ## Trademark
 

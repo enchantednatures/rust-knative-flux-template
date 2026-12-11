@@ -12,7 +12,6 @@
 # Required secrets:
 #   OPENCODE_API_KEY       OpenCode Go key for deepseek-v4.1-flash
 #   OPENCODE_GITHUB_TOKEN  fine-grained PAT for write jobs
-#   KELLNR_TOKEN           existing private-crate registry token
 # =============================================================================
 
 name: OpenCode
@@ -51,7 +50,6 @@ permissions:
 env:
   OPENCODE_DEFAULT_MODEL: "opencode-go/deepseek-v4.1-flash"
   OPENCODE_VERSION: "2.4.4"
-  CARGO_REGISTRIES_KELLNR_TOKEN: ${{ secrets.KELLNR_TOKEN }}
 
 jobs:
   dispatch-review:

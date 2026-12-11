@@ -8,6 +8,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- `axum-cloudevents` is consumed from the public
+  [`enchantednatures/axum-cloudevents`](https://github.com/enchantednatures/axum-cloudevents)
+  git repository at tag `v0.1.2` instead of the private Kellnr registry. The
+  generated project no longer gets `.cargo/config.toml`, CI no longer requires
+  the `KELLNR_TOKEN` secret, and Docker builds no longer need the `cargo_token`
+  BuildKit secret. The `kellnr_index` prompt, `scripts/bootstrap-ci-secrets.sh`,
+  and the `make ci-secrets` targets were removed. Registry outages can no longer
+  block CI or image builds. See `docs/CRATES.md`.
+
 ### Fixed
 
 - ARC runner HelmRelease now leaves the chart-created
@@ -50,13 +61,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   default model is `opencode-go/deepseek-v4.1-flash`, configurable with the
   `opencode_model` prompt, the `OPENCODE_MODEL` repository variable, or a
   per-run override. See `docs/OPENCODE_CI.md`.
-- `make ci-secrets` (via `scripts/bootstrap-ci-secrets.sh`) sets the
-  `KELLNR_TOKEN` GitHub Actions secret from the local Cargo/Kellnr token with
-  `gh secret set`, without printing the value. `make deploy` runs the helper
-  best-effort before pushing, so the first CI run has the secret. The helper
-  supports `--check`/`make ci-secrets-check`, `--dry-run`, `--optional`, and
-  falls back to the origin remote when the template's `github_org`/
-  `github_repo` values are placeholders.
 - Endpoint tracing sub-spans. Every request now has an `http.request` root span
   (`TraceLayer` + `observability::make_http_span`) that extracts incoming
   W3C/B3 context, records `x-request-id`, `http.route`, and the response
@@ -134,14 +138,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `config.cluster.auto_create_topics_enabled`. The `ksvc` chart owns topic
   lifecycle (`kafka.cluster.topics.create: true`), and `ksvc` 2.0.0 rejects the
   provider override while chart-managed topics are enabled.
-- `axum-cloudevents` and `axum-cloudevents-macros` are no longer vendored. They
-  are published to the `kellnr` registry from
-  [`enchantednatures/axum-cloudevents`](https://github.com/enchantednatures/axum-cloudevents),
-  and generated projects consume
-  `axum-cloudevents = { version = "0.1", registry = "kellnr" }`. The generated
-  `.cargo/config.toml` declares the registry index; CI requires the
-  `KELLNR_TOKEN` secret and Docker builds pass it as a BuildKit secret. See
-  `docs/CRATES.md`.
 - Template version is declared in `cargo-generate.toml` (`[template] version`).
 - `postgres_storage_class` now sets the CNPG `Cluster`'s `storage.storageClass`.
 - `docs/TESTING.md`, `docs/FAQ.md`, and `scripts/README.md` describe the current

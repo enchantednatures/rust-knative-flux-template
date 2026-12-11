@@ -206,8 +206,6 @@ jobs:
           push: true
           tags: {% raw %}${{ steps.meta.outputs.tags }}{% endraw %}
           labels: {% raw %}${{ steps.meta.outputs.labels }}{% endraw %}
-          secrets: |
-            cargo_token={% raw %}${{ secrets.KELLNR_TOKEN }}{% endraw %}
           cache-from: type=gha,scope={% raw %}${{ matrix.service }}{% endraw %}
           cache-to: type=gha,mode=max,scope={% raw %}${{ matrix.service }}{% endraw %}
           platforms: linux/amd64

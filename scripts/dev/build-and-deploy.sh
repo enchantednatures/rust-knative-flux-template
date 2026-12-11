@@ -177,38 +177,9 @@ echo -e "${YELLOW}→${NC} Binary:   ${SERVICE_BIN}"
 echo -e "${YELLOW}→${NC} Image:    ${IMAGE}"
 echo ""
 
-# Resolve the Kellnr token for the Docker build. Prefer the environment;
-# otherwise read the token from the Cargo credentials/config for `kellnr`.
-KELLNR_TOKEN="${CARGO_REGISTRIES_KELLNR_TOKEN:-}"
-if [[ -z "${KELLNR_TOKEN}" ]]; then
-	for file in "${CARGO_HOME:-$HOME/.cargo}/credentials.toml" "${CARGO_HOME:-$HOME/.cargo}/config.toml"; do
-		[[ -f "$file" ]] || continue
-		KELLNR_TOKEN=$(awk '
-			/^\[registries\.kellnr\]/ { in_section = 1; next }
-			/^\[/ { in_section = 0 }
-			in_section && /^[[:space:]]*token[[:space:]]*=/ {
-				sub(/^[^"]*"/, "")
-				sub(/".*$/, "")
-				print
-				exit
-			}
-		' "$file")
-		[[ -n "$KELLNR_TOKEN" ]] && break
-	done
-fi
-
-DOCKER_BUILD_ARGS=()
-if [[ -n "${KELLNR_TOKEN}" ]]; then
-	DOCKER_BUILD_ARGS+=(--secret "id=cargo_token,env=CARGO_REGISTRIES_KELLNR_TOKEN")
-else
-	echo -e "${YELLOW}⚠ Kellnr token not found; the Docker build may fail.${NC}"
-	echo "  Run 'cargo login --registry kellnr' or export CARGO_REGISTRIES_KELLNR_TOKEN."
-fi
-
 if [[ "${DEPLOY_ONLY}" != "true" ]]; then
 	echo -e "${YELLOW}→${NC} Building Docker image: ${IMAGE}"
-	if ! CARGO_REGISTRIES_KELLNR_TOKEN="${KELLNR_TOKEN}" \
-		docker build "${DOCKER_BUILD_ARGS[@]}" \
+	if ! docker build \
 		--build-arg SERVICE_DIR="${SERVICE_DIR}" \
 		--build-arg SERVICE_PKG="${SERVICE_PKG}" \
 		--build-arg SERVICE_BIN="${SERVICE_BIN}" \

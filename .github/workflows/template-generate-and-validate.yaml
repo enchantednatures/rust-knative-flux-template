@@ -143,19 +143,11 @@ jobs:
             enable_image_updates: "false"
     env:
       SCENARIO: ${{ matrix.scenario }}
-      CARGO_REGISTRIES_KELLNR_TOKEN: ${{ secrets.KELLNR_TOKEN }}
 
       WORKLOAD_TYPE: ${{ matrix.workload_type || 'Knative' }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
-
-      - name: Verify Kellnr token
-        run: |
-          if [ -z "${CARGO_REGISTRIES_KELLNR_TOKEN:-}" ]; then
-            echo "::error::KELLNR_TOKEN repository secret is required"
-            exit 1
-          fi
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -254,7 +246,6 @@ jobs:
           github_repo = "rust-knative-flux-template"
           default_branch = "main"
           image_registry = "ghcr.io"
-          kellnr_index = "sparse+https://crates.enchantednatures.com/api/v1/crates/"
           use_default_scaling = true
           TOML_COMMON
 
@@ -391,14 +382,8 @@ jobs:
           cd "$GENERATED_DIR"
           echo "GENERATED_DIR=$GENERATED_DIR" >> "$GITHUB_ENV"
 
-          echo "Verifying Kellnr registry configuration"
-          test -f .cargo/config.toml
-          grep -q '\[registries.kellnr\]' .cargo/config.toml
-          grep -q 'sparse+https://crates.enchantednatures.com/api/v1/crates/' .cargo/config.toml
-          if grep -qE '^[[:space:]]*token[[:space:]]*=' .cargo/config.toml; then
-            echo "FAIL: token found in generated .cargo/config.toml"
-            exit 1
-          fi
+          test ! -e .cargo/config.toml \
+            || { echo "FAIL: generated project still configures a private registry"; exit 1; }
 
           echo "Running formatting check"
           cargo fmt --all -- --check
@@ -1057,18 +1042,9 @@ jobs:
     name: "Managed Kafka render"
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    env:
-      CARGO_REGISTRIES_KELLNR_TOKEN: ${{ secrets.KELLNR_TOKEN }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
-
-      - name: Verify Kellnr token
-        run: |
-          if [ -z "${CARGO_REGISTRIES_KELLNR_TOKEN:-}" ]; then
-            echo "::error::KELLNR_TOKEN repository secret is required"
-            exit 1
-          fi
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -1125,7 +1101,6 @@ jobs:
           github_repo = "rust-knative-flux-template"
           default_branch = "main"
           image_registry = "ghcr.io"
-          kellnr_index = "sparse+https://crates.enchantednatures.com/api/v1/crates/"
           use_default_scaling = true
           kafka_topic = "events"
           kafka_consumer_group = "marrakesh-consumers"
@@ -1341,10 +1316,6 @@ jobs:
     name: "Generation inputs flow"
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    env:
-      # `cargo fmt` in the post-generation hook resolves the workspace, which
-      # reads the Kellnr index; match the other generation jobs.
-      CARGO_REGISTRIES_KELLNR_TOKEN: ${{ secrets.KELLNR_TOKEN }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -1374,18 +1345,9 @@ jobs:
     name: "Full-stack validation"
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    env:
-      CARGO_REGISTRIES_KELLNR_TOKEN: ${{ secrets.KELLNR_TOKEN }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
-
-      - name: Verify Kellnr token
-        run: |
-          if [ -z "${CARGO_REGISTRIES_KELLNR_TOKEN:-}" ]; then
-            echo "::error::KELLNR_TOKEN repository secret is required"
-            exit 1
-          fi
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -1525,9 +1487,7 @@ jobs:
         run: |
           set -euo pipefail
           cd "$GENERATED_DIR"
-          docker build \
-            --secret id=cargo_token,env=CARGO_REGISTRIES_KELLNR_TOKEN \
-            -t test-app-full:ci .
+          docker build -t test-app-full:ci .
         shell: bash
 
       - name: Render Helm chart and assert Kafka/DLQ wiring
@@ -1711,33 +1671,6 @@ jobs:
           echo "✓ flux config dev rendered"
         shell: bash
 
-      - name: Validate CI secret helper
-        run: |
-          set -euo pipefail
-          cd "$GENERATED_DIR"
-
-          test -x scripts/bootstrap-ci-secrets.sh \
-            || { echo "FAIL: scripts/bootstrap-ci-secrets.sh missing or not executable"; exit 1; }
-          bash -n scripts/bootstrap-ci-secrets.sh
-
-          grep -q '^ci-secrets:' Makefile \
-            || { echo "FAIL: Makefile is missing the ci-secrets target"; exit 1; }
-          grep -q '^ci-secrets-check:' Makefile \
-            || { echo "FAIL: Makefile is missing the ci-secrets-check target"; exit 1; }
-          grep -q 'bootstrap-ci-secrets.sh --repo' Makefile \
-            || { echo "FAIL: make deploy does not run the ci-secrets preflight"; exit 1; }
-
-          out=$(CARGO_REGISTRIES_KELLNR_TOKEN=dummy-token \
-            scripts/bootstrap-ci-secrets.sh --repo owner/repo --dry-run)
-          grep -q 'Would set KELLNR_TOKEN for owner/repo' <<<"$out" \
-            || { echo "FAIL: ci-secrets dry run did not resolve the repository"; exit 1; }
-          if grep -q 'dummy-token' <<<"$out"; then
-            echo "FAIL: ci-secrets printed the token value"
-            exit 1
-          fi
-          echo "✓ ci-secrets helper renders, resolves the repo, and does not print the token"
-        shell: bash
-
       - name: Run generated test suite
         run: |
           set -euo pipefail
@@ -1857,18 +1790,9 @@ jobs:
     name: "Integration tests (ignored suites, live infra)"
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    env:
-      CARGO_REGISTRIES_KELLNR_TOKEN: ${{ secrets.KELLNR_TOKEN }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
-
-      - name: Verify Kellnr token
-        run: |
-          if [ -z "${CARGO_REGISTRIES_KELLNR_TOKEN:-}" ]; then
-            echo "::error::KELLNR_TOKEN repository secret is required"
-            exit 1
-          fi
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
