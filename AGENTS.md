@@ -668,23 +668,23 @@ Eventing v0.14, and PingSource is the supported successor.
 - Full guide: `docs/SCHEDULED_WORK.md`.
 
 {% endif %}
-## Published CloudEvents Crates (Kellnr)
+## CloudEvents Crates (git dependency)
 
 `axum-cloudevents` and `axum-cloudevents-macros` are **not vendored** in this
 template. They live in
 [`enchantednatures/axum-cloudevents`](https://github.com/enchantednatures/axum-cloudevents)
-and are published to the private Kellnr registry.
+and are consumed as a public git dependency.
 
-- Registry: `kellnr`
-- Sparse index: `sparse+https://crates.enchantednatures.com/api/v1/crates/`
-- Template dependency: `axum-cloudevents = { version = "0.1", registry = "kellnr" }`
-- Generated project config: `.cargo/config.toml` (index only; no token)
-- Local auth: `cargo login --registry kellnr` or `CARGO_REGISTRIES_KELLNR_TOKEN`
-- CI auth: `KELLNR_TOKEN` repository secret
-- Docker auth: BuildKit secret `id=cargo_token`, passed as
-  `CARGO_REGISTRIES_KELLNR_TOKEN`
-- Publishing: `crates-v*` tag in the crate repo, `KELLNR_PUBLISH_TOKEN`, macros
-  crate first, then the main crate
+- Template dependency:
+  `axum-cloudevents = { git = "https://github.com/enchantednatures/axum-cloudevents", tag = "v0.1.2" }`
+- The macros crate is a path dependency inside the crate repository, so Cargo
+  resolves both crates from the same checkout.
+- No registry, index, token, `.cargo/config.toml`, `KELLNR_TOKEN` secret, or
+  BuildKit secret is required. Generated projects and CI need only HTTPS access
+  to GitHub.
+- Update by changing the tag in `Cargo.toml.liquid` (or use `rev = "<sha>"`).
+- The crate repository still has a `crates-v*` publish workflow for registry
+  releases; git-consumption tags use `v*` and do not publish.
 - Do **not** add a `crates/` directory back to this template or restore
   `COPY crates` in the Dockerfile. Changes to the crate source belong in the
   crate repository.
@@ -1227,7 +1227,6 @@ GitHub event (workflow_dispatch / pull_request / /oc comment)
 - `OPENCODE_GITHUB_TOKEN`: fine-grained PAT with Contents/Pull requests/Issues
   read-write and Actions read. Add Workflows read-write only if the agent may
   edit `.github/workflows`.
-- `KELLNR_TOKEN`: existing private-crate registry token.
 
 ### cargo-generate wiring
 
@@ -1268,14 +1267,15 @@ GitHub event (workflow_dispatch / pull_request / /oc comment)
   `.github/workflows/opencode.yml` was replaced by
   `.github/workflows/opencode-self.yaml` for this repository; generated
   projects get the rendered `opencode.yaml`. See `docs/OPENCODE_CI.md`.
-- ci-secrets-automation: Added `scripts/bootstrap-ci-secrets.sh` and
-  `make ci-secrets`/`make ci-secrets-check` to set/verify the `KELLNR_TOKEN`
-  Actions secret from the local Cargo/Kellnr token via `gh secret set` (token
-  never printed; `--check`, `--dry-run`, `--optional`, and origin-remote
-  fallback when `github_org`/`github_repo` are placeholders). `make deploy` runs
-  the helper best-effort before pushing. GitHub does not offer account-wide
-  Actions secrets for user accounts, so a per-repo helper is the portable path;
-  an organization secret (`visibility: all`) remains the zero-touch option.
+- cloudevents-git-dependency: `axum-cloudevents` now resolves from the public
+  `enchantednatures/axum-cloudevents` git repository at tag `v0.1.2` instead of
+  the private Kellnr registry. The crate repository makes
+  `axum-cloudevents-macros` a path dependency so the workspace resolves as a git
+  dependency. Removed the `.cargo/config.toml` index, the `kellnr_index` prompt,
+  the `KELLNR_TOKEN` guards/secrets, the Docker BuildKit `cargo_token` secret,
+  `scripts/bootstrap-ci-secrets.sh`, and the `ci-secrets` Makefile targets.
+  Bumped the template to `1.2.0`. Kellnr outages no longer block CI or Docker
+  builds; only GitHub HTTPS access is required. See `docs/CRATES.md`.
 - grafana-dashboards: Added the opt-in `feature_grafana_dashboards` prompt
   (default `false`). Enabled projects get
   `deploy/components/grafana-dashboards` (a `<project>-dashboard` ConfigMap
@@ -1290,7 +1290,8 @@ GitHub event (workflow_dispatch / pull_request / /oc comment)
   sidecar/operator/managed-Grafana paths. The component is intentionally
   template-side (app-specific panels and feature flags), not part of the `ksvc`
   chart.
-- kellnr-published-crates: Moved `axum-cloudevents` and `axum-cloudevents-macros`
+- kellnr-published-crates (superseded by cloudevents-git-dependency): Moved
+  `axum-cloudevents` and `axum-cloudevents-macros`
   out of the template into `enchantednatures/axum-cloudevents` (the old
   Copilot-generated 4-crate implementation is preserved on the
   `pre-vendored-import` tag and `legacy/copilot-implementation` branch), published
