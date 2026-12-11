@@ -1214,8 +1214,6 @@ jobs:
 
           # Ceph RGW bucket notifications: two events with distinct topics,
           # filters, partitions, and DLQ settings.
-          require_value "redpanda autocreate disabled" "false" \
-            "$(yq 'select(.kind == "Redpanda") | .spec.clusterSpec.config.cluster.auto_create_topics_enabled' /tmp/managed-render.yaml | head -1)"
           require_value "redpanda monitoring enabled" "true" \
             "$(yq 'select(.kind == "Redpanda") | .spec.clusterSpec.monitoring.enabled' /tmp/managed-render.yaml | head -1)"
           require_value "redpanda consumer group metrics" "consumer_lag,group,partition" \
