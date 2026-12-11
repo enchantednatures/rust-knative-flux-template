@@ -70,7 +70,6 @@ cannot change the branch.
 | --- | --- | --- |
 | `OPENCODE_API_KEY` | All jobs | Model provider key. For the default model this must be an OpenCode Go key. |
 | `OPENCODE_GITHUB_TOKEN` | Write jobs and `/oc` | Fine-grained PAT used for checkout, push, and PR/issue writes. |
-| `KELLNR_TOKEN` | Write jobs and `/oc` | Existing private-crate registry token (only needed for `cargo`). |
 
 Review jobs use the workflow's `GITHUB_TOKEN` with `contents: read`,
 `pull-requests: write`, and `issues: write`. They never receive the PAT.

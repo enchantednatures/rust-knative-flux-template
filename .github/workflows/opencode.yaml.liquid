@@ -11,7 +11,6 @@
 #   OPENCODE_GITHUB_TOKEN  fine-grained PAT used by write jobs (contents + PRs
 #                          + issues; add Workflows if the agent may edit
 #                          .github/workflows). Review jobs use GITHUB_TOKEN.
-#   KELLNR_TOKEN           existing private-crate registry token
 #
 # The default model is {{ opencode_model }}. Set the OPENCODE_MODEL repository
 # variable to override it without editing this file, or pass the `model` input
@@ -66,7 +65,6 @@ permissions:
 env:
   OPENCODE_DEFAULT_MODEL: "{{ opencode_model }}"
   OPENCODE_VERSION: "{{ opencode_version }}"
-  CARGO_REGISTRIES_KELLNR_TOKEN: {% raw %}${{ secrets.KELLNR_TOKEN }}{% endraw %}
 
 jobs:
   dispatch-review:
