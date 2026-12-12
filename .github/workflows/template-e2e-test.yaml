@@ -1488,11 +1488,12 @@ jobs:
           kind: Service
           metadata:
             name: kyverno-guardrail-invalid
-            annotations:
-              autoscaling.knative.dev/min-scale: "5"
-              autoscaling.knative.dev/max-scale: "2"
           spec:
             template:
+              metadata:
+                annotations:
+                  autoscaling.knative.dev/min-scale: "5"
+                  autoscaling.knative.dev/max-scale: "2"
               spec:
                 containers:
                   - image: ghcr.io/enchantednatures/rust-knative-flux-template:guardrail
@@ -1515,11 +1516,12 @@ jobs:
           kind: Service
           metadata:
             name: kyverno-guardrail-valid
-            annotations:
-              autoscaling.knative.dev/min-scale: "0"
-              autoscaling.knative.dev/max-scale: "3"
           spec:
             template:
+              metadata:
+                annotations:
+                  autoscaling.knative.dev/min-scale: "0"
+                  autoscaling.knative.dev/max-scale: "3"
               spec:
                 containers:
                   - image: ghcr.io/enchantednatures/rust-knative-flux-template:guardrail
