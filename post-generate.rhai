@@ -63,7 +63,7 @@ if warnings > 0 {
 // The list is explicit because cargo-generate's Rhai API exposes lookups
 // (`variable::get` / `variable::is_set`) but no enumeration.
 
-const TEMPLATE_VALUES_VERSION = "1.2.0";
+const TEMPLATE_VALUES_VERSION = "1.2.1";
 const TEMPLATE_VALUES_PATH = ".cargo-generate/values.toml";
 
 // Escapes a value for a TOML basic string. This engine only ships Rhai's
@@ -271,6 +271,20 @@ try {
                 lines.push(name + " = " + value.to_string());
             } else if kind == "string" {
                 lines.push(name + " = \"" + template_values_escape(value.to_string()) + "\"");
+            } else if kind == "array" {
+                // `choices` is not enforced for `--template-values-file`, and
+                // `make template-update` replays this file, so arrays must be
+                // recorded or the re-render silently falls back to the default.
+                let rendered = "";
+                let first = true;
+                for item in value {
+                    if !first {
+                        rendered += ", ";
+                    }
+                    rendered += "\"" + template_values_escape(item.to_string()) + "\"";
+                    first = false;
+                }
+                lines.push(name + " = [" + rendered + "]");
             }
         }
     }

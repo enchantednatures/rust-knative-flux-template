@@ -1283,8 +1283,8 @@ jobs:
           # filters, partitions, and DLQ settings.
           require_value "redpanda monitoring enabled" "true" \
             "$(yq 'select(.kind == "Redpanda") | .spec.clusterSpec.monitoring.enabled' /tmp/managed-render.yaml | head -1)"
-          require_value "redpanda consumer group metrics" "consumer_lag,group,partition" \
-            "$(yq 'select(.kind == "Redpanda") | .spec.clusterSpec.config.cluster.enable_consumer_group_metrics' /tmp/managed-render.yaml | head -1)"
+          require_value "redpanda consumer group metrics (list)" "consumer_lag group partition" \
+            "$(yq 'select(.kind == "Redpanda") | .spec.clusterSpec.config.cluster.enable_consumer_group_metrics | join(" ")' /tmp/managed-render.yaml | head -1)"
           require_value "main topic partitions" "3" \
             "$(yq 'select(.kind == "Topic" and .metadata.name == "events") | .spec.partitions' /tmp/managed-dev-post.yaml | head -1)"
           require_value "put topic partitions" "6" \
@@ -1482,7 +1482,6 @@ jobs:
           github_repo = "rust-knative-flux-template"
           default_branch = "main"
           image_registry = "ghcr.io"
-          kellnr_index = "sparse+https://crates.enchantednatures.com/api/v1/crates/"
           use_default_scaling = true
           kafka_topic = "events"
           kafka_consumer_group = "marrakesh-consumers"
@@ -1536,7 +1535,189 @@ jobs:
           require_value "Strimzi postrender delete partitions" "1" \
             "$(yq '.spec.postRenderers[0].kustomize.patches[] | select(.target.kind == "KafkaTopic" and .target.name == "marrakesh-notify-delete") | .patch' deploy/base/helmrelease.yaml | grep -o 'value: [0-9]*' | awk '{print $2}')"
 
+          # Render the chart so a rejected/ignored extraSpec, a different
+          # topic kind, or a postRenderer that matches nothing cannot pass.
+          helm dependency build deploy/chart
+
+          VALUES_FILE=$(mktemp)
+          yq eval '.spec.values' deploy/base/helmrelease.yaml > "$VALUES_FILE"
+          helm template marrakesh deploy/chart -n marrakesh -f "$VALUES_FILE" > /tmp/strimzi-base.yaml
+
+          require_value "Strimzi metricsConfig type" "jmxPrometheusExporter" \
+            "$(yq 'select(.kind == "Kafka") | .spec.kafka.metricsConfig.type' /tmp/strimzi-base.yaml | head -1)"
+          require_value "Strimzi metricsConfig reference" "marrakesh-kafka-metrics" \
+            "$(yq 'select(.kind == "Kafka") | .spec.kafka.metricsConfig.valueFrom.configMapKeyRef.name' /tmp/strimzi-base.yaml | head -1)"
+          require_value "Strimzi kafkaExporter topicRegex" ".*" \
+            "$(yq 'select(.kind == "Kafka") | .spec.kafkaExporter.topicRegex' /tmp/strimzi-base.yaml | head -1)"
+          require_value "Strimzi kafkaExporter groupRegex" ".*" \
+            "$(yq 'select(.kind == "Kafka") | .spec.kafkaExporter.groupRegex' /tmp/strimzi-base.yaml | head -1)"
+          require_value "Strimzi autocreate disabled" "false" \
+            "$(yq 'select(.kind == "Kafka") | .spec.kafka.config["auto.create.topics.enable"]' /tmp/strimzi-base.yaml | head -1)"
+          require_value "Strimzi notify topic kind" "marrakesh-notify-put" \
+            "$(yq 'select(.kind == "KafkaTopic") | .metadata.name' /tmp/strimzi-base.yaml | grep -m1 '^marrakesh-notify-put$')"
+
+          # Simulate Flux's postRenderer so the partition patches are asserted
+          # against the rendered KafkaTopic CRs, not just the values.
+          yq eval 'select(.kind == "HelmRelease") | .spec.values' <(kubectl kustomize deploy/overlays/dev) > "$VALUES_FILE"
+          helm template marrakesh deploy/chart -n marrakesh -f "$VALUES_FILE" > /tmp/strimzi-dev-render.yaml
+          mkdir -p /tmp/strimzi-postrender
+          cp /tmp/strimzi-dev-render.yaml /tmp/strimzi-postrender/render.yaml
+          yq '{"resources": ["render.yaml"], "patches": .spec.postRenderers[0].kustomize.patches}' \
+            deploy/base/helmrelease.yaml > /tmp/strimzi-postrender/kustomization.yaml
+          kubectl kustomize /tmp/strimzi-postrender > /tmp/strimzi-post.yaml
+
+          require_value "Strimzi postrender put partitions" "6" \
+            "$(yq 'select(.kind == "KafkaTopic" and .metadata.name == "marrakesh-notify-put") | .spec.partitions' /tmp/strimzi-post.yaml | head -1)"
+          require_value "Strimzi postrender delete partitions" "1" \
+            "$(yq 'select(.kind == "KafkaTopic" and .metadata.name == "marrakesh-notify-delete") | .spec.partitions' /tmp/strimzi-post.yaml | head -1)"
+
           echo "✓ Strimzi metrics wiring assertions passed"
+        shell: bash
+
+      - name: Generate all-events bucket-notification project
+        run: |
+          set -euo pipefail
+
+          TEMPLATE_SRC=$(mktemp -d)
+          rsync -a --exclude='.git' --exclude='target' "$GITHUB_WORKSPACE/" "$TEMPLATE_SRC/"
+
+          TEMP_DIR=$(mktemp -d)
+          cat > "$TEMP_DIR/template-values.toml" <<'TOML'
+          [values]
+          project_name = "marrakesh-all-events"
+          project_author = "CI Bot <ci@github.com>"
+          workload_type = "Knative"
+          feature_s3 = true
+          feature_kafka = true
+          feature_postgres = false
+          feature_flagger = false
+          event_source_kafka = true
+          kafka_managed_cluster = true
+          kafka_managed_provider = "redpanda"
+          feature_bucket_notifications = true
+          bucket_notification_events = ["put", "post", "copy", "multipart", "delete", "delete-marker"]
+          bucket_notification_topic_prefix = ""
+          bucket_notification_put_key_suffix = ".png"
+          bucket_notification_put_partitions = "1"
+          bucket_notification_put_dlq = true
+          bucket_notification_post_key_suffix = ".jpg"
+          bucket_notification_post_partitions = "2"
+          bucket_notification_post_dlq = false
+          bucket_notification_copy_key_prefix = "in/"
+          bucket_notification_copy_partitions = "3"
+          bucket_notification_multipart_key_prefix = "big/"
+          bucket_notification_multipart_partitions = "4"
+          bucket_notification_delete_key_prefix = "tmp/"
+          bucket_notification_delete_partitions = "5"
+          bucket_notification_delete_marker_key_prefix = "gone/"
+          bucket_notification_delete_marker_partitions = "6"
+          ceph_object_store_name = "ceph-objectstore"
+          ceph_object_store_namespace = "rook-ceph"
+          ceph_bucket_storage_class = "ceph-bucket"
+          feature_grafana_dashboards = false
+          feature_cron = false
+          feature_gha_runner = false
+          feature_opencode_ci = false
+          feature_cluster_smoke = false
+          enable_image_updates = false
+          target_namespace = "marrakesh"
+          github_org = "enchantednatures"
+          github_repo = "rust-knative-flux-template"
+          default_branch = "main"
+          image_registry = "ghcr.io"
+          use_default_scaling = true
+          kafka_topic = "events"
+          kafka_consumer_group = "marrakesh-all-events-consumers"
+          kafka_bootstrap_servers_staging = "kafka.staging.svc.cluster.local:9092"
+          kafka_bootstrap_servers_prod = "kafka.prod.svc.cluster.local:9092"
+          kafka_storage_class = "ceph-block"
+          TOML
+
+          cargo generate \
+            --path "$TEMPLATE_SRC" \
+            --name "marrakesh-all-events" \
+            --template-values-file "$TEMP_DIR/template-values.toml" \
+            --destination "$TEMP_DIR" \
+            --silent \
+            --allow-commands
+
+          echo "ALL_EVENTS_DIR=$TEMP_DIR/marrakesh-all-events" >> "$GITHUB_ENV"
+        shell: bash
+
+      - name: Assert all six notification events
+        run: |
+          set -euo pipefail
+          cd "$ALL_EVENTS_DIR"
+
+          require_value() {
+            local description="$1" expected="$2" actual="$3"
+            if [[ "${actual}" != "${expected}" ]]; then
+              echo "FAIL: ${description}: expected '${expected}', got '${actual:-<empty>}'"
+              exit 1
+            fi
+            echo "PASS: ${description}"
+          }
+
+          # The snapshot must keep the array, or `make template-update` would
+          # re-render with the default single-event list.
+          grep -q '^bucket_notification_events = \["put", "post", "copy", "multipart", "delete", "delete-marker"\]$' \
+            .cargo-generate/values.toml \
+            || { echo "FAIL: snapshot dropped bucket_notification_events"; exit 1; }
+
+          kubectl kustomize deploy/overlays/dev > /tmp/all-events-dev.yaml
+          yq eval 'select(.kind == "HelmRelease") | .spec.values.objectBuckets["app-data"].notifications' \
+            /tmp/all-events-dev.yaml > /tmp/all-events-notifications.yaml
+
+          for event in put post copy multipart delete delete-marker; do
+            yq -e "has(\"${event}\")" /tmp/all-events-notifications.yaml >/dev/null \
+              || { echo "FAIL: missing ${event} notification"; exit 1; }
+          done
+          require_value "put filter" ".png" \
+            "$(yq '.put.filter.keyFilters[0].value' /tmp/all-events-notifications.yaml)"
+          require_value "post filter" ".jpg" \
+            "$(yq '.post.filter.keyFilters[0].value' /tmp/all-events-notifications.yaml)"
+          require_value "copy filter" "in/" \
+            "$(yq '.copy.filter.keyFilters[0].value' /tmp/all-events-notifications.yaml)"
+          require_value "multipart filter" "big/" \
+            "$(yq '.multipart.filter.keyFilters[0].value' /tmp/all-events-notifications.yaml)"
+          require_value "delete filter" "tmp/" \
+            "$(yq '.delete.filter.keyFilters[0].value' /tmp/all-events-notifications.yaml)"
+          require_value "delete-marker filter" "gone/" \
+            "$(yq '.delete-marker.filter.keyFilters[0].value' /tmp/all-events-notifications.yaml)"
+          require_value "monitoring disabled without dashboards" "false" \
+            "$(yq 'select(.kind == "HelmRelease") | .spec.values.kafka.cluster.redpanda.extraClusterSpec | has("monitoring")' /tmp/all-events-dev.yaml)"
+          require_value "consumer group metrics are a list" "consumer_lag group partition" \
+            "$(yq 'select(.kind == "HelmRelease") | .spec.values.kafka.cluster.redpanda.extraClusterSpec.config.cluster.enable_consumer_group_metrics | join(" ")' /tmp/all-events-dev.yaml)"
+
+          helm dependency build deploy/chart
+          yq eval 'select(.kind == "HelmRelease") | .spec.values' /tmp/all-events-dev.yaml > /tmp/all-events-values.yaml
+          helm template marrakesh-all-events deploy/chart -n marrakesh -f /tmp/all-events-values.yaml \
+            > /tmp/all-events-render.yaml
+
+          require_value "CephBucketTopic count" "6" \
+            "$(yq eval-all 'select(.kind == "CephBucketTopic") | .metadata.name' /tmp/all-events-render.yaml | grep -vc '^---$')"
+          require_value "CephBucketNotification count" "6" \
+            "$(yq eval-all 'select(.kind == "CephBucketNotification") | .metadata.name' /tmp/all-events-render.yaml | grep -vc '^---$')"
+          require_value "notification KafkaSource count" "6" \
+            "$(yq eval-all 'select(.kind == "KafkaSource" and (.metadata.name | contains("s3-events"))) | .metadata.name' /tmp/all-events-render.yaml | grep -vc '^---$')"
+
+          mkdir -p /tmp/all-events-postrender
+          cp /tmp/all-events-render.yaml /tmp/all-events-postrender/render.yaml
+          yq '{"resources": ["render.yaml"], "patches": .spec.postRenderers[0].kustomize.patches}' \
+            deploy/base/helmrelease.yaml > /tmp/all-events-postrender/kustomization.yaml
+          kubectl kustomize /tmp/all-events-postrender > /tmp/all-events-post.yaml
+
+          for pair in "put 1" "post 2" "copy 3" "multipart 4" "delete 5" "delete-marker 6"; do
+            set -- $pair
+            event="$1"; expected="$2"
+            require_value "${event} partitions" "${expected}" \
+              "$(yq "select(.kind == \"Topic\" and .metadata.name == \"marrakesh-all-events-app-data-${event}\") | .spec.partitions" /tmp/all-events-post.yaml | head -1)"
+            require_value "${event} trigger source" \
+              "/apis/v1/namespaces/marrakesh/kafkasources/marrakesh-all-events-s3-events-${event}-kafka-source#marrakesh-all-events-app-data-${event}" \
+              "$(yq "select(.kind == \"Trigger\" and .metadata.name == \"marrakesh-all-events-s3-events-${event}-trigger\") | .spec.filter.attributes.source" /tmp/all-events-render.yaml | head -1)"
+          done
+
+          echo "✓ all six notification event branches render"
         shell: bash
 
   template-values-guard:
@@ -1911,6 +2092,10 @@ jobs:
         shell: bash
 
       - name: Run generated test suite
+        env:
+          # Fail instead of skipping the bucket-notification test when Redis is
+          # unreachable; the step below starts Redis.
+          REQUIRE_REDIS: "1"
         run: |
           set -euo pipefail
           cd "$GENERATED_DIR"
@@ -2139,6 +2324,7 @@ jobs:
       - name: Run bucket notification event test with live Redis
         env:
           APP__REDIS__URL: redis://localhost:6379
+          REQUIRE_REDIS: "1"
         run: |
           set -euo pipefail
 
@@ -2169,7 +2355,6 @@ jobs:
           github_repo = "rust-knative-flux-template"
           default_branch = "main"
           image_registry = "ghcr.io"
-          kellnr_index = "sparse+https://crates.enchantednatures.com/api/v1/crates/"
           use_default_scaling = true
           kafka_topic = "events"
           kafka_consumer_group = "test-bucket-events-consumers"

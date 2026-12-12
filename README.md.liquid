@@ -73,7 +73,7 @@ A production-ready Rust microservice for {% if workload_type == "Deployment" %}l
 {% if feature_kyverno_guardrails %}| Kyverno | 1.16+ (1.17+ for `policies.kyverno.io/v1`) | scaling guardrails |{% endif %}
 | kustomize | 5.4+ | overlay rendering |
 | Flux CLI | 2.3+ | `make bootstrap` / `make deploy` (real clusters) |
-| cargo-generate | 0.23+ | `make template-update` (template upgrades) |
+| cargo-generate | 0.23.14+ | `make template-update` (template upgrades) |
 
 `axum-cloudevents` is fetched from the public
 [`enchantednatures/axum-cloudevents`](https://github.com/enchantednatures/axum-cloudevents)
@@ -530,7 +530,7 @@ make template-update NAME=orders-api  # only services/orders-api
 
 The merge base is the release recorded in the snapshot, so local edits and
 upstream changes are both preserved; conflicts are left in the files with
-`<<<<<<<` markers for you to resolve. Requires `cargo-generate >= 0.23`. See
+`<<<<<<<` markers for you to resolve. Requires `cargo-generate >= 0.23.14`. See
 `docs/UPGRADING.md` for the full flow and limits.
 
 ## Observability

@@ -21,13 +21,15 @@ use opendal::Operator;
 /// every test calls `create_test_state`. Share the first installed handle.
 static METRICS_HANDLE: OnceLock<PrometheusHandle> = OnceLock::new();
 
+/// Resolve the Redis URL used by the tests (same default as the app config).
+pub fn redis_url() -> String {
+    std::env::var("APP__REDIS__URL").unwrap_or_else(|_| "redis://localhost:6379".to_string())
+}
+
 /// Create a test AppState with a mock Redis connection
 /// For integration tests, use a real Redis instance (e.g., via docker-compose or testcontainers)
 pub async fn create_test_state() -> AppState {
-    let redis_url =
-        std::env::var("APP__REDIS__URL").unwrap_or_else(|_| "redis://localhost:6379".to_string());
-
-    let client = redis::Client::open(redis_url).expect("Failed to create Redis client");
+    let client = redis::Client::open(redis_url()).expect("Failed to create Redis client");
     let conn = client
         .get_multiplexed_async_connection()
         .await
@@ -51,10 +53,9 @@ pub async fn create_test_state() -> AppState {
 /// Redis because `create_test_state` builds the shared app state. Treat an
 /// unreachable Redis as a skip so plain `cargo test` works on developer
 /// machines; the live-infra integration job runs the test with Redis up.
+#[allow(dead_code)] // Only the bucket-notification test binary calls this.
 pub async fn redis_reachable() -> bool {
-    let redis_url =
-        std::env::var("APP__REDIS__URL").unwrap_or_else(|_| "redis://localhost:6379".to_string());
-    let Ok(client) = redis::Client::open(redis_url) else {
+    let Ok(client) = redis::Client::open(redis_url()) else {
         return false;
     };
     matches!(

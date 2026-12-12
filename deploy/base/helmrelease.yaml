@@ -44,12 +44,15 @@ spec:
                 path: /spec/template/spec/containers/0/env
                 value: []
           {% if feature_s3 and feature_bucket_notifications %}
+          {% assign notification_events = "put,post,copy,multipart,delete,delete-marker" | split: "," %}
           {% for event in bucket_notification_events %}
           {% assign event_name = event | strip %}
+          {% if notification_events contains event_name %}
+          {% assign event_partitions = "" %}
           {% if bucket_notification_topic_prefix != "" %}
-          {% assign notification_topic = bucket_notification_topic_prefix | replace: "_", "-" | append: "-" | append: event_name | slice: 0, 63 %}
+          {% assign notification_topic = bucket_notification_topic_prefix | replace: "_", "-" | append: "-" | append: event_name %}
           {% else %}
-          {% assign notification_topic = project_name | replace: "_", "-" | append: "-app-data-" | append: event_name | slice: 0, 63 %}
+          {% assign notification_topic = project_name | replace: "_", "-" | append: "-app-data-" | append: event_name %}
           {% endif %}
           {% case event_name %}
           {% when "put" %}{% assign event_partitions = bucket_notification_put_partitions | default: "" %}
@@ -67,6 +70,7 @@ spec:
               - op: replace
                 path: /spec/partitions
                 value: {{ event_partitions }}
+          {% endif %}
           {% endif %}
           {% endfor %}
           {% endif %}
@@ -355,13 +359,22 @@ spec:
                 memory: "2.5Gi"
             config:
               cluster:
-                # Required for the built-in Redpanda consumer-lag panels.
-                enable_consumer_group_metrics: "consumer_lag,group,partition"
+                # Required for the built-in Redpanda consumer-lag panels. The
+                # broker property is list-typed; a comma-separated string would
+                # be rejected by Redpanda.
+                enable_consumer_group_metrics:
+                  - consumer_lag
+                  - group
+                  - partition
             console:
               enabled: false
-            # Feed the built-in Redpanda Grafana dashboards.
+            {% if feature_grafana_dashboards %}
+            # Feed the built-in Redpanda Grafana dashboards. This renders
+            # monitoring.coreos.com resources, so it needs the Prometheus
+            # Operator CRDs; only enable it when the dashboards are requested.
             monitoring:
               enabled: true
+            {% endif %}
             auth:
               sasl:
                 enabled: false
@@ -448,14 +461,16 @@ spec:
         # One filtered Trigger per notification event. Filtering on the S3
         # KafkaSource keeps the main trigger from delivering S3 events twice
         # and keeps these triggers from receiving application events.
+        {% assign notification_events = "put,post,copy,multipart,delete,delete-marker" | split: "," %}
         {% for event in bucket_notification_events %}
         {% assign event_name = event | strip %}
+        {% if notification_events contains event_name %}
         {% if bucket_notification_topic_prefix != "" %}
-        {% assign notification_topic = bucket_notification_topic_prefix | replace: "_", "-" | append: "-" | append: event_name | slice: 0, 63 %}
+        {% assign notification_topic = bucket_notification_topic_prefix | replace: "_", "-" | append: "-" | append: event_name %}
         {% else %}
-        {% assign notification_topic = project_name | replace: "_", "-" | append: "-app-data-" | append: event_name | slice: 0, 63 %}
+        {% assign notification_topic = project_name | replace: "_", "-" | append: "-app-data-" | append: event_name %}
         {% endif %}
-        {% assign notification_source = project_name | replace: "_", "-" | append: "-s3-events-" | append: event_name | append: "-kafka-source" | slice: 0, 63 %}
+        {% assign notification_source = project_name | replace: "_", "-" | append: "-s3-events-" | append: event_name | append: "-kafka-source" %}
         s3-events-{{ event_name }}:
           subscriber: "app"
           filter:
@@ -466,6 +481,7 @@ spec:
             retry: 5
             backoffPolicy: exponential
             backoffDelay: "PT1S"
+        {% endif %}
         {% endfor %}
         {% endif %}
       {% endif %}
@@ -505,20 +521,23 @@ spec:
         # One KafkaSource per notification event. The chart creates the
         # matching Topic/KafkaTopic CR; `dlq.env: []` opts out of the chart's
         # POD_NAME/POD_NAMESPACE fieldRef env, which Knative >= 1.23 rejects.
+        {% assign notification_events = "put,post,copy,multipart,delete,delete-marker" | split: "," %}
         {% for event in bucket_notification_events %}
         {% assign event_name = event | strip %}
+        {% if notification_events contains event_name %}
+        {% assign dlq_enabled = false %}
         {% if bucket_notification_topic_prefix != "" %}
-        {% assign notification_topic = bucket_notification_topic_prefix | replace: "_", "-" | append: "-" | append: event_name | slice: 0, 63 %}
+        {% assign notification_topic = bucket_notification_topic_prefix | replace: "_", "-" | append: "-" | append: event_name %}
         {% else %}
-        {% assign notification_topic = project_name | replace: "_", "-" | append: "-app-data-" | append: event_name | slice: 0, 63 %}
+        {% assign notification_topic = project_name | replace: "_", "-" | append: "-app-data-" | append: event_name %}
         {% endif %}
         {% case event_name %}
-        {% when "put" %}{% assign dlq_enabled = bucket_notification_put_dlq %}
-        {% when "post" %}{% assign dlq_enabled = bucket_notification_post_dlq %}
-        {% when "copy" %}{% assign dlq_enabled = bucket_notification_copy_dlq %}
-        {% when "multipart" %}{% assign dlq_enabled = bucket_notification_multipart_dlq %}
-        {% when "delete" %}{% assign dlq_enabled = bucket_notification_delete_dlq %}
-        {% when "delete-marker" %}{% assign dlq_enabled = bucket_notification_delete_marker_dlq %}
+        {% when "put" %}{% assign dlq_enabled = bucket_notification_put_dlq | default: false %}
+        {% when "post" %}{% assign dlq_enabled = bucket_notification_post_dlq | default: false %}
+        {% when "copy" %}{% assign dlq_enabled = bucket_notification_copy_dlq | default: false %}
+        {% when "multipart" %}{% assign dlq_enabled = bucket_notification_multipart_dlq | default: false %}
+        {% when "delete" %}{% assign dlq_enabled = bucket_notification_delete_dlq | default: false %}
+        {% when "delete-marker" %}{% assign dlq_enabled = bucket_notification_delete_marker_dlq | default: false %}
         {% endcase %}
         s3-events-{{ event_name }}:
           topic: "{{ notification_topic }}"
@@ -547,6 +566,7 @@ spec:
                 cpu: "200m"
                 memory: "128Mi"
             {% endif %}
+        {% endif %}
         {% endfor %}
         {% endif %}
     {% endif %}

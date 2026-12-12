@@ -187,8 +187,12 @@ patches:
               name: "{{ ceph_object_store_name }}"
               namespace: "{{ ceph_object_store_namespace }}"
             notifications:
+              {% assign notification_events = "put,post,copy,multipart,delete,delete-marker" | split: "," %}
               {% for event in bucket_notification_events %}
               {% assign event_name = event | strip %}
+              {% if notification_events contains event_name %}
+              {% assign key_prefix = "" %}
+              {% assign key_suffix = "" %}
               {% case event_name %}
               {% when "put" %}
               {% assign key_prefix = bucket_notification_put_key_prefix | default: "" %}
@@ -226,6 +230,7 @@ patches:
                       value: "{{ key_suffix }}"
                     {% endif %}
                 {% endif %}
+              {% endif %}
               {% endfor %}
             {% endif %}
           {%- endif %}
