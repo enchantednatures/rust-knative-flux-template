@@ -1482,7 +1482,10 @@ jobs:
           fi
           echo "✓ ${POLICY} is ready"
 
-          echo "Attempting an out-of-range min/max scale range (expect denial)..."
+          # Knative accepts max-scale=0 (unlimited), but the chart policy
+          # requires >= 1 when the annotation is set, so this denial can only
+          # come from Kyverno (min>max is rejected by Knative first).
+          echo "Attempting max-scale=0 (expect a Kyverno denial)..."
           if kubectl apply -n default -f - >/tmp/kyverno-deny.out 2>&1 <<'EOF'
           apiVersion: serving.knative.dev/v1
           kind: Service
@@ -1492,23 +1495,23 @@ jobs:
             template:
               metadata:
                 annotations:
-                  autoscaling.knative.dev/min-scale: "5"
-                  autoscaling.knative.dev/max-scale: "2"
+                  autoscaling.knative.dev/min-scale: "0"
+                  autoscaling.knative.dev/max-scale: "0"
               spec:
                 containers:
                   - image: ghcr.io/enchantednatures/rust-knative-flux-template:guardrail
           EOF
           then
-            echo "❌ Kyverno admitted min-scale=5 / max-scale=2"
+            echo "❌ Kyverno admitted max-scale=0"
             kubectl delete ksvc/kyverno-guardrail-invalid -n default --ignore-not-found || true
             exit 1
           fi
-          if ! grep -qi "min-scale must be <= max-scale" /tmp/kyverno-deny.out; then
+          if ! grep -qi "max-scale annotation must be an integer >= 1" /tmp/kyverno-deny.out; then
             echo "❌ Denial did not come from the expected policy validation"
             cat /tmp/kyverno-deny.out
             exit 1
           fi
-          echo "✓ Out-of-range min/max scale range was denied"
+          echo "✓ max-scale=0 was denied by the Kyverno policy"
 
           echo "Attempting a valid min/max scale range (expect admission)..."
           kubectl apply -n default -f - <<'EOF'
