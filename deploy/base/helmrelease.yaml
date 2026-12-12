@@ -81,6 +81,21 @@ spec:
       labels:
         app.kubernetes.io/part-of: "{{ project_name | replace: '_', '-' }}"
 
+    {% if feature_kyverno_guardrails %}
+    # Kyverno admission guardrails. The chart renders NamespacedValidatingPolicy
+    # CRs in the release namespace for Knative autoscaling annotations, CNPG
+    # instance counts, and Dragonfly replicas/PDB. Kyverno >= 1.16 is required;
+    # `policies.kyverno.io/v1` needs Kyverno >= 1.17. See
+    # docs/KYVERNO_GUARDRAILS.md for the Audit vs Deny trade-off.
+    kyverno:
+      enabled: true
+      scaling:
+        enabled: true
+        apiVersion: "{{ kyverno_scaling_api_version }}"
+        validationActions:
+          - {{ kyverno_scaling_enforcement }}
+    {% endif %}
+
     # DragonflyDB is disabled by default, but the key must exist in the base so
     # environment overlays can enable it with a plain JSON6902 `replace`
     # (`/spec/values/dragonfly/enabled`) instead of having to `add` the parent

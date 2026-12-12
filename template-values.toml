@@ -15,6 +15,7 @@ feature_postgres = false
 feature_kafka = false
 event_source_kafka = false
 feature_cron = false
+feature_kyverno_guardrails = false
 feature_flagger = false
 feature_gha_runner = false
 feature_opencode_ci = false

@@ -107,6 +107,7 @@ jobs:
             feature_flagger: "true"
             feature_grafana_dashboards: "true"
             feature_opencode_ci: "true"
+            feature_kyverno_guardrails: "true"
             event_source_kafka: "true"
             feature_cron: "false"
             enable_image_updates: "false"
@@ -117,6 +118,7 @@ jobs:
             feature_postgres: "true"
             feature_flagger: "true"
             feature_grafana_dashboards: "true"
+            feature_kyverno_guardrails: "true"
             event_source_kafka: "true"
             feature_cron: "false"
             enable_image_updates: "true"
@@ -128,6 +130,16 @@ jobs:
             feature_flagger: "false"
             event_source_kafka: "false"
             feature_cron: "true"
+            enable_image_updates: "false"
+          # Kyverno guardrails only
+          - scenario: kyverno-guardrails
+            feature_s3: "false"
+            feature_kafka: "false"
+            feature_postgres: "false"
+            feature_flagger: "false"
+            feature_kyverno_guardrails: "true"
+            event_source_kafka: "false"
+            feature_cron: "false"
             enable_image_updates: "false"
           # Long-running Deployment workload. Knative-only features are set to
           # true on purpose to prove the generated output suppresses them.
@@ -234,6 +246,7 @@ jobs:
           feature_flagger = ${{ matrix.feature_flagger }}
           feature_grafana_dashboards = ${{ matrix.feature_grafana_dashboards || 'false' }}
           feature_opencode_ci = ${{ matrix.feature_opencode_ci || 'false' }}
+          feature_kyverno_guardrails = ${{ matrix.feature_kyverno_guardrails || 'false' }}
           event_source_kafka = ${{ matrix.event_source_kafka }}
           feature_cron = ${{ matrix.feature_cron }}
           enable_image_updates = ${{ matrix.enable_image_updates }}
@@ -256,6 +269,15 @@ jobs:
           opencode_version = "2.4.4"
           opencode_auto_review = true
           TOML_OPENCODE
+          fi
+
+          # Kyverno guardrail values (prompted when feature_kyverno_guardrails
+          # = true)
+          if [[ "${{ matrix.feature_kyverno_guardrails || 'false' }}" == "true" ]]; then
+            cat >> "$TEMP_DIR/template-values.toml" <<'TOML_KYVERNO'
+          kyverno_scaling_api_version = "policies.kyverno.io/v1"
+          kyverno_scaling_enforcement = "Deny"
+          TOML_KYVERNO
           fi
 
           # Flagger-specific values (prompted when feature_flagger = true)
@@ -402,6 +424,13 @@ jobs:
             || { echo "FAIL: Cargo.toml authors has stray whitespace"; exit 1; }
           grep -A2 '^    dragonfly:$' deploy/base/helmrelease.yaml | grep -q '^      enabled: false$' \
             || { echo "FAIL: base HelmRelease is missing dragonfly.enabled=false"; exit 1; }
+
+          if [[ "${{ matrix.feature_kyverno_guardrails || 'false' }}" != "true" ]]; then
+            if grep -q '^    kyverno:$' deploy/base/helmrelease.yaml; then
+              echo "FAIL: base HelmRelease renders kyverno values with feature_kyverno_guardrails=false"
+              exit 1
+            fi
+          fi
 
           echo "Verifying the generation inputs snapshot"
           test -f .cargo-generate/values.toml \
@@ -794,6 +823,44 @@ jobs:
             || { echo "FAIL: operator metricsServer not templated"; exit 1; }
 
           echo "Flagger per-env metric gate validation passed"
+        shell: bash
+
+      - name: Validate Kyverno guardrail values
+        if: matrix.feature_kyverno_guardrails == 'true'
+        run: |
+          set -euo pipefail
+          cd "$GENERATED_DIR"
+
+          require_value() {
+            local description="$1" expected="$2" actual="$3"
+            if [[ "${actual}" != "${expected}" ]]; then
+              echo "FAIL: ${description}: expected '${expected}', got '${actual:-<empty>}'"
+              exit 1
+            fi
+            echo "PASS: ${description}"
+          }
+
+          [ -x scripts/dev/install-kyverno.sh ] \
+            || { echo "FAIL: scripts/dev/install-kyverno.sh missing or not executable"; exit 1; }
+          [ -f docs/KYVERNO_GUARDRAILS.md ] \
+            || { echo "FAIL: docs/KYVERNO_GUARDRAILS.md missing"; exit 1; }
+          grep -q '^dev-kyverno:' Makefile \
+            || { echo "FAIL: Makefile is missing the dev-kyverno target"; exit 1; }
+
+          require_value "kyverno.enabled" "true" \
+            "$(yq '.spec.values.kyverno.enabled' deploy/base/helmrelease.yaml)"
+          require_value "kyverno.scaling.enabled" "true" \
+            "$(yq '.spec.values.kyverno.scaling.enabled' deploy/base/helmrelease.yaml)"
+          require_value "kyverno.scaling.apiVersion" "policies.kyverno.io/v1" \
+            "$(yq '.spec.values.kyverno.scaling.apiVersion' deploy/base/helmrelease.yaml)"
+          require_value "kyverno.scaling.validationActions" "Deny" \
+            "$(yq '.spec.values.kyverno.scaling.validationActions[0]' deploy/base/helmrelease.yaml)"
+
+          kubectl kustomize deploy/overlays/dev > /tmp/kyverno-dev.yaml
+          require_value "dev overlay retains kyverno.enabled" "true" \
+            "$(yq 'select(.kind == "HelmRelease") | .spec.values.kyverno.enabled' /tmp/kyverno-dev.yaml)"
+          require_value "dev overlay retains kyverno.scaling.enabled" "true" \
+            "$(yq 'select(.kind == "HelmRelease") | .spec.values.kyverno.scaling.enabled' /tmp/kyverno-dev.yaml)"
         shell: bash
 
       - name: Validate Grafana dashboard artifacts

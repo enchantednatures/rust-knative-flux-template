@@ -94,6 +94,18 @@ jobs:
             project_name: "test-app-with-cron"
             deploy: "true"
 
+          - scenario: with-kyverno-guardrails
+            feature_cron: "false"
+            feature_s3: "false"
+            feature_kafka: "false"
+            feature_postgres: "false"
+            feature_flagger: "false"
+            feature_gha_runner: "false"
+            feature_kyverno_guardrails: "true"
+            event_source_kafka: "false"
+            project_name: "test-app-with-kyverno"
+            deploy: "true"
+
           - scenario: with-long-running
             workload_type: "Deployment"
             feature_cron: "false"
@@ -234,6 +246,7 @@ jobs:
           feature_postgres = ${{ matrix.feature_postgres }}
           feature_flagger = ${{ matrix.feature_flagger }}
           feature_gha_runner = ${{ matrix.feature_gha_runner }}
+          feature_kyverno_guardrails = ${{ matrix.feature_kyverno_guardrails || 'false' }}
           event_source_kafka = ${{ matrix.event_source_kafka }}
           enable_image_updates = false
           target_namespace = "default"
@@ -289,6 +302,16 @@ jobs:
           cron_schedule = "* * * * *"
           cron_timezone = "UTC"
           cron_payload = '{"message":"e2e-cron-${{ github.run_id }}"}'
+          EOF
+          fi
+
+          # Kyverno guardrail values (prompted when
+          # feature_kyverno_guardrails = true). Deny makes the E2E assertions
+          # deterministic; v1 matches the pinned Kyverno install.
+          if [ "${{ matrix.feature_kyverno_guardrails || 'false' }}" = "true" ]; then
+            cat >> template-values.toml <<EOF
+          kyverno_scaling_api_version = "policies.kyverno.io/v1"
+          kyverno_scaling_enforcement = "Deny"
           EOF
           fi
 
@@ -839,6 +862,16 @@ jobs:
           # Eventing (and the PingSource CRD) must exist before Flux applies
           # the OCI artifact, otherwise the rendered PingSource is rejected.
           bash "${GENERATED_DIR}/scripts/dev/install-knative-eventing.sh"
+
+      - name: Install Kyverno (guardrail policies)
+        if: matrix.feature_kyverno_guardrails == 'true' && matrix.deploy == 'true'
+        run: |
+          GENERATED_DIR="./generated/${PROJECT_NAME}"
+
+          # The chart-rendered NamespacedValidatingPolicy CRs need Kyverno >=
+          # 1.16 (v1 API needs >= 1.17) and a ready admission webhook before
+          # Flux applies the HelmRelease.
+          bash "${GENERATED_DIR}/scripts/dev/install-kyverno.sh"
 
       - name: Install Observability (canary prerequisites)
         if: matrix.feature_flagger == 'true' && matrix.deploy == 'true'
@@ -1418,6 +1451,87 @@ jobs:
 
           echo "✅ Checkpoint 5 passed: Application deployed and ready"
 
+      - name: Run Kyverno guardrail admission test
+        if: matrix.feature_kyverno_guardrails == 'true' && matrix.deploy == 'true' && env.WORKLOAD_TYPE != 'Deployment'
+        run: |
+          set -euo pipefail
+
+          POLICIES=$(kubectl get namespacedvalidatingpolicies -n default \
+            -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' 2>/dev/null | wc -l | tr -d ' ' || true)
+          if [ "${POLICIES}" != "3" ]; then
+            echo "❌ Expected 3 chart-rendered Kyverno policies, found ${POLICIES}"
+            kubectl get namespacedvalidatingpolicies -n default || true
+            exit 1
+          fi
+
+          POLICY="${SERVICE_NAME}-scaling-knative"
+
+          # Kyverno's CEL policy status nests readiness under conditionStatus,
+          # so poll it directly instead of `kubectl wait --for=condition=Ready`.
+          ready=""
+          for _ in $(seq 1 90); do
+            ready=$(kubectl get namespacedvalidatingpolicy/"${POLICY}" -n default \
+              -o jsonpath='{.status.conditionStatus.ready}' 2>/dev/null || true)
+            [ "${ready}" = "true" ] && break
+            sleep 2
+          done
+          if [ "${ready}" != "true" ]; then
+            echo "❌ Kyverno policy ${POLICY} did not become ready"
+            kubectl describe namespacedvalidatingpolicy/"${POLICY}" -n default || true
+            exit 1
+          fi
+          echo "✓ ${POLICY} is ready"
+
+          # Knative accepts max-scale=0 (unlimited), but the chart policy
+          # requires >= 1 when the annotation is set, so this denial can only
+          # come from Kyverno (min>max is rejected by Knative first).
+          echo "Attempting max-scale=0 (expect a Kyverno denial)..."
+          if kubectl apply -n default -f - >/tmp/kyverno-deny.out 2>&1 <<'EOF'
+          apiVersion: serving.knative.dev/v1
+          kind: Service
+          metadata:
+            name: kyverno-guardrail-invalid
+          spec:
+            template:
+              metadata:
+                annotations:
+                  autoscaling.knative.dev/min-scale: "0"
+                  autoscaling.knative.dev/max-scale: "0"
+              spec:
+                containers:
+                  - image: ghcr.io/enchantednatures/rust-knative-flux-template:guardrail
+          EOF
+          then
+            echo "❌ Kyverno admitted max-scale=0"
+            kubectl delete ksvc/kyverno-guardrail-invalid -n default --ignore-not-found || true
+            exit 1
+          fi
+          if ! grep -qi "max-scale annotation must be an integer >= 1" /tmp/kyverno-deny.out; then
+            echo "❌ Denial did not come from the expected policy validation"
+            cat /tmp/kyverno-deny.out
+            exit 1
+          fi
+          echo "✓ max-scale=0 was denied by the Kyverno policy"
+
+          echo "Attempting a valid min/max scale range (expect admission)..."
+          kubectl apply -n default -f - <<'EOF'
+          apiVersion: serving.knative.dev/v1
+          kind: Service
+          metadata:
+            name: kyverno-guardrail-valid
+          spec:
+            template:
+              metadata:
+                annotations:
+                  autoscaling.knative.dev/min-scale: "0"
+                  autoscaling.knative.dev/max-scale: "3"
+              spec:
+                containers:
+                  - image: ghcr.io/enchantednatures/rust-knative-flux-template:guardrail
+          EOF
+          kubectl delete ksvc/kyverno-guardrail-valid -n default --ignore-not-found
+          echo "✓ Valid min/max scale range was admitted"
+
       - name: Run Flagger canary promotion test
         if: matrix.feature_flagger == 'true' && matrix.deploy == 'true' && env.WORKLOAD_TYPE != 'Deployment'
         run: |
@@ -1945,6 +2059,14 @@ jobs:
           echo "::endgroup::"
 
           echo "Feature cron: ${{ matrix.feature_cron }}"
+
+          if [ "${{ matrix.feature_kyverno_guardrails || 'false' }}" = "true" ]; then
+            echo "::group::Kyverno guardrail diagnostics"
+            kubectl get namespacedvalidatingpolicies -A -o wide || true
+            kubectl describe namespacedvalidatingpolicies -n default || true
+            kubectl logs -n kyverno deploy/kyverno-admission-controller --tail=120 || true
+            echo "::endgroup::"
+          fi
 
           echo "::group::Application logs"
           if [ "${WORKLOAD_TYPE}" = "Deployment" ]; then

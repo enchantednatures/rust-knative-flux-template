@@ -63,7 +63,7 @@ if warnings > 0 {
 // The list is explicit because cargo-generate's Rhai API exposes lookups
 // (`variable::get` / `variable::is_set`) but no enumeration.
 
-const TEMPLATE_VALUES_VERSION = "1.2.1";
+const TEMPLATE_VALUES_VERSION = "1.3.0";
 const TEMPLATE_VALUES_PATH = ".cargo-generate/values.toml";
 
 // Escapes a value for a TOML basic string. This engine only ships Rhai's
@@ -108,6 +108,7 @@ const TEMPLATE_VALUES_PLACEHOLDERS = [
     "feature_grafana_dashboards",
     "event_source_kafka",
     "feature_cron",
+    "feature_kyverno_guardrails",
     "enable_image_updates",
     "target_namespace",
     "github_org",
@@ -203,6 +204,8 @@ const TEMPLATE_VALUES_PLACEHOLDERS = [
     "cron_schedule",
     "cron_timezone",
     "cron_payload",
+    "kyverno_scaling_api_version",
+    "kyverno_scaling_enforcement",
     "postgres_version",
     "postgres_pooler",
     "postgres_pooler_instances_dev",

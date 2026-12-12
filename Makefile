@@ -89,26 +89,48 @@ local-up: ## Start full local development environment (Kind + all services)
 	@echo "${BLUE}║      Starting Development Environment (Kind)           ║${NC}"
 	@echo "${BLUE}╚════════════════════════════════════════════════════════╝${NC}"
 	@echo ""
-	@echo "${YELLOW}[1/6]${NC} Creating Kind cluster and registry..."
+	{% assign dev_steps = 4 %}
+	{% if workload_type == "Knative" %}
+	{% assign dev_steps = dev_steps | plus: 1 %}
+	{% endif %}
+	{% if feature_kyverno_guardrails %}
+	{% assign dev_steps = dev_steps | plus: 1 %}
+	{% endif %}
+	{% if feature_postgres %}
+	{% assign dev_steps = dev_steps | plus: 1 %}
+	{% endif %}
+	{% assign dev_step = 1 %}
+	@echo "${YELLOW}[{{ dev_step }}/{{ dev_steps }}]${NC} Creating Kind cluster and registry..."
 	@./scripts/dev/setup-kind.sh || { echo "${RED}✗ Failed to setup cluster${NC}"; exit 1; }
 	@echo ""
+	{% assign dev_step = dev_step | plus: 1 %}
 	{% if workload_type == "Knative" %}
-	@echo "${YELLOW}[2/6]${NC} Installing Knative Serving v1.20.0..."
+	@echo "${YELLOW}[{{ dev_step }}/{{ dev_steps }}]${NC} Installing Knative Serving v1.20.0..."
 	@./scripts/dev/install-knative.sh || { echo "${RED}✗ Failed to install Knative${NC}"; exit 1; }
 	@echo ""
+	{% assign dev_step = dev_step | plus: 1 %}
 	{% endif %}
-	@echo "${YELLOW}[3/6]${NC} Deploying infrastructure services..."
+	@echo "${YELLOW}[{{ dev_step }}/{{ dev_steps }}]${NC} Deploying infrastructure services..."
 	@./scripts/dev/deploy-infrastructure.sh || { echo "${RED}✗ Failed to deploy infrastructure${NC}"; exit 1; }
 	@echo ""
-	@echo "${YELLOW}[4/6]${NC} Deploying observability stack (required)..."
+	{% assign dev_step = dev_step | plus: 1 %}
+	@echo "${YELLOW}[{{ dev_step }}/{{ dev_steps }}]${NC} Deploying observability stack (required)..."
 	@./scripts/dev/deploy-observability.sh || { echo "${RED}✗ Failed to deploy observability${NC}"; exit 1; }
 	@echo ""
+	{% assign dev_step = dev_step | plus: 1 %}
+	{% if feature_kyverno_guardrails %}
+	@echo "${YELLOW}[{{ dev_step }}/{{ dev_steps }}]${NC} Installing Kyverno guardrails..."
+	@./scripts/dev/install-kyverno.sh || { echo "${RED}✗ Failed to install Kyverno${NC}"; exit 1; }
+	@echo ""
+	{% assign dev_step = dev_step | plus: 1 %}
+	{% endif %}
 {%- if feature_postgres %}
-	@echo "${YELLOW}[5/6]${NC} Waiting for CNPG operator and deploying PostgreSQL..."
+	@echo "${YELLOW}[{{ dev_step }}/{{ dev_steps }}]${NC} Waiting for CNPG operator and deploying PostgreSQL..."
 	@./scripts/dev/deploy-postgres.sh dev --kustomize deploy/dev/app-overlay || { echo "${RED}✗ Failed to deploy PostgreSQL${NC}"; exit 1; }
 	@echo ""
+	{% assign dev_step = dev_step | plus: 1 %}
 {%- endif %}
-	@echo "${YELLOW}[6/6]${NC} Building and deploying application (service: $(SERVICE))..."
+	@echo "${YELLOW}[{{ dev_step }}/{{ dev_steps }}]${NC} Building and deploying application (service: $(SERVICE))..."
 	@./scripts/dev/build-and-deploy.sh --service '$(SERVICE)' || { echo "${RED}✗ Failed to deploy application${NC}"; exit 1; }
 	@echo ""
 	@echo "${BLUE}╔════════════════════════════════════════════════════════╗${NC}"
@@ -299,6 +321,12 @@ dev-infra: ## Deploy infrastructure services (Redis, RustFS) only
 .PHONY: dev-observability
 dev-observability: ## Deploy observability stack (Jaeger, Prometheus, OTel{% if feature_grafana_dashboards %}, Grafana{% endif %}) only
 	@./scripts/dev/deploy-observability.sh
+
+{% if feature_kyverno_guardrails %}
+.PHONY: dev-kyverno
+dev-kyverno: ## Install Kyverno so the generated scaling guardrails are enforced
+	@./scripts/dev/install-kyverno.sh
+{% endif %}
 
 .PHONY: dev-deploy
 dev-deploy: ## Deploy application only (assumes image exists in registry)
