@@ -43,7 +43,11 @@ echo -e "${YELLOW}Note:${NC} this requires cluster-admin on a local/dev cluster.
 echo ""
 
 echo -e "${YELLOW}→${NC} Applying ${INSTALL_URL}..."
-kubectl apply -f "$INSTALL_URL" || {
+# Server-side apply: the client-side variant stores the whole manifest in the
+# last-applied-configuration annotation, and Kyverno's CRDs exceed the 256 KiB
+# annotation limit ("metadata.annotations: Too long"). Server-side apply does
+# not write that annotation and is re-runnable.
+kubectl apply --server-side --force-conflicts -f "$INSTALL_URL" || {
   echo -e "${RED}✗ Error: Failed to install Kyverno${NC}"
   exit 1
 }
