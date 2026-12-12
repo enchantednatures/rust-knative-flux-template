@@ -1,6 +1,6 @@
 [template]
 # Template release version (metadata only; bumped with each Git tag).
-version = "1.2.1"
+version = "1.3.0"
 cargo_generate_version = ">=0.23.14"
 subfolder = "."
 ignore = [

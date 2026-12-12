@@ -63,7 +63,7 @@ if warnings > 0 {
 // The list is explicit because cargo-generate's Rhai API exposes lookups
 // (`variable::get` / `variable::is_set`) but no enumeration.
 
-const TEMPLATE_VALUES_VERSION = "1.2.1";
+const TEMPLATE_VALUES_VERSION = "1.3.0";
 const TEMPLATE_VALUES_PATH = ".cargo-generate/values.toml";
 
 // Escapes a value for a TOML basic string. This engine only ships Rhai's

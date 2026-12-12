@@ -264,16 +264,16 @@ import sys
 root = pathlib.Path(sys.argv[1])
 
 cfg = root / "cargo-generate.toml"
-cfg.write_text(cfg.read_text().replace('version = "1.2.1"', 'version = "1.2.2"', 1))
+cfg.write_text(cfg.read_text().replace('version = "1.3.0"', 'version = "1.3.1"', 1))
 service_cfg = root / "service-template/cargo-generate.toml"
 service_cfg.write_text(
-    service_cfg.read_text().replace('version = "1.2.1"', 'version = "1.2.2"', 1)
+    service_cfg.read_text().replace('version = "1.3.0"', 'version = "1.3.1"', 1)
 )
 hook = root / "post-generate.rhai"
 hook.write_text(
     hook.read_text().replace(
-        'const TEMPLATE_VALUES_VERSION = "1.2.1";',
-        'const TEMPLATE_VALUES_VERSION = "1.2.2";',
+        'const TEMPLATE_VALUES_VERSION = "1.3.0";',
+        'const TEMPLATE_VALUES_VERSION = "1.3.1";',
         1,
     )
 )
@@ -285,8 +285,8 @@ service_readme = root / "service-template/README.md.liquid"
 service_readme.write_text(service_readme.read_text() + "\nUpstream service tweak.\n")
 PY
 gitc "$SCRATCH" add -A
-gitc "$SCRATCH" commit -qm "template 1.2.2"
-gitc "$SCRATCH" tag v1.2.2
+gitc "$SCRATCH" commit -qm "template 1.3.1"
+gitc "$SCRATCH" tag v1.3.1
 
 # Local changes in the generated project.
 python3 - "$PROJECT" <<'PY'
@@ -388,7 +388,7 @@ grep -q "services/payments-api/deploy/overlays/dev" "$PROJECT/deploy/overlays/de
 	fail "apply dropped the overlay registration added by add-service"
 [[ "$(toml_get "$SNAPSHOT" template name)" == "$PROJECT_INPUT" ]] ||
 	fail "apply changed [template] name"
-[[ "$(toml_get "$SNAPSHOT" template version)" == "1.2.2" ]] ||
+[[ "$(toml_get "$SNAPSHOT" template version)" == "1.3.1" ]] ||
 	fail "apply did not advance the recorded template version"
 pass "apply merged, preserved local work, and reported the conflict"
 
@@ -412,10 +412,10 @@ if [[ -d "$PROJECT/services/payments-api" ]]; then
 		fail "service update did not merge the upstream service-template change"
 	grep -q "already up to date" "$WORKDIR/service-apply.log" &&
 		fail "service update should not have been a no-op"
-	[[ "$(toml_get "$SERVICE_SNAPSHOT" template version)" == "1.2.2" ]] ||
+	[[ "$(toml_get "$SERVICE_SNAPSHOT" template version)" == "1.3.1" ]] ||
 		fail "service update did not advance the recorded template version"
 
-	# With the base advanced to v1.2.2 the second run is a no-op.
+	# With the base advanced to v1.3.1 the second run is a no-op.
 	gitc "$PROJECT" add -A
 	gitc "$PROJECT" commit -qm "apply service update"
 	if ! bash "$PROJECT/scripts/update-from-template.sh" \
