@@ -14,7 +14,9 @@ apiVersion: postgresql.cnpg.io/v1
 kind: Cluster
 metadata:
   name: "{{ project_name | replace: '_', '-' }}-postgres"
-  # No namespace key: the consuming overlay/Flux wiring owns placement.
+  # Explicit so the overlays can avoid a global namespace transformer (which
+  # would rewrite cross-namespace resources such as flux-system RBAC).
+  namespace: {{ target_namespace }}
 spec:
   # `-system-trixie` image variant (Debian trixie base with Barman plugin
   # tooling). `postgres_version` placeholder defaults to "18".

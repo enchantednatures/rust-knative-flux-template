@@ -463,6 +463,7 @@ jobs:
             .specify \
             scripts/test-template-matrix.sh \
             scripts/test-service-renders.sh \
+            scripts/test-namespace-isolation.sh \
             scripts/check-template-values.sh \
             scripts/test-template-values.sh \
             generated \
@@ -1690,6 +1691,14 @@ jobs:
           yq --version
         shell: bash
 
+      - name: Install kubectl
+        run: |
+          sudo curl -sSLo /usr/local/bin/kubectl \
+            https://dl.k8s.io/release/v1.32.0/bin/linux/amd64/kubectl
+          sudo chmod +x /usr/local/bin/kubectl
+          kubectl version --client
+        shell: bash
+
       - name: Install cargo-generate
         run: cargo install cargo-generate --locked
         shell: bash
@@ -1700,6 +1709,10 @@ jobs:
 
       - name: Verify the snapshot and the three-way update flow
         run: bash scripts/test-template-values.sh
+        shell: bash
+
+      - name: Verify cross-namespace RBAC keeps its namespace
+        run: bash scripts/test-namespace-isolation.sh
         shell: bash
 
   full-stack:
@@ -2070,6 +2083,7 @@ jobs:
             .specify \
             scripts/test-template-matrix.sh \
             scripts/test-service-renders.sh \
+            scripts/test-namespace-isolation.sh \
             scripts/check-template-values.sh \
             scripts/test-template-values.sh \
             generated \
@@ -2133,6 +2147,7 @@ jobs:
             .opencode/node_modules
             .github/workflows/opencode-self.yaml
             .github/workflows/dev-setup-validation.yaml
+            scripts/test-namespace-isolation.sh
             .github/workflows/template-e2e-test.yaml
             .github/workflows/template-generate-and-validate.yaml
             .github/workflows/naming-convention-tests.yaml

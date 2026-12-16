@@ -25,7 +25,8 @@ apiVersion: postgresql.cnpg.io/v1
 kind: Pooler
 metadata:
   name: "{{ project_name | replace: '_', '-' }}-postgres-rw-pooler"
-  # No namespace key: the consuming overlay/Flux wiring owns placement.
+  # Explicit app namespace; overlays no longer use a global namespace transformer.
+  namespace: {{ target_namespace }}
 spec:
   cluster:
     name: "{{ project_name | replace: '_', '-' }}-postgres"
