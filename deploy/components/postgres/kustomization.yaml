@@ -15,8 +15,9 @@ resources:
 #      apply per-environment patches (namespace, instances, storage size,
 #      backup schedule/retention, ObjectStore endpoint).
 #
-# No namespace is set anywhere in this component on purpose: the consuming
-# overlay (or Flux targetNamespace wiring) owns namespace placement.
+# Every namespaced resource carries `namespace: {{ target_namespace }}`
+# explicitly so consuming overlays do not need a global namespace transformer
+# (which would also rewrite cross-namespace resources such as flux-system RBAC).
 
 labels:
   - pairs:

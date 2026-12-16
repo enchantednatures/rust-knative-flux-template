@@ -121,6 +121,12 @@ Port-forwards every service for local access:
 Validates the CloudNativePG manifests (Cluster, ObjectStore, ScheduledBackup)
 and the per-environment patches. Run by CI for every `feature_postgres` row.
 
+#### `test-namespace-isolation.sh`
+Template-authoring regression test (issue #262): generates a project with a
+non-default target namespace, adds `flux-system` Role/RoleBinding resources at
+the base and service-overlay levels, renders all overlays, and asserts the RBAC
+stays in `flux-system` while app resources stay in the target namespace.
+
 ## E2E Testing
 
 There is no local E2E runner any more; the suites that used to live in
