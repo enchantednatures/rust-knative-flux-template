@@ -19,7 +19,9 @@ apiVersion: flagger.app/v1beta1
 kind: MetricTemplate
 metadata:
   name: custom-metric
-  namespace: flagger-system
+  # Flagger resolves a namespace-less templateRef in the Canary's namespace,
+  # so the MetricTemplate lives with the app, not in the operator namespace.
+  namespace: {{ target_namespace }}
 spec:
   provider:
     type: prometheus

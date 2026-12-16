@@ -6,10 +6,10 @@ resources:
   - metric-templates.yaml
 
 # The k6 script ConfigMap and the flagger-loadtester HelmRelease patch live in
-# deploy/infrastructure/flagger/operator (flagger-system namespace): the app
-# overlay's namespace transformer would relocate them to the app namespace,
-# where the loadtester pod (in flagger-system) could not mount the ConfigMap,
-# and the patch target (the loadtester HelmRelease) would not exist.
+# deploy/infrastructure/flagger/operator (flagger-system namespace). App
+# overlays use explicit per-resource namespaces (no global transformer), so
+# these app-scoped Canary/MetricTemplate resources stay in the app namespace
+# while the loadtester resources stay in flagger-system.
 
 labels:
   - pairs:

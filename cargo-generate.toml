@@ -11,6 +11,7 @@ ignore = [
   "tests/add-service",
   "tests/e2e",
   "scripts/test-service-renders.sh",
+  "scripts/test-namespace-isolation.sh",
   # OpenCode command templates ship when feature_opencode_ci is enabled; the
   # speckit authoring commands and local tooling stay in the template only.
   ".opencode/command",

@@ -27,8 +27,8 @@ spec:
   {% endif %}
   {% if feature_postgres %}
   # The overlay renders the CloudNativePG Cluster via deploy/components/postgres;
-  # gate readiness on it. The namespace must match the overlay's `namespace:`
-  # field (kustomize overrides every resource namespace with it).
+  # gate readiness on it. The namespace must match the explicit
+  # `namespace: {{ target_namespace }}` rendered onto the component resources.
   healthChecks:
     - apiVersion: postgresql.cnpg.io/v1
       kind: Cluster

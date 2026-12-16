@@ -117,11 +117,12 @@ environment** in `deploy/overlays/{staging,prod}/kustomization.yaml` (JSON6902
 patch targeting `kind: MetricTemplate`), so staging and prod can point at
 different Prometheus instances. See [Prerequisites](#prerequisites).
 
-MetricTemplates deploy into the **app namespace** (the overlay's namespace
-transformer applies), and the `templateRef` in `canary.yaml` intentionally omits
-`namespace` — Flagger resolves namespace-less templateRefs against the Canary's
-own namespace. Do not re-add `namespace: flagger-system`: the templates do not
-live there, and Flagger resolves explicit namespaces strictly (no fallback).
+MetricTemplates declare the **app namespace** explicitly (the overlays do not
+use a global namespace transformer), and the `templateRef` in `canary.yaml`
+intentionally omits `namespace` — Flagger resolves namespace-less templateRefs
+against the Canary's own namespace. Do not re-add `namespace: flagger-system`:
+the templates do not live there, and Flagger resolves explicit namespaces
+strictly (no fallback).
 
 ## Installing the Flagger Operator
 

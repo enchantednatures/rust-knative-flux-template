@@ -2,7 +2,7 @@ apiVersion: flagger.app/v1beta1
 kind: Canary
 metadata:
   name: {{ project_name | replace: "_", "-" }}
-  # namespace is set by the overlay
+  namespace: {{ target_namespace }}
 spec:
   # Knative provider: Flagger manages spec.traffic on the KnativeService
   # No service mesh required — uses Knative's native revision traffic splitting
