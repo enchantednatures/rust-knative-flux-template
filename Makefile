@@ -158,7 +158,9 @@ local-up: ## Start full local development environment (Kind + all services)
 	{% if feature_grafana_dashboards %}
 	@echo "     • Grafana:       ${GREEN}http://localhost:3000${NC} (admin/admin)"
 	{% endif %}
+{% if feature_redis %}
 	@echo "     • Redis:         ${GREEN}localhost:6379${NC}"
+{% endif %}
 	@echo "     • RustFS Console: ${GREEN}http://localhost:9001${NC} (rustfsadmin/rustfsadmin)"
 	@echo "     • RustFS API:     ${GREEN}http://localhost:9000${NC}"
 	@echo "     • Kafka:         ${GREEN}kafka.kafka.svc.cluster.local:9092${NC} (if Kafka enabled)"
@@ -324,7 +326,7 @@ dev-cluster: ## Create Kind cluster and registry only
 	@./scripts/dev/setup-kind.sh
 
 .PHONY: dev-infra
-dev-infra: ## Deploy infrastructure services (Redis, RustFS) only
+dev-infra: ## Deploy local infrastructure services (as enabled) only
 	@./scripts/dev/deploy-infrastructure.sh
 
 .PHONY: dev-observability

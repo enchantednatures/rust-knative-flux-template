@@ -114,6 +114,7 @@ jobs:
           docker info
           exit 1
 
+      {% if feature_redis %}
       - name: Start Redis
         run: |
           # ARC kubernetes-mode runners do not support GitHub service
@@ -126,6 +127,7 @@ jobs:
             sleep 1
           done
           docker exec redis redis-cli ping
+      {% endif %}
 
       - name: Restore cargo cache
         id: cargo-cache
@@ -174,11 +176,14 @@ jobs:
       {% endif %}
       - name: Run tests
         run: cargo test --workspace
+        {% if feature_redis or feature_s3 %}
         env:
+          {% if feature_redis %}
           APP__REDIS__URL: redis://localhost:6379
           # The bucket-notification test sets this and fails instead of
           # skipping when Redis is unreachable; this job starts Redis above.
           REQUIRE_REDIS: "1"
+          {% endif %}
           {% if feature_s3 %}
           APP__S3__ENDPOINT: http://localhost:9000
           APP__S3__BUCKET: data
@@ -186,6 +191,7 @@ jobs:
           AWS_ACCESS_KEY_ID: rustfsadmin
           AWS_SECRET_ACCESS_KEY: rustfsadmin
           {% endif %}
+        {% endif %}
 
       - name: Save cargo cache
         # Explicit save step so a slow/failing cache service is bounded by the

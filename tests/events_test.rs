@@ -128,6 +128,7 @@ use {{ crate_name }}::handlers::events::BUCKET_NOTIFICATION_TOPICS;
 
 #[tokio::test]
 async fn test_bucket_notification_cloudevent() {
+    {% if feature_redis %}
     if !common::redis_reachable().await {
         assert!(
             std::env::var("REQUIRE_REDIS").is_err(),
@@ -136,6 +137,7 @@ async fn test_bucket_notification_cloudevent() {
         eprintln!("skipping test_bucket_notification_cloudevent: Redis is not reachable");
         return;
     }
+    {% endif %}
 
     let state = common::create_test_state().await;
     let server = common::create_test_server(state.clone());

@@ -178,7 +178,7 @@ async fn readiness_dependency_checks_are_nested() {
         .oneshot(request("/health/ready"))
         .await
         .expect("readiness response");
-    // The test state has Redis but no PostgreSQL/Kafka clients.
+    // The test state has no PostgreSQL/Kafka clients{% if feature_redis %} and only a Redis client{% endif %}.
     assert_eq!(response.status(), 200);
 
     let spans = capture.spans.lock().expect("capture lock");
@@ -186,6 +186,7 @@ async fn readiness_dependency_checks_are_nested() {
         .iter()
         .find(|span| span.name == "health.readiness")
         .expect("health.readiness span");
+    {% if feature_redis %}
     let redis = spans
         .iter()
         .find(|span| span.name == "redis.ping")
@@ -196,6 +197,12 @@ async fn readiness_dependency_checks_are_nested() {
         Some(&handler.id),
         "redis.ping should be a child of health.readiness"
     );
+    {% else %}
+    assert!(
+        spans.iter().all(|span| !span.name.contains("ping")),
+        "stateless readiness must not create dependency ping spans"
+    );
+    {% endif %}
 }
 
 {% if feature_s3 %}

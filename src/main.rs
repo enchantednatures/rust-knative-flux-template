@@ -24,9 +24,9 @@ async fn main() -> anyhow::Result<()> {
     // =========================================================================
     // 2-4. Observability, Dependencies, and Application State
     // =========================================================================
-    // Shared startup lives in service-core: telemetry + metrics, Redis, then
-    // the optional S3/Kafka/PostgreSQL initializers, followed by AppState.
-    // Every failure is fail-fast, preserving the historical startup order.
+    // Shared startup lives in service-core: telemetry + metrics, then the
+    // enabled dependency initializers ({% if feature_redis %}Redis, {% endif %}S3/Kafka/PostgreSQL), followed by
+    // AppState. Every failure is fail-fast.
     let runtime = bootstrap::initialize(
         &config,
         env!("CARGO_PKG_NAME"),

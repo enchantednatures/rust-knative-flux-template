@@ -5,7 +5,7 @@ target by `tests/integration.rs`:
 
 | File | Feature gate | Infrastructure |
 |------|--------------|----------------|
-| `postgres_test.rs` | `feature_postgres` | Redis; the `#[ignore]`d cases also need `DATABASE_URL` |
+| `postgres_test.rs` | `feature_postgres` | the test state; the `#[ignore]`d cases also need `DATABASE_URL` |
 | `postgres_integration_test.rs` | `feature_postgres` | PostgreSQL via `POSTGRES_URL`/`POSTGRES_*` (all cases `#[ignore]`d) |
 | `kafka_publishing_test.rs` | `feature_kafka` | none (pure CloudEvent/publisher unit tests) |
 

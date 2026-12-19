@@ -3,7 +3,7 @@
 //! Stateless tests (validation, `DemoItem` construction/serialization) run
 //! without infrastructure and assert that the rendered handler types compile.
 //! Router tests follow the `tests/health_test.rs` TestServer pattern and need
-//! Redis. Tests marked `#[ignore]` additionally require a live database via
+//! the test state. Tests marked `#[ignore]` additionally require a live database via
 //! `DATABASE_URL`; run them with `--ignored --test-threads=1`.
 
 #[path = "../common/mod.rs"]
@@ -72,7 +72,7 @@ fn test_demo_item_construction_and_serialization() {
 }
 
 #[tokio::test]
-#[ignore = "requires live infra (Redis via create_test_state); run with --ignored"]
+#[ignore = "requires live infra (test state connection); run with --ignored"]
 async fn test_items_routes_return_500_without_pool() {
     // create_test_state wires postgres as None: handlers must surface the
     // missing pool as a configuration error, not a panic.
@@ -90,7 +90,7 @@ async fn test_items_routes_return_500_without_pool() {
 }
 
 #[tokio::test]
-#[ignore = "requires live infra (Redis via create_test_state); run with --ignored"]
+#[ignore = "requires live infra (test state connection); run with --ignored"]
 async fn test_upsert_item_rejects_empty_key() {
     let state = common::create_test_state().await;
     let server = common::create_test_server(state);
@@ -104,7 +104,7 @@ async fn test_upsert_item_rejects_empty_key() {
 }
 
 #[tokio::test]
-#[ignore = "requires live infra (Redis via create_test_state); run with --ignored"]
+#[ignore = "requires live infra (test state connection); run with --ignored"]
 async fn test_openapi_documents_items_routes() {
     // Asserts the handler templates rendered into the OpenAPI registration.
     let state = common::create_test_state().await;

@@ -17,8 +17,19 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Bare — no features
+          # Bare — no features (Redis enabled, matching the default)
           - scenario: bare
+            feature_redis: "true"
+            feature_s3: "false"
+            feature_kafka: "false"
+            feature_postgres: "false"
+            feature_flagger: "false"
+            event_source_kafka: "false"
+            feature_cron: "false"
+            enable_image_updates: "false"
+          # Stateless — Redis disabled alongside every optional feature
+          - scenario: stateless
+            feature_redis: "false"
             feature_s3: "false"
             feature_kafka: "false"
             feature_postgres: "false"
@@ -28,6 +39,7 @@ jobs:
             enable_image_updates: "false"
           # S3 only
           - scenario: s3-only
+            feature_redis: "true"
             feature_s3: "true"
             feature_kafka: "false"
             feature_postgres: "false"
@@ -37,6 +49,7 @@ jobs:
             enable_image_updates: "false"
           # Kafka only (producer + consumer)
           - scenario: kafka-only
+            feature_redis: "true"
             feature_s3: "false"
             feature_kafka: "true"
             feature_postgres: "false"
@@ -46,6 +59,7 @@ jobs:
             enable_image_updates: "false"
           # Postgres only
           - scenario: postgres-only
+            feature_redis: "true"
             feature_s3: "false"
             feature_kafka: "false"
             feature_postgres: "true"
@@ -55,6 +69,7 @@ jobs:
             enable_image_updates: "false"
           # Postgres only, barman plugin skipped — cluster already has it
           - scenario: postgres-only-barman
+            feature_redis: "true"
             feature_s3: "false"
             feature_kafka: "false"
             feature_postgres: "true"
@@ -65,6 +80,7 @@ jobs:
             barman_plugin_installed: "true"
           # Flagger only
           - scenario: flagger-only
+            feature_redis: "true"
             feature_s3: "false"
             feature_kafka: "false"
             feature_postgres: "false"
@@ -74,6 +90,7 @@ jobs:
             enable_image_updates: "false"
           # S3 + Kafka
           - scenario: s3-kafka
+            feature_redis: "true"
             feature_s3: "true"
             feature_kafka: "true"
             feature_postgres: "false"
@@ -83,6 +100,7 @@ jobs:
             enable_image_updates: "false"
           # S3 + Postgres
           - scenario: s3-postgres
+            feature_redis: "true"
             feature_s3: "true"
             feature_kafka: "false"
             feature_postgres: "true"
@@ -92,6 +110,7 @@ jobs:
             enable_image_updates: "false"
           # Kafka + Postgres
           - scenario: kafka-postgres
+            feature_redis: "true"
             feature_s3: "false"
             feature_kafka: "true"
             feature_postgres: "true"
@@ -101,6 +120,7 @@ jobs:
             enable_image_updates: "false"
           # All features (no image updates)
           - scenario: all-features
+            feature_redis: "true"
             feature_s3: "true"
             feature_kafka: "true"
             feature_postgres: "true"
@@ -113,6 +133,7 @@ jobs:
             enable_image_updates: "false"
           # All features + image updates
           - scenario: all-features-img
+            feature_redis: "true"
             feature_s3: "true"
             feature_kafka: "true"
             feature_postgres: "true"
@@ -124,6 +145,7 @@ jobs:
             enable_image_updates: "true"
           # Scheduled work only (Knative PingSource)
           - scenario: cron-only
+            feature_redis: "true"
             feature_s3: "false"
             feature_kafka: "false"
             feature_postgres: "false"
@@ -145,6 +167,7 @@ jobs:
           # true on purpose to prove the generated output suppresses them.
           - scenario: long-running
             workload_type: "Deployment"
+            feature_redis: "true"
             feature_s3: "false"
             feature_kafka: "false"
             feature_postgres: "false"
@@ -244,6 +267,7 @@ jobs:
 
           # Feature booleans
           cat >> "$TEMP_DIR/template-values.toml" <<TOML_FEATURES
+          feature_redis = ${{ matrix.feature_redis || 'true' }}
           feature_s3 = ${{ matrix.feature_s3 }}
           feature_kafka = ${{ matrix.feature_kafka }}
           feature_postgres = ${{ matrix.feature_postgres }}
@@ -639,6 +663,60 @@ jobs:
           ! grep -q 'tls-rustls-ring' Cargo.toml || { echo "FAIL: runtime sqlx present"; exit 1; }
 
           echo "✓ no postgres residue"
+        shell: bash
+
+      - name: Assert no Redis residue when disabled
+        if: matrix.feature_redis == 'false'
+        run: |
+          set -euo pipefail
+          cd "$GENERATED_DIR"
+
+          [ ! -f deploy/dev/infrastructure/redis.yaml ] \
+            || { echo "FAIL: local Redis manifest present when feature_redis=false"; exit 1; }
+          ! grep -q 'redis.yaml' deploy/dev/infrastructure/kustomization.yaml \
+            || { echo "FAIL: dev infrastructure still references redis.yaml"; exit 1; }
+          ! grep -q 'APP__REDIS__URL' deploy/base/helmrelease.yaml \
+            || { echo "FAIL: base HelmRelease still passes APP__REDIS__URL"; exit 1; }
+          ! grep -q 'APP__REDIS__URL' deploy/overlays/dev/kustomization.yaml \
+            || { echo "FAIL: dev overlay still passes APP__REDIS__URL"; exit 1; }
+          ! grep -qi 'redis' deploy/base/secret.yaml.example \
+            || { echo "FAIL: secret example still references Redis"; exit 1; }
+          ! grep -q '\[redis\]' config/default.toml \
+            || { echo "FAIL: config/default.toml still has a [redis] table"; exit 1; }
+          ! grep -q 'redis' Cargo.toml crates/service-core/Cargo.toml \
+            || { echo "FAIL: Cargo manifests still reference Redis"; exit 1; }
+          ! grep -Rqi 'redis' src crates/service-core/src tests/common tests/health_test.rs \
+            || { echo "FAIL: stateless source/tests still reference Redis"; exit 1; }
+          ! grep -qi 'redis' .github/workflows/ci.yaml \
+            || { echo "FAIL: generated CI still starts or configures Redis"; exit 1; }
+          echo "✓ no Redis residue (feature_redis=false)"
+        shell: bash
+
+      - name: Assert Redis wiring when enabled
+        if: matrix.feature_redis != 'false'
+        run: |
+          set -euo pipefail
+          cd "$GENERATED_DIR"
+
+          grep -q 'APP__REDIS__URL' deploy/base/helmrelease.yaml \
+            || { echo "FAIL: base HelmRelease missing APP__REDIS__URL"; exit 1; }
+          grep -q 'redis-url' deploy/base/helmrelease.yaml \
+            || { echo "FAIL: base HelmRelease missing redis-url secret key"; exit 1; }
+          grep -q 'APP__REDIS__URL' deploy/overlays/dev/kustomization.yaml \
+            || { echo "FAIL: dev overlay missing APP__REDIS__URL"; exit 1; }
+          grep -q '\[redis\]' config/default.toml \
+            || { echo "FAIL: config/default.toml missing [redis]"; exit 1; }
+          [ -f deploy/dev/infrastructure/redis.yaml ] \
+            || { echo "FAIL: local Redis manifest missing"; exit 1; }
+          echo "✓ Redis wiring present (feature_redis=true)"
+        shell: bash
+
+      - name: Run stateless tests without Redis
+        if: matrix.feature_redis == 'false'
+        run: |
+          set -euo pipefail
+          cd "$GENERATED_DIR"
+          cargo test --workspace
         shell: bash
 
       - name: Assert the generated project tracks the ksvc chart lock

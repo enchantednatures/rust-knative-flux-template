@@ -36,8 +36,8 @@ Procedures for operating {{ project_name }} in production.
 - High error rate
 - High latency (P95 > 1s)
 - Pod not ready
-- Redis connection failed{% if feature_s3 %}
-- S3 operation failures{% endif %}
+{% if feature_redis %}- Redis connection failed
+{% endif %}{% if feature_s3 %}- S3 operation failures{% endif %}
 
 **Manual Detection**:
 ```bash
@@ -353,15 +353,15 @@ shred -u secrets-backup.yaml
 
 ## Migrations
 
-### Database/Redis Migration
+### {% if feature_redis %}Database/Redis{% else %}Database{% endif %} Migration
 
 **Step 1: Backup Data**:
 ```bash
-# Redis backup
+{% if feature_redis %}# Redis backup
 redis-cli --rdb backup.rdb
 kubectl cp backup.rdb redis-0:/tmp/backup.rdb -n redis
 
-{% if feature_s3 %}# S3 backup (metadata only)
+{% endif %}{% if feature_s3 %}# S3 backup (metadata only)
 aws s3 sync s3://{{ project_name }}-data/ s3://{{ project_name }}-data-backup/
 {% endif %}
 ```

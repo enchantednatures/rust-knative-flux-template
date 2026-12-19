@@ -144,6 +144,7 @@ spec:
             value: "production"
           - name: APP__SERVER__PORT
             value: "8080"
+          {% if include_redis %}
           # Only the dev overlay replaces this with a literal dev URL; the base
           # and staging/prod keep the project-level Redis secret reference.
           - name: APP__REDIS__URL
@@ -151,6 +152,7 @@ spec:
               secretKeyRef:
                 name: "{{ project_slug }}-secrets"
                 key: redis-url
+          {% endif %}
           {% if include_s3 %}
           # Reuse the project-level ObjectBucketClaim contract: the first-service
           # release provisions "<project>-app-data" and the bucket provisioner

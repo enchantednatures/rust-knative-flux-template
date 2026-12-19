@@ -97,7 +97,7 @@ FROM debian:trixie-slim AS runtime
 ARG SERVICE_DIR
 ARG SERVICE_BIN
 
-# Install CA certificates for TLS connections (Redis TLS, OTLP, etc.) and curl,
+# Install CA certificates for TLS connections (datastores, OTLP, etc.) and curl,
 # which the Docker HEALTHCHECK below uses (slim images ship neither curl nor wget)
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \

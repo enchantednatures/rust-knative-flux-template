@@ -36,6 +36,9 @@ run() {
 # Feature isolation: each optional dependency must compile on its own, then
 # all of them together.
 run -p service-core --no-default-features
+{% if feature_redis %}
+run -p service-core --no-default-features --features redis
+{% endif %}
 run -p service-core --no-default-features --features postgres
 run -p service-core --no-default-features --features s3
 run -p service-core --no-default-features --features kafka

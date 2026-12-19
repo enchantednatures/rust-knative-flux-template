@@ -26,6 +26,7 @@
 #   --disable-pdb / --no-pdb     Disable the PodDisruptionBudget for
 #                                 multi-replica Deployments (Deployment only)
 #   --enable-pdb / --pdb          Enable the PodDisruptionBudget (default)
+#   --redis / --no-redis          Reuse the project-level Redis (default: detected)
 #   --postgres / --no-postgres    Reuse the CNPG cluster
 #   --s3 / --no-s3                Reuse the project app-data bucket claim
 #   --kafka-publish / --no-kafka-publish
@@ -68,6 +69,7 @@ WORKLOAD_STRATEGY="RollingUpdate"
 WORKLOAD_STRATEGY_SET=""
 PDB_ENABLED=true
 PDB_SET=""
+REDIS_SET=""
 POSTGRES_SET=""
 S3_SET=""
 KAFKA_PUBLISH_SET=""
@@ -79,7 +81,7 @@ DRY_RUN=0
 FORCE=0
 
 usage() {
-	sed -n '2,54p' "$0" | sed 's/^# \{0,1\}//'
+	sed -n '2,55p' "$0" | sed 's/^# \{0,1\}//'
 }
 
 need_value() {
@@ -110,6 +112,10 @@ while [[ $# -gt 0 ]]; do
 			PDB_ENABLED=false; PDB_SET=true; shift ;;
 		--enable-pdb|--pdb)
 			PDB_ENABLED=true; PDB_SET=true; shift ;;
+		--redis)
+			REDIS_SET=true; shift ;;
+		--no-redis)
+			REDIS_SET=false; shift ;;
 		--postgres)
 			POSTGRES_SET=true; shift ;;
 		--no-postgres)
@@ -452,6 +458,14 @@ REDIS_SRC="repo"
 if [[ -z "$REDIS_URL" ]]; then
 	REDIS_URL="redis://redis.default.svc.cluster.local:6379"
 	REDIS_SRC="default"
+fi
+REDIS_PRESENT=false
+if [[ -n "$(yq_get 'select(.kind == "HelmRelease") | .spec.values.services.app.env[] | select(.name == "APP__REDIS__URL") | .name' "$BASE_HR")" ]]; then
+	REDIS_PRESENT=true
+elif [[ -n "$(text_env_value "$OVERLAYS/dev/kustomization.yaml" "APP__REDIS__URL")" ]]; then
+	REDIS_PRESENT=true
+elif [[ -f "$ROOT/config/default.toml" ]] && grep -qE '^[[:space:]]*\[redis\][[:space:]]*$' "$ROOT/config/default.toml"; then
+	REDIS_PRESENT=true
 fi
 
 OTEL_ENDPOINT="$(yq_get 'select(.kind == "HelmRelease") | .spec.values.services.app.env[] | select(.name == "APP__TELEMETRY__OTLP_ENDPOINT") | .value' "$BASE_HR")"
@@ -998,6 +1012,10 @@ fi
 # Effective options (detected defaults + explicit flags + safety forced-offs)
 # ---------------------------------------------------------------------------
 
+INCLUDE_REDIS=false
+[[ "$REDIS_PRESENT" == true ]] && INCLUDE_REDIS=true
+[[ -n "$REDIS_SET" ]] && INCLUDE_REDIS="$REDIS_SET"
+
 INCLUDE_POSTGRES=false
 [[ "$PG_CLUSTER_PRESENT" == true ]] && INCLUDE_POSTGRES=true
 [[ -n "$POSTGRES_SET" ]] && INCLUDE_POSTGRES="$POSTGRES_SET"
@@ -1021,6 +1039,11 @@ if [[ -n "$KAFKA_BROKER_OVERRIDE" && ! "$KAFKA_BROKER_OVERRIDE" =~ ^[A-Za-z0-9._
 	exit 1
 fi
 
+if [[ "$INCLUDE_REDIS" == true && "$REDIS_PRESENT" != true ]]; then
+	echo "Error: --redis requested but no project-level Redis was detected" >&2
+	echo "Enable feature_redis in the platform project or pass --no-redis." >&2
+	exit 1
+fi
 if [[ "$INCLUDE_POSTGRES" == true && "$PG_CLUSTER_PRESENT" != true ]]; then
 	echo "Error: --postgres requested but no CloudNativePG Cluster was detected" >&2
 	echo "Enable feature_postgres in the platform project or pass --no-postgres." >&2
@@ -1255,6 +1278,7 @@ emit pg_app_secret "$PG_APP_SECRET" "$PG_APP_SECRET_SRC"
 emit pg_ca_secret "$PG_CA_SECRET" "$PG_CA_SECRET_SRC"
 emit pg_pooler_host "${PG_POOLER_HOST:-<none>}" "$PG_POOLER_SRC"
 emit redis_url "$REDIS_URL" "$REDIS_SRC"
+emit redis_present "$REDIS_PRESENT" "repo"
 emit otel_endpoint "$OTEL_ENDPOINT" "$OTEL_SRC"
 emit kafka_bootstrap_servers "${KAFKA_DEV:-<none>}" "$KAFKA_DEV_SRC"
 emit kafka_bootstrap_servers_staging "${KAFKA_STAGING:-<none>}" "$KAFKA_STAGING_SRC"
@@ -1298,6 +1322,7 @@ emit db_name "$DB_NAME" "derived"
 emit workload_deployment "$WORKLOAD_DEPLOYMENT" "cli"
 emit workload_strategy_type "$WORKLOAD_STRATEGY" "$([[ -n "$WORKLOAD_STRATEGY_SET" ]] && echo cli || echo default)"
 emit workload_pdb_enabled "$PDB_ENABLED" "$([[ -n "$PDB_SET" ]] && echo cli || echo default)"
+emit include_redis "$INCLUDE_REDIS" "$([[ -n "$REDIS_SET" ]] && echo cli || echo detected-default)"
 emit include_postgres "$INCLUDE_POSTGRES" "$([[ -n "$POSTGRES_SET" ]] && echo cli || echo detected-default)"
 emit include_s3 "$INCLUDE_S3" "$([[ -n "$S3_SET" ]] && echo cli || echo detected-default)"
 emit kafka_publish "$KAFKA_PUBLISH" "$([[ -n "$KAFKA_PUBLISH_SET" ]] && echo cli || echo default)"
@@ -1430,6 +1455,7 @@ generate_and_register() {
 		toml_str project_slug "$PROJECT_SLUG"
 		toml_str image_registry "$IMAGE_REGISTRY"
 		toml_str github_org "$GITHUB_ORG"
+		printf 'include_redis = %s\n' "$INCLUDE_REDIS"
 		printf 'include_postgres = %s\n' "$INCLUDE_POSTGRES"
 		printf 'include_s3 = %s\n' "$INCLUDE_S3"
 		printf 'kafka_publish = %s\n' "$KAFKA_PUBLISH"

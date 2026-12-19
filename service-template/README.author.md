@@ -43,9 +43,9 @@ these values from the generated project's local manifests:
 | Group | Placeholders |
 | --- | --- |
 | Identity | `service_slug`, `db_name`, `project_slug`, `image_registry`, `github_org` |
-| Features | `include_postgres`, `include_s3`, `kafka_publish`, `kafka_source`, `workload_deployment`, `workload_strategy_type`, `workload_pdb_enabled`, `enable_flagger`, `enable_image_updates` |
+| Features | `include_redis`, `include_postgres`, `include_s3`, `kafka_publish`, `kafka_source`, `workload_deployment`, `workload_strategy_type`, `workload_pdb_enabled`, `enable_flagger`, `enable_image_updates` |
 | Environments | `target_namespace_dev`, `target_namespace_staging`, `target_namespace_prod` |
-| Reused infrastructure | `pg_cluster`, `pg_app_secret`, `pg_ca_secret`, `pg_pooler_host`, `redis_url`, `otel_endpoint` |
+| Reused infrastructure | `pg_cluster`, `pg_app_secret`, `pg_ca_secret`, `pg_pooler_host`, `redis_url`, `otel_endpoint` (Redis fields are used only when `include_redis = true`) |
 | Kafka | `kafka_bootstrap_servers`, `kafka_bootstrap_servers_staging`, `kafka_bootstrap_servers_prod`, `kafka_topic`, `kafka_consumer_group` |
 | Canary gates | `canary_prometheus_url_dev`, `canary_prometheus_url_staging`, `canary_prometheus_url_prod` |
 
@@ -72,6 +72,10 @@ package. `db_name` must be a PostgreSQL-safe identifier (<= 63 bytes) and must n
 - `enable_flagger` is **Knative only**. `[conditional.'!enable_flagger || workload_deployment']`
   prunes the canary file, so a Deployment render cannot contain a Canary even if the
   value is supplied.
+- `include_redis` reuses the project-level Redis Secret (`APP__REDIS__URL`);
+  when false the service omits `[redis]`, the env entry, and the service-core
+  `redis` feature so it starts without Redis. `scripts/add-service.sh` detects
+  whether the platform project was generated with `feature_redis`.
 - `include_postgres` reuses the existing CNPG cluster: the service gets a `Database`
   CR and its own database name, but never a Cluster/Pooler/ObjectStore/backup stack.
 - `include_s3` reuses the project-level `<project_slug>-app-data` Secret/ConfigMap.

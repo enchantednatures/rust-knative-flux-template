@@ -98,6 +98,7 @@ const TEMPLATE_VALUES_PLACEHOLDERS = [
     "template_repo_url",
     "template_ref",
     "workload_type",
+    "feature_redis",
     "feature_s3",
     "feature_postgres",
     "feature_kafka",

@@ -1,7 +1,9 @@
 use metrics_exporter_prometheus::PrometheusHandle;
 #[cfg(feature = "s3")]
 use opendal::Operator;
+{% if feature_redis %}
 use redis::aio::MultiplexedConnection;
+{% endif %}
 #[cfg(any(feature = "kafka", feature = "postgres"))]
 use std::sync::Arc;
 
@@ -12,9 +14,11 @@ use crate::kafka::KafkaPublisher;
 /// Uses dependency injection pattern - accepts pre-configured dependencies
 #[derive(Clone)]
 pub struct AppState {
+    {% if feature_redis %}
     /// Redis multiplexed connection - supports Clone and handles concurrency internally
     /// No need for Arc<RwLock<>> - MultiplexedConnection is already designed for this
     pub redis: MultiplexedConnection,
+    {% endif %}
     #[cfg(feature = "s3")]
     /// S3-compatible storage operator (RustFS/S3 via OpenDAL)
     pub storage: Operator,
@@ -35,7 +39,9 @@ pub struct AppState {
 /// Generated test helpers use it so a workspace-wide `--all-features` build
 /// compiles an app whose own feature set omits some service-core features.
 pub struct AppStateBuilder {
+    {% if feature_redis %}
     redis: MultiplexedConnection,
+    {% endif %}
     #[cfg(feature = "s3")]
     storage: Option<Operator>,
     #[cfg(feature = "kafka")]
@@ -77,7 +83,9 @@ impl AppStateBuilder {
         };
 
         Ok(AppState {
+            {% if feature_redis %}
             redis: self.redis,
+            {% endif %}
             #[cfg(feature = "s3")]
             storage,
             #[cfg(feature = "kafka")]
@@ -92,11 +100,15 @@ impl AppStateBuilder {
 impl AppState {
     /// Start a feature-stable [`AppStateBuilder`].
     pub fn builder(
+        {% if feature_redis %}
         redis: MultiplexedConnection,
+        {% endif %}
         metrics_handle: PrometheusHandle,
     ) -> AppStateBuilder {
         AppStateBuilder {
+            {% if feature_redis %}
             redis,
+            {% endif %}
             #[cfg(feature = "s3")]
             storage: None,
             #[cfg(feature = "kafka")]
@@ -110,8 +122,9 @@ impl AppState {
     /// Create new AppState with dependency injection.
     ///
     /// The parameter list grows only with the crate features that are enabled:
-    /// `s3` adds the storage operator, `kafka` the optional publisher, and
-    /// `postgres` the optional pool.
+    /// {% if feature_redis %}`redis` adds the multiplexed connection, {% endif %}`s3` the storage operator,
+    /// `kafka` the optional publisher, and `postgres` the optional pool.
+    {% if feature_redis %}
     ///
     /// # Example
     /// ```ignore
@@ -127,15 +140,20 @@ impl AppState {
     ///     Ok(())
     /// }
     /// ```
+    {% endif %}
     pub fn new(
+        {% if feature_redis %}
         redis: MultiplexedConnection,
+        {% endif %}
         #[cfg(feature = "s3")] storage: Operator,
         #[cfg(feature = "kafka")] kafka_publisher: Option<Arc<KafkaPublisher>>,
         #[cfg(feature = "postgres")] pool: Option<sqlx::PgPool>,
         metrics_handle: PrometheusHandle,
     ) -> Self {
         Self {
+            {% if feature_redis %}
             redis,
+            {% endif %}
             #[cfg(feature = "s3")]
             storage,
             #[cfg(feature = "kafka")]

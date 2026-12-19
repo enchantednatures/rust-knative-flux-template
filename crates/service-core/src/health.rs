@@ -5,7 +5,13 @@ use axum::{
     response::IntoResponse,
 };
 use serde::{Deserialize, Serialize};
-use tracing::{Instrument, instrument};
+use tracing::instrument;
+{% if feature_redis %}
+#[cfg(any(feature = "redis", feature = "postgres", feature = "kafka"))]
+{% else %}
+#[cfg(any(feature = "postgres", feature = "kafka"))]
+{% endif %}
+use tracing::Instrument;
 use utoipa::ToSchema;
 
 use crate::state::AppState;
@@ -38,11 +44,12 @@ pub async fn liveness() -> Json<HealthResponse> {
 
 /// Readiness probe - can the service handle traffic?
 ///
-/// Checks Redis connectivity with PING before returning 200 OK.
-/// When the corresponding features are enabled it also probes PostgreSQL
-/// (`SELECT 1`) and Kafka broker connectivity.
-/// If Redis is unreachable, returns 503 Service Unavailable. The optional
-/// dependency checks return 503 on failure or timeout.
+/// {% if feature_redis %}When the `redis` feature is enabled, checks Redis connectivity with PING
+/// first. {% endif %}When the corresponding features are enabled it probes
+/// PostgreSQL (`SELECT 1`) and Kafka broker connectivity.
+/// If a configured dependency is unreachable, returns 503 Service
+/// Unavailable. With none of these features enabled the probe returns 200 OK
+/// without touching any external dependency.
 ///
 /// Kubernetes will remove the pod from Service endpoints if this fails,
 /// but will NOT restart the pod.
@@ -59,6 +66,7 @@ pub async fn liveness() -> Json<HealthResponse> {
 pub async fn readiness(
     State(state): State<AppState>,
 ) -> Result<Json<HealthResponse>, (StatusCode, Json<HealthResponse>)> {
+    {% if feature_redis %}
     // Clone the multiplexed connection (cheap operation)
     let mut conn = state.redis.clone();
 
@@ -81,6 +89,7 @@ pub async fn readiness(
             }),
         ));
     }
+    {% endif %}
 
     #[cfg(feature = "postgres")]
     {

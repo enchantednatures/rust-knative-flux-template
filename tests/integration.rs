@@ -11,8 +11,8 @@
 //! cargo test --all-features -- --ignored --test-threads=1
 //! ```
 //!
-//! CI does exactly that in the `integration-tests` job (Redis + RustFS +
-//! PostgreSQL containers on the runner's Docker daemon).
+//! CI does exactly that in the `integration-tests` job (enabled infrastructure
+//! containers on the runner's Docker daemon).
 {%- if feature_postgres %}
 #[path = "integration/postgres_test.rs"]
 mod postgres_test;
