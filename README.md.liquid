@@ -664,7 +664,10 @@ Knative Service, and add `WORKLOAD_STRATEGY=Recreate PDB=0`
 (`--workload-strategy Recreate --disable-pdb` for the wrapper) when needed.
 KafkaSource consumption and Flagger canaries are Knative-only; added services reuse
 the existing PostgreSQL cluster, S3 bucket claim, Redis, telemetry, and Kafka broker
-rather than re-provisioning them.
+rather than re-provisioning them. Pass `--enable-service-account` (or
+`ENABLE_SERVICE_ACCOUNT=1`) to generate a service-scoped ServiceAccount and minimal
+Role/RoleBinding for Kubernetes API access; add `--service-account-cluster-wide` only
+when cluster-scoped permissions are explicitly required.
 
 See [docs/SERVICE_TEMPLATE.md](docs/SERVICE_TEMPLATE.md) for the full invocation
 contract, template values, workload/feature matrix, and limitations.

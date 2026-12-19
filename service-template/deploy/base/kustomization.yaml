@@ -7,3 +7,7 @@ resources:
   # Database CR only when reusing the project-level CNPG cluster.
   - database.yaml
   {% endif %}
+  {% if enable_service_account %}
+  # Service-scoped ServiceAccount and minimal RBAC (opt-in).
+  - rbac.yaml
+  {% endif %}

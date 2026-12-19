@@ -317,6 +317,9 @@ if command -v yq >/dev/null 2>&1; then
 	TEMPLATE_GIT_URL="$TEMPLATE_SRC" SERVICE_TEMPLATE_REF=main \
 		bash "$PROJECT/scripts/add-service.sh" --name payments-api \
 		--workload deployment --workload-strategy Recreate --disable-pdb \
+		--enable-service-account \
+		--service-account-resources configmaps,pods \
+		--service-account-verbs get,list,watch \
 		>"$WORKDIR/add-service.log" 2>&1 ||
 		{
 			tail -40 "$WORKDIR/add-service.log" >&2
@@ -341,6 +344,20 @@ if command -v yq >/dev/null 2>&1; then
 		fail "service snapshot did not record workload_strategy_type=Recreate"
 	[[ "$(toml_get "$SERVICE_SNAPSHOT" values workload_pdb_enabled)" == "false" ]] ||
 		fail "service snapshot did not record workload_pdb_enabled=false"
+	[[ "$(toml_get "$SERVICE_SNAPSHOT" values enable_service_account)" == "true" ]] ||
+		fail "service snapshot did not record enable_service_account"
+	[[ "$(toml_get "$SERVICE_SNAPSHOT" values service_account_cluster_wide)" == "false" ]] ||
+		fail "service snapshot did not record service_account_cluster_wide"
+	[[ "$(toml_get "$SERVICE_SNAPSHOT" values service_account_resources)" == "configmaps,pods" ]] ||
+		fail "service snapshot did not record service_account_resources"
+	[[ "$(toml_get "$SERVICE_SNAPSHOT" values service_account_verbs)" == "get,list,watch" ]] ||
+		fail "service snapshot did not record service_account_verbs"
+	[[ -f "$SERVICE/deploy/base/rbac.yaml" ]] ||
+		fail "add-service did not generate the opt-in RBAC manifest"
+	grep -q "kind: ServiceAccount" "$SERVICE/deploy/base/rbac.yaml" ||
+		fail "generated RBAC manifest lacks ServiceAccount"
+	grep -q 'serviceAccountName' "$SERVICE/deploy/base/helmrelease.yaml" ||
+		fail "generated HelmRelease does not attach the ServiceAccount"
 
 	SERVICE_ROUNDTRIP="$WORKDIR/service-roundtrip"
 	mkdir -p "$SERVICE_ROUNDTRIP"

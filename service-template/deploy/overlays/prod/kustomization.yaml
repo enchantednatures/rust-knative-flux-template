@@ -85,3 +85,13 @@ patches:
         path: /metadata/namespace
         value: "{{ target_namespace_prod }}"
   {% endif %}
+  {% if enable_service_account %}
+  # Binding subjects are namespaced; keep them in this overlay's namespace.
+  - target:
+      kind: {% if service_account_cluster_wide %}ClusterRoleBinding{% else %}RoleBinding{% endif %}
+      name: {{ service_name }}-sa
+    patch: |-
+      - op: replace
+        path: /subjects/0/namespace
+        value: "{{ target_namespace_prod }}"
+  {% endif %}

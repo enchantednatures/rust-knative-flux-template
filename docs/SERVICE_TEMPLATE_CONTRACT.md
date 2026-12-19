@@ -31,7 +31,8 @@ services/<service>/deploy/
 ├── base/
 │   ├── kustomization.yaml
 │   ├── helmrelease.yaml        # metadata.name: <service>
-│   └── database.yaml           # only when the shared CNPG cluster is reused
+│   ├── database.yaml           # only when the shared CNPG cluster is reused
+│   └── rbac.yaml               # only when enable_service_account is set
 └── overlays/
     ├── dev/kustomization.yaml
     ├── staging/kustomization.yaml
@@ -108,6 +109,16 @@ Contract points:
   required because the chart's Kafka sink references a named services entry).
 - Per-environment overlays patch only scale/resources/environment-specific
   values on that release (`target.name: <service>`); they do not rename it.
+- Opt-in ServiceAccount/RBAC (`enable_service_account = true`) renders
+  service-scoped `<service>-sa` resources in `base/rbac.yaml`. Because the
+  pinned chart has no per-service `serviceAccountName` value, the HelmRelease
+  uses a `postRenderers` kustomize patch to set
+  `/spec/template/spec/serviceAccountName` on the chart-rendered Knative Service
+  or Deployment. Namespaced Role/RoleBinding is the default;
+  `service_account_cluster_wide = true` is an explicit opt-in to
+  ClusterRole/ClusterRoleBinding, and overlays patch the binding subject
+  namespace per environment. With the option off, no RBAC manifest, values, or
+  post-renderer patch is rendered.
 - The first service's HelmRelease name, image, environment, and scaling must not
   change as part of this contract.
 
