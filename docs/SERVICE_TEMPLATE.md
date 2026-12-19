@@ -122,6 +122,35 @@ resources:
 The deploy values contract (HelmRelease shape, env wiring, per-environment patches,
 and Kafka DLQ post-renderer) is defined in `docs/SERVICE_TEMPLATE_CONTRACT.md`.
 
+## Resource-name Collisions and Pruning
+
+`add-service` derives every Kubernetes and Flux resource name from the service
+slug (through `global.fullnameOverride` and the service HelmRelease name), so a
+unique slug keeps the generated resources isolated from existing services. The
+root overlays are reconciled with Flux `prune: true`, however: if a newly
+generated resource reuses the name of an existing resource, Flux/Kustomize can
+replace it or prune the old object (for example another service's
+ServiceAccount, RBAC, Database, or workload).
+
+Before generating anything — including with `--dry-run` — `add-service` scans
+the manifests under `deploy/` and every `services/*/deploy/` tree and compares
+them with the names the planned service will use:
+
+- the service slug (`<slug>`) for its HelmRelease, Database, and chart-rendered
+  workload/service resources;
+- the Kafka topic (`<slug>-events`) and, for KafkaSource services, the
+  KafkaSource/DLQ/Trigger resources when Kafka is enabled;
+- the Flux ImageRepository/ImagePolicy names (`<project>-<slug>`,
+  `<project>-<slug>-release`) when image updates are enabled;
+- an existing non-empty `services/<slug>/` directory (planned overwrite).
+
+When a collision is found, the command prints the conflicting files, kinds, and
+names and exits without writing. Pick a different `--name` to avoid the
+collision, or re-run deliberately with `--force` (for example
+`make add-service NAME=<slug> FORCE=1`) after reviewing the overlap; `--force`
+warns that the existing resources may be pruned and also allows overwriting a
+non-empty `services/<slug>/` directory.
+
 ## Updating a Service from the Service Template
 
 `make add-service` records the values it used in
