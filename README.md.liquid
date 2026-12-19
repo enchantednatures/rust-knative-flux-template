@@ -147,6 +147,12 @@ cargo run
 Deployment is GitOps-only: Flux is the single deployer, and CI never applies
 manifests. The overlays are `deploy/overlays/{dev,staging,prod}`.
 
+New to a generated project? Follow the [First Release Guide](docs/FIRST_RELEASE.md)
+for the complete flow: push `{{ default_branch }}` so CI builds the first-service
+image, push a `v0.1.0` tag so the Release workflow publishes images for the first
+service and every added service, verify the tags exist, then bootstrap Flux.
+Added-service images do not exist until a `v*` tag is pushed.
+
 ```bash
 # First run only: apply the Flux GitRepository + Kustomizations for an env
 make bootstrap dev

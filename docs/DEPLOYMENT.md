@@ -40,6 +40,7 @@ When generating a project from this template, you'll be prompted for a `project_
 - [Prerequisites](#prerequisites)
 - [Local Testing](#local-testing)
 - [Manual Kubernetes Deployment](#manual-kubernetes-deployment)
+- [First Release from a Generated Project](#first-release-from-a-generated-project)
 - [FluxCD GitOps Deployment](#fluxcd-gitops-deployment){% if feature_cluster_smoke %}
 - [Post-Deploy Verification (Cluster Smoke)](#post-deploy-verification-cluster-smoke){% endif %}
 - [Environment-Specific Deployment](#environment-specific-deployment)
@@ -280,6 +281,17 @@ name here. When you generate a service-scoped ServiceAccount/RBAC (for example
 with `make add-service`), point `serviceAccountName` at that generated name.
 This replaces the older HelmRelease `postRenderers` JSON patch for the common
 case.
+
+---
+
+## First Release from a Generated Project
+
+Follow the [First Release Guide](./FIRST_RELEASE.md) for the end-to-end flow from
+generation to the first Flux deploy: push `{{ default_branch }}`, push a `v0.1.0`
+tag, wait for all service images (first service and added services) to be
+published, confirm the tags exist, then bootstrap Flux and verify the
+HelmRelease and workload. It also covers which workflow builds root versus
+added-service images and common first-deploy failures.
 
 ---
 
