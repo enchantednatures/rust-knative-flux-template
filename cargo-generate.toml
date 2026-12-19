@@ -1,6 +1,6 @@
 [template]
 # Template release version (metadata only; bumped with each Git tag).
-version = "1.2.1"
+version = "1.3.0"
 cargo_generate_version = ">=0.23.14"
 subfolder = "."
 ignore = [
@@ -101,6 +101,12 @@ feature_cron = { prompt = "Enable scheduled work (Knative PingSource)? (ignored 
 
 enable_image_updates = { prompt = "Enable automated image updates?", type = "bool", default = false }
 target_namespace = { prompt = "Target namespace", type = "string", default = "default" }
+# Ownership of the target Namespace resource. true preserves the historical
+# behavior: each overlay renders namespace.yaml (with Flux prune protection)
+# when target_namespace is not "default". false omits the Namespace resource
+# and its metadata so a cluster/platform-managed namespace is never clobbered;
+# the overlay's kustomize `namespace:` still targets every app resource.
+manage_namespace = { prompt = "Manage the target Namespace resource in overlays (false if the cluster already owns it)?", type = "bool", default = true }
 github_org = { prompt = "GitHub organization or username", type = "string", default = "your-org" }
 github_repo = { prompt = "GitHub repository name", type = "string", default = "your-repo" }
 default_branch = { prompt = "Default git branch for Flux", type = "string", default = "main" }
@@ -191,6 +197,15 @@ ignore = [
   "docs/LONG_RUNNING_WORKLOADS.md",
   "src/handlers/stream.rs",
   "tests/stream_test.rs",
+]
+
+[conditional.'!manage_namespace']
+# Omit the Namespace manifests entirely; overlays also drop their resource
+# reference so no Namespace object or metadata is applied.
+ignore = [
+  "deploy/overlays/dev/namespace.yaml",
+  "deploy/overlays/staging/namespace.yaml",
+  "deploy/overlays/prod/namespace.yaml",
 ]
 
 [conditional.'!feature_s3']

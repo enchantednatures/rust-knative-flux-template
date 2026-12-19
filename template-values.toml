@@ -22,6 +22,7 @@ feature_cluster_smoke = false
 feature_grafana_dashboards = false
 enable_image_updates = false
 target_namespace = "default"
+manage_namespace = true
 github_org = "your-org"
 github_repo = "your-repo"
 default_branch = "main"

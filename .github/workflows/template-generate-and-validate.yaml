@@ -246,6 +246,7 @@ jobs:
           # Common settings
           cat >> "$TEMP_DIR/template-values.toml" <<'TOML_COMMON'
           target_namespace = "default"
+          manage_namespace = true
           github_org = "enchantednatures"
           github_repo = "rust-knative-flux-template"
           default_branch = "main"
@@ -1048,6 +1049,141 @@ jobs:
           echo "✓ Deployment workload render assertions passed"
         shell: bash
 
+  namespace-management-render:
+    name: "Namespace management render"
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+
+      - name: Install cargo-generate
+        run: cargo install cargo-generate --locked
+        shell: bash
+
+      - name: Generate namespace-managed and cluster-managed projects
+        run: |
+          set -euo pipefail
+          TEMPLATE_SRC=$(mktemp -d)
+          rsync -a --exclude='.git' --exclude='target' "$GITHUB_WORKSPACE/" "$TEMPLATE_SRC/"
+
+          generate_project() {
+            local name="$1" manage="$2"
+            local dir values
+            dir="$(mktemp -d)"
+            values="$dir/values.toml"
+            {
+              printf '%s\n' \
+                '[values]' \
+                "project_name = \"$name\"" \
+                'project_author = "CI Bot <ci@github.com>"' \
+                'workload_type = "Knative"' \
+                'feature_s3 = false' \
+                'feature_postgres = false' \
+                'feature_kafka = false' \
+                'event_source_kafka = false' \
+                'feature_cron = false' \
+                'feature_flagger = false' \
+                'feature_gha_runner = false' \
+                'feature_opencode_ci = false' \
+                'feature_cluster_smoke = false' \
+                'feature_grafana_dashboards = false' \
+                'enable_image_updates = false' \
+                'target_namespace = "custom-ns"' \
+                'github_org = "enchantednatures"' \
+                'github_repo = "rust-knative-flux-template"' \
+                'default_branch = "main"' \
+                'image_registry = "ghcr.io"' \
+                'use_default_scaling = true'
+              if [[ -n "$manage" ]]; then
+                printf 'manage_namespace = %s\n' "$manage"
+              fi
+            } > "$values"
+            cargo generate --path "$TEMPLATE_SRC" --name "$name" \
+              --template-values-file "$values" \
+              --destination "$dir" --silent --allow-commands \
+              >"$dir/generate.log" 2>&1 || { tail -40 "$dir/generate.log" >&2; return 1; }
+            GENERATED_RESULT="$dir/$name"
+          }
+
+          # Omit manage_namespace to prove the default preserves current output.
+          generate_project ns-managed ""
+          MANAGED_DIR="$GENERATED_RESULT"
+          generate_project ns-unmanaged false
+          UNMANAGED_DIR="$GENERATED_RESULT"
+          printf 'MANAGED_DIR=%s\nUNMANAGED_DIR=%s\n' "$MANAGED_DIR" "$UNMANAGED_DIR" >> "$GITHUB_ENV"
+        shell: bash
+
+      - name: Assert rendered overlays for both namespace ownership modes
+        run: |
+          set -euo pipefail
+          cat > /tmp/check-namespace-render.py <<'PY'
+          import sys
+
+          import yaml
+
+          render_path, mode, expected_ns = sys.argv[1:4]
+          with open(render_path, encoding="utf-8") as handle:
+              docs = [d for d in yaml.safe_load_all(handle) if isinstance(d, dict)]
+
+          namespaces = [d for d in docs if d.get("kind") == "Namespace"]
+          cluster_scoped = {
+              "Namespace",
+              "ClusterRole",
+              "ClusterRoleBinding",
+              "CustomResourceDefinition",
+              "ClusterDomainClaim",
+              "MetricTemplate",
+          }
+          namespaced = [d for d in docs if d.get("kind") not in cluster_scoped]
+          if not namespaced:
+              raise SystemExit(f"{render_path}: no namespaced resources rendered")
+
+          for doc in namespaced:
+              ns = (doc.get("metadata") or {}).get("namespace")
+              if ns != expected_ns:
+                  name = (doc.get("metadata") or {}).get("name")
+                  raise SystemExit(
+                      f"{render_path}: {doc.get('kind')}/{name} targets namespace {ns!r}, expected {expected_ns!r}"
+                  )
+
+          if mode == "managed":
+              if len(namespaces) != 1 or namespaces[0].get("metadata", {}).get("name") != expected_ns:
+                  raise SystemExit(f"{render_path}: expected one Namespace {expected_ns!r}")
+              labels = namespaces[0].get("metadata", {}).get("labels") or {}
+              if labels.get("kustomize.toolkit.fluxcd.io/prune") != "disabled":
+                  raise SystemExit(f"{render_path}: managed Namespace missing prune-disabled label")
+          else:
+              if namespaces:
+                  raise SystemExit(f"{render_path}: unmanaged render contains a Namespace resource")
+
+          print(f"checked {len(namespaced)} namespaced resources ({mode})")
+          PY
+
+          for env in dev staging prod; do
+            MANAGED_RENDER="/tmp/ns-managed-${env}.yaml"
+            UNMANAGED_RENDER="/tmp/ns-unmanaged-${env}.yaml"
+            kubectl kustomize "$MANAGED_DIR/deploy/overlays/${env}" > "$MANAGED_RENDER"
+            kubectl kustomize "$UNMANAGED_DIR/deploy/overlays/${env}" > "$UNMANAGED_RENDER"
+
+            python3 /tmp/check-namespace-render.py "$MANAGED_RENDER" managed custom-ns
+            python3 /tmp/check-namespace-render.py "$UNMANAGED_RENDER" unmanaged custom-ns
+
+            [ -f "$MANAGED_DIR/deploy/overlays/${env}/namespace.yaml" ] \
+              || { echo "FAIL: managed ${env} overlay is missing namespace.yaml"; exit 1; }
+            [ ! -e "$UNMANAGED_DIR/deploy/overlays/${env}/namespace.yaml" ] \
+              || { echo "FAIL: unmanaged ${env} overlay shipped namespace.yaml"; exit 1; }
+            echo "PASS: ${env} overlay namespace rendering"
+          done
+
+          echo "✓ namespace management render assertions passed"
+        shell: bash
+
   managed-kafka-render:
     name: "Managed Kafka render"
     runs-on: ubuntu-latest
@@ -1120,6 +1256,7 @@ jobs:
           feature_cron = false
           enable_image_updates = false
           target_namespace = "marrakesh"
+          manage_namespace = true
           github_org = "enchantednatures"
           github_repo = "rust-knative-flux-template"
           default_branch = "main"
@@ -1425,6 +1562,7 @@ jobs:
           feature_cron = false
           enable_image_updates = false
           target_namespace = "marrakesh"
+          manage_namespace = true
           github_org = "enchantednatures"
           github_repo = "rust-knative-flux-template"
           default_branch = "main"
@@ -1568,6 +1706,7 @@ jobs:
           feature_cluster_smoke = false
           enable_image_updates = false
           target_namespace = "marrakesh"
+          manage_namespace = true
           github_org = "enchantednatures"
           github_repo = "rust-knative-flux-template"
           default_branch = "main"
@@ -2324,6 +2463,7 @@ jobs:
           feature_cron = false
           enable_image_updates = false
           target_namespace = "default"
+          manage_namespace = true
           github_org = "enchantednatures"
           github_repo = "rust-knative-flux-template"
           default_branch = "main"

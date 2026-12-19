@@ -91,6 +91,7 @@ feature_gha_runner = false
 event_source_kafka = $kafka
 enable_image_updates = false
 target_namespace = "default"
+manage_namespace = true
 github_org = "$GITHUB_ORG"
 github_repo = "rust-knative-flux-template"
 default_branch = "main"

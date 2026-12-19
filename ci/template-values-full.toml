@@ -16,6 +16,7 @@ kafka_managed_cluster = false
 feature_cron = true
 enable_image_updates = false
 target_namespace = "default"
+manage_namespace = true
 github_org = "enchantednatures"
 github_repo = "rust-knative-flux-template"
 default_branch = "main"

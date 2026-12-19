@@ -296,10 +296,22 @@ Generation knobs that shape this flow:
 | `image_pull_secret` | Adds `imagePullSecrets` to the app image; create the encrypted Secret from `deploy/overlays/dev/image-pull-secret.sops.yaml.example` |
 | `custom_domain` | Adds a `ClusterDomainClaim` + `DomainMapping` (dev overlay) for the given hostname |
 | `network_policy_allow_all` | Adds an allow-all NetworkPolicy to the dev namespace |
-| `target_namespace` | Namespace for every overlay (each renders a Namespace object when it is not `default`) |
+| `target_namespace` | Namespace targeted by every overlay (its kustomize `namespace:` field) |
+| `manage_namespace` | Renders the target `Namespace` resource in overlays (default `true`; `false` leaves the namespace cluster-managed) |
 | `postgres_storage_class` | Sets `spec.storage.storageClass` on the CNPG `Cluster` (default `standard`) |
 | `postgres_instances_{dev,staging,prod}` | Replica count per environment (1/2/3) |
 | `postgres_pooler` | Adds the PgBouncer `Pooler` and routes the app through `APP__POSTGRES__HOST` |
+
+`target_namespace` is applied through each overlay's kustomize `namespace:`
+field, so namespaced resources always target the configured namespace. With
+`manage_namespace = true` (default) and a non-`default` `target_namespace`, each
+overlay also renders `deploy/overlays/<env>/namespace.yaml`: a `Namespace`
+resource labeled `kustomize.toolkit.fluxcd.io/prune: disabled` so Flux never
+prunes it. Set `manage_namespace = false` when the cluster or another process
+already owns the namespace; the generated `namespace.yaml` files and their
+metadata are omitted (no Namespace resource and no namespace labels or
+annotations are applied), while every namespaced resource still targets
+`target_namespace`.
 
 The Kubeconfig used by `make bootstrap`/`make deploy` is `$KUBECONFIG` when set, otherwise `CLUSTER_KUBECONFIG` (defaults to `~/.kube/config`). The local Kind cluster is `make local-up` / `make local-down`; SOPS configuration starts from the gitignored `.sops.yaml` (copy `.sops.yaml.example`); no Secret is SOPS-encrypted in the generated tree.
 

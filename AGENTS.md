@@ -1242,6 +1242,13 @@ GitHub event (workflow_dispatch / pull_request / /oc comment)
   absence when the feature is off.
 
 ## Recent Changes
+- manage-namespace-overlay-option: Added the `manage_namespace` generation
+  prompt (default `true`). With `false`, `deploy/overlays/{dev,staging,prod}/namespace.yaml`
+  is conditionally ignored and the overlay resource reference is dropped, so no
+  `Namespace` resource or namespace metadata is applied; app resources keep their
+  explicit `namespace: {{ target_namespace }}` declarations. Template version is `1.3.0`. CI adds a
+  `namespace-management-render` job covering default/managed and unmanaged
+  renders for all three overlays. See `docs/DEPLOYMENT.md`.
 - cross-namespace-rbac-namespace: Root and service overlays no longer set a
   global Kustomize `namespace:` transformer; every app-scoped resource declares
   its namespace explicitly (components, Flagger Canary/MetricTemplate, Grafana

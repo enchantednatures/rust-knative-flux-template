@@ -237,6 +237,7 @@ jobs:
           event_source_kafka = ${{ matrix.event_source_kafka }}
           enable_image_updates = false
           target_namespace = "default"
+          manage_namespace = true
           github_org = "test-org"
           github_repo = "test-repo"
           default_branch = "main"
