@@ -300,8 +300,8 @@ kubectl kustomize deploy/overlays/dev  # manifests still render
 > `metadata.namespace` values).
 
 If the template added a placeholder that has no default, the render fails with a
-"missing default value" hint: add that key to `.cargo-generate/values.toml` and
-re-run.
+concise "Missing value for placeholder `<key>`" hint naming the key to add to
+`.cargo-generate/values.toml`; re-run after adding it.
 
 Requires `git` and `cargo-generate >= 0.23.14` (pinned tested version 0.25.1;
 install it with `make bootstrap-cargo-generate`; CI pins `0.25.1`, see

@@ -2288,7 +2288,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      - name: Verify snapshot placeholder list and version constants
+      - name: Verify snapshot placeholder list, versions, and values presets
         run: bash scripts/check-template-values.sh
         shell: bash
 

@@ -115,9 +115,11 @@ result into the checkout. Preview by default; `--apply` writes it. Driven by the
 `make template-update` target. Template-only companion scripts (not shipped):
 
 - `check-template-values.sh` — CI guard: the hook's placeholder list and the
-  version constants match `cargo-generate.toml`, checked-in values files use the
-  TOML `[values]` format, and no active docs/workflows/scripts use the legacy
-  values-file flag; `--fix` regenerates the hook list/versions.
+  version constants match `cargo-generate.toml`; checked-in presets supply every
+  active placeholder with valid types/choices/regexes; checked-in values files
+  use the TOML `[values]` format and no active docs/workflows/scripts use the
+  legacy values-file flag; `--values <file>` checks one values file; `--fix`
+  regenerates the hook list/version.
 - `test-template-values.sh` — end-to-end test for the snapshot and update flow.
 
 ### Development Scripts

@@ -107,6 +107,22 @@ copy_template() { # <dest>
 
 # ── 1. Generation records the snapshot ────────────────────────────────────
 
+section "values preset validation"
+require_tools
+
+INVALID_VALUES="$WORKDIR/invalid-values.toml"
+cp "$TEMPLATE_PATH/ci/template-values-full.toml" "$INVALID_VALUES"
+sed -i '/^kafka_consumer_group =/d' "$INVALID_VALUES"
+if check_output="$(bash "$TEMPLATE_PATH/scripts/check-template-values.sh" \
+	--values "$INVALID_VALUES" 2>&1)"; then
+	fail "validator accepted a preset missing kafka_consumer_group"
+fi
+grep -q 'missing required placeholder' <<<"$check_output" ||
+	fail "validator did not explain the missing value: $check_output"
+grep -q 'kafka_consumer_group' <<<"$check_output" ||
+	fail "validator did not name the missing key: $check_output"
+pass "values preset validation names missing keys"
+
 section "generation snapshot"
 require_tools
 
@@ -518,6 +534,44 @@ if [[ -d "$PROJECT/services/payments-api" ]]; then
 		fail "second service update should report 'already up to date'"
 	pass "service updates merge upstream changes and advance the base"
 fi
+
+# ── 7. Missing generation values ─────────────────────────────────────────
+
+section "missing generation value error"
+MISSING_SCRATCH="$WORKDIR/scratch-missing"
+cp -a "$SCRATCH" "$MISSING_SCRATCH"
+python3 - "$MISSING_SCRATCH" <<'PY'
+import pathlib
+import sys
+
+cfg = pathlib.Path(sys.argv[1]) / "cargo-generate.toml"
+text = cfg.read_text(encoding="utf-8")
+needle = "[placeholders]\n"
+assert needle in text, "missing [placeholders] section"
+cfg.write_text(
+    text.replace(
+        needle,
+        needle
+        + 'required_new_value = { prompt = "New required value", type = "string" }\n',
+        1,
+    ),
+    encoding="utf-8",
+)
+PY
+gitc "$MISSING_SCRATCH" add -A
+gitc "$MISSING_SCRATCH" commit -qm "require a new generation value"
+if bash "$PROJECT/scripts/update-from-template.sh" \
+	--template "$MISSING_SCRATCH" --root-only \
+	>"$WORKDIR/missing-values.log" 2>&1; then
+	fail "update succeeded despite the missing required generation value"
+fi
+grep -q 'Missing value for placeholder `required_new_value`' \
+	"$WORKDIR/missing-values.log" ||
+	{
+		cat "$WORKDIR/missing-values.log" >&2
+		fail "missing-value error did not name required_new_value concisely"
+	}
+pass "missing generation values are reported by name"
 
 echo
 echo "✓ template values and update flow verified"

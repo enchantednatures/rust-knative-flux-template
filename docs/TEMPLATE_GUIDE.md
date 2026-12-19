@@ -473,9 +473,13 @@ How the root snapshot is produced:
 Guards (CI): `scripts/check-template-values.sh` verifies that the hook list
 matches every placeholder in `cargo-generate.toml` (names, order, no duplicates),
 that `TEMPLATE_VALUES_VERSION` and `service-template/cargo-generate.toml`'s
-version match `[template] version`, and that `.gitkeep` exists. Run
+version match `[template] version`, and that `.gitkeep` exists. It also resolves
+the conditionals for each checked-in preset (`template-values.toml` and
+`ci/template-values*.toml`), requiring every active placeholder to be supplied
+with the right type, choice and regex and rejecting unknown keys. Run
 `scripts/check-template-values.sh --fix` after adding or renaming a placeholder
-to regenerate the list and sync the versions.
+to regenerate the list and sync the versions; validate an ad-hoc values file or
+snapshot with `scripts/check-template-values.sh --values <file>`.
 
 Version bump checklist (they must move together):
 

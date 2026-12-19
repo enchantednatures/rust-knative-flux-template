@@ -304,12 +304,27 @@ render() {
 		--values-file "$values" \
 		--silent --allow-commands \
 		--init --destination "$dest") >"$log" 2>&1; then
+		local missing_key=""
+		# cargo-generate names the key in newer releases; keep the fallback
+		# patterns for its earlier silent-mode messages.
+		missing_key="$(sed -nE \
+			-e 's/.*variable `([^`]+)` is missing default value.*/\1/p' \
+			-e 's/.*Option `--silent` provided, but `([^`]+)` has no default value.*/\1/p' \
+			-e "s/.*variable ['\"]([^'\"]+)['\"] is missing default value.*/\1/p" \
+			"$log" | head -n 1)"
 		echo "${RED}✗ template render failed ($label)${NC}" >&2
-		tail -20 "$log" >&2
-		if grep -qi "missing default value" "$log"; then
-			echo >&2
-			echo "  The template added a placeholder without a default. Add it to:" >&2
+		if [[ -n "$missing_key" ]]; then
+			echo "  Missing value for placeholder \`$missing_key\`." >&2
+			echo "  Add \`$missing_key = ...\` under [values] in:" >&2
 			echo "    $values" >&2
+			echo "  Then re-run the update." >&2
+		else
+			tail -20 "$log" >&2
+			if grep -qi "missing default value" "$log"; then
+				echo >&2
+				echo "  The template added a placeholder without a default. Add it to:" >&2
+				echo "    $values" >&2
+			fi
 		fi
 		echo "  Full log: $log" >&2
 		return 1
