@@ -349,6 +349,7 @@ jobs:
           workload_replicas_dev = "2"
           workload_replicas_staging = "2"
           workload_replicas_prod = "3"
+          workload_strategy_type = "RollingUpdate"
           workload_max_unavailable = "0"
           workload_max_surge = "1"
           workload_termination_grace_period_seconds = "300"

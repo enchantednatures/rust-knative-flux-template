@@ -34,6 +34,23 @@ spec:
                 path: /spec/template/spec/containers/0/env
                 value: []
   {% endif %}
+  {% if workload_deployment and workload_strategy_type == "Recreate" %}
+  # ksvc 2.0.0 renders `strategy.type: RollingUpdate` unconditionally. Patch
+  # the rendered Deployment to Recreate so a singleton rollout stops the old
+  # pod before starting the new one. Flux and the local deploy script apply
+  # HelmRelease postRenderers; plain `helm install` of deploy/chart does not.
+  postRenderers:
+    - kustomize:
+        patches:
+          - target:
+              kind: Deployment
+              name: "{{ service_name }}"
+            patch: |-
+              - op: replace
+                path: /spec/strategy
+                value:
+                  type: Recreate
+  {% endif %}
   values:
     global:
       fullnameOverride: "{{ service_name }}"
@@ -55,6 +72,10 @@ spec:
         workload:
           type: Deployment
           replicas: 2
+          # ksvc 2.0.0 renders `type: RollingUpdate` from these fields. When
+          # workload_strategy_type is Recreate, the HelmRelease postRenderer
+          # above replaces the strategy block; maxUnavailable/maxSurge are
+          # then ignored (the chart schema still requires them).
           strategy:
             maxUnavailable: 0
             maxSurge: 1
@@ -66,9 +87,10 @@ spec:
           type: ClusterIP
           port: 80
           sessionAffinity: None
-        # Exactly one of minAvailable/maxUnavailable may be non-zero.
+        # Exactly one of minAvailable/maxUnavailable may be non-zero. The dev
+        # overlay disables the PDB because it runs a single replica.
         podDisruptionBudget:
-          enabled: true
+          enabled: {{ workload_pdb_enabled }}
           minAvailable: 1
         {% else %}
         workload:

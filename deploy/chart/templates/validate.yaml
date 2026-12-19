@@ -1,0 +1,11 @@
+{% raw %}{{- if and .Values.services (kindIs "map" .Values.services) }}
+{{- range $key, $svc := .Values.services }}
+{{- if and (kindIs "map" $svc) $svc.workload (eq $svc.workload.type "Deployment") $svc.podDisruptionBudget $svc.podDisruptionBudget.enabled }}
+{{- $replicas := int ($svc.workload.replicas | default 1) }}
+{{- $minAvailable := $svc.podDisruptionBudget.minAvailable }}
+{{- if and (eq $replicas 1) $minAvailable (ne (toString $minAvailable) "0") (ne (toString $minAvailable) "0%") }}
+{{- fail (printf "services.%s: podDisruptionBudget.enabled=true with workload.replicas=1 and minAvailable=%v blocks node drains; set podDisruptionBudget.enabled=false (or use maxUnavailable) for a single-replica Deployment" $key $minAvailable) }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}{% endraw %}

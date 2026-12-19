@@ -70,10 +70,13 @@ This service owns its complete deploy subtree under
 
 {% if workload_deployment %}
 This service renders a plain Kubernetes `Deployment` plus a core `Service` and
-a `PodDisruptionBudget` (chart 1.2.1). It emits no Knative Service, no
-`autoscaling.knative.dev` annotations, and no HPA. Exposure follows
-`services.app.service.type` (`ClusterIP` by default; `NodePort` and
-`LoadBalancer` are supported by the chart) - there is no Knative URL/ingress.
+a `PodDisruptionBudget` for multi-replica environments (the dev overlay runs one
+replica and disables the PDB automatically). Select
+`workload_strategy_type = "Recreate"` for a single-replica Recreate rollout; the
+HelmRelease postRenderer replaces the chart's RollingUpdate strategy. It emits
+no Knative Service, no `autoscaling.knative.dev` annotations, and no HPA.
+Exposure follows `services.app.service.type` (`ClusterIP` by default; `NodePort`
+and `LoadBalancer` are supported by the chart) - there is no Knative URL/ingress.
 {% else %}
 This service renders a Knative `Service` with the chart's scaling settings.
 {%- if kafka_source %}

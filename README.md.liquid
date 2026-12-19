@@ -7,7 +7,7 @@ A production-ready Rust microservice for {% if workload_type == "Deployment" %}l
 {%- if workload_type == "Deployment" %}
 - 🚀 **Long-Running Deployment**: Fixed replicas, no scale-to-zero, no Knative request timeout
 - 🔌 **SSE Example**: `/api/v1/stream` emits heartbeats over a persistent connection
-- 🛡️ **Rollout Safety**: Rolling updates, `preStop` draining, and a PodDisruptionBudget
+- 🛡️ **Rollout Safety**: RollingUpdate or Recreate strategy, `preStop` draining, and a PodDisruptionBudget
 - 🌐 **Optional Ingress**: Standard `networking.k8s.io/v1` Ingress with pass-through annotations
 {%- else %}
 - 🚀 **Knative Serverless**: Auto-scaling HTTP service with CloudEvents support

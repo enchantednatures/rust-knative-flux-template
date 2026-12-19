@@ -362,9 +362,12 @@ kubectl kustomize deploy/overlays/dev
 
 The template defaults to a Knative Service, but `workload_type = "Deployment"`
 renders a standard `apps/v1 Deployment` plus a core `v1 Service` and an optional
-`PodDisruptionBudget`. Use it for WebSockets, SSE, streaming gateways, or any
-connection that must stay open longer than Knative's default 300-second request
-timeout.
+`PodDisruptionBudget` (auto-disabled for single-replica environments). Select
+`workload_strategy_type = "Recreate"` for a singleton Deployment; the template
+applies it through a HelmRelease postRenderer because the pinned `ksvc` chart
+renders RollingUpdate only. Use it for WebSockets, SSE, streaming gateways, or
+any connection that must stay open longer than Knative's default 300-second
+request timeout.
 
 Knative-specific constraints in this document (request timeout, scale-to-zero,
 revision traffic splitting, `fieldRef` restrictions) do not apply to a plain

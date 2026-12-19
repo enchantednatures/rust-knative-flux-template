@@ -187,7 +187,9 @@ Marker contract (in each service HelmRelease):
 - `workload.type: Knative` renders a Knative Service; `workload.type: Deployment`
   renders `apps/v1 Deployment` + core `v1 Service` + optional
   `PodDisruptionBudget` and emits no `autoscaling.knative.dev` annotations or
-  HPA.
+  HPA. Single-replica environments disable the PDB; `workload_strategy_type:
+  Recreate` is applied through a HelmRelease `postRenderers` patch because the
+  pinned chart always renders RollingUpdate.
 - The platform wrapper chart supports `services.<key>.serviceAccountName` for
   both workload types, setting `spec.template.spec.serviceAccountName` on the
   workload pod template. It defaults to empty (no field rendered, so the default

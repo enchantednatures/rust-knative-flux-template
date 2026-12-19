@@ -39,7 +39,7 @@
 
 ### Deployment & Infrastructure
 {% if workload_type == "Deployment" %}
-- **Deployment**: Fixed replicas, rolling updates, PodDisruptionBudget
+- **Deployment**: Fixed replicas, RollingUpdate or Recreate strategy, PodDisruptionBudget
 - **Ingress / LoadBalancer**: Optional standard Kubernetes Ingress
 {% else %}
 - **Knative Serving**: Auto-scaling (min 1, max 100, scale-to-zero)

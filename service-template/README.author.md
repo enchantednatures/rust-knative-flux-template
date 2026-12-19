@@ -43,7 +43,7 @@ these values from the generated project's local manifests:
 | Group | Placeholders |
 | --- | --- |
 | Identity | `service_slug`, `db_name`, `project_slug`, `image_registry`, `github_org` |
-| Features | `include_postgres`, `include_s3`, `kafka_publish`, `kafka_source`, `workload_deployment`, `enable_flagger`, `enable_image_updates` |
+| Features | `include_postgres`, `include_s3`, `kafka_publish`, `kafka_source`, `workload_deployment`, `workload_strategy_type`, `workload_pdb_enabled`, `enable_flagger`, `enable_image_updates` |
 | Environments | `target_namespace_dev`, `target_namespace_staging`, `target_namespace_prod` |
 | Reused infrastructure | `pg_cluster`, `pg_app_secret`, `pg_ca_secret`, `pg_pooler_host`, `redis_url`, `otel_endpoint` |
 | Kafka | `kafka_bootstrap_servers`, `kafka_bootstrap_servers_staging`, `kafka_bootstrap_servers_prod`, `kafka_topic`, `kafka_consumer_group` |
@@ -57,8 +57,12 @@ package. `db_name` must be a PostgreSQL-safe identifier (<= 63 bytes) and must n
 ## Workload and feature gating
 
 - `workload_deployment = false` (default) renders a Knative Service; `true` renders a
-  plain Kubernetes Deployment. There is no enum picker, because package-name/values
-  file driven generation must stay non-interactive.
+  plain Kubernetes Deployment.
+- `workload_strategy_type` selects `RollingUpdate` (default) or `Recreate` for a
+  Deployment; Recreate is applied through a HelmRelease postRenderer because the
+  pinned ksvc chart hardcodes RollingUpdate.
+- `workload_pdb_enabled` (default `true`) renders the PodDisruptionBudget for
+  multi-replica environments; the single-replica dev overlay disables it.
 - `kafka_source` is **Knative only**. The wrapper rejects it for Deployment mode; the
   conditional ignore block prunes the Knative KafkaSource files when it is false or
   when `workload_deployment = true`.

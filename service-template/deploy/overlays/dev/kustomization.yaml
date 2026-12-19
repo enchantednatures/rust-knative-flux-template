@@ -30,6 +30,10 @@ patches:
       - op: replace
         path: /spec/values/services/app/workload/replicas
         value: 1
+      # A minAvailable=1 PDB on a single replica blocks node drains.
+      - op: replace
+        path: /spec/values/services/app/podDisruptionBudget/enabled
+        value: false
       {% else %}
       - op: replace
         path: /spec/values/services/app/scaling

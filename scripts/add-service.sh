@@ -1408,6 +1408,8 @@ generate_and_register() {
 		printf 'kafka_publish = %s\n' "$KAFKA_PUBLISH"
 		printf 'kafka_source = %s\n' "$KAFKA_SOURCE"
 		printf 'workload_deployment = %s\n' "$WORKLOAD_DEPLOYMENT"
+		printf 'workload_strategy_type = "RollingUpdate"\n'
+		printf 'workload_pdb_enabled = true\n'
 		printf 'enable_flagger = %s\n' "$ENABLE_FLAGGER"
 		printf 'enable_image_updates = %s\n' "$IMAGE_UPDATES"
 		toml_str target_namespace_dev "$NS_DEV"

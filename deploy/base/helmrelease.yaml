@@ -75,6 +75,24 @@ spec:
           {% endfor %}
           {% endif %}
   {% endif %}
+  {% if workload_type == "Deployment" and workload_strategy_type == "Recreate" %}
+  # ksvc 2.0.0 renders `strategy.type: RollingUpdate` unconditionally. For a
+  # single-replica Recreate rollout (old pod stops before the new one starts),
+  # patch the rendered Deployment strategy after Helm renders it. Flux and the
+  # local `scripts/dev/build-and-deploy.sh` apply HelmRelease postRenderers;
+  # plain `helm install` of deploy/chart does not.
+  postRenderers:
+    - kustomize:
+        patches:
+          - target:
+              kind: Deployment
+              name: "{{ project_name | replace: '_', '-' }}"
+            patch: |-
+              - op: replace
+                path: /spec/strategy
+                value:
+                  type: Recreate
+  {% endif %}
   values:
     global:
       fullnameOverride: "{{ project_name | replace: '_', '-' }}"
@@ -110,6 +128,11 @@ spec:
         workload:
           type: Deployment
           replicas: {{ workload_replicas }}
+          # ksvc 2.0.0 renders `type: RollingUpdate` from these fields. When
+          # workload_strategy_type is Recreate, the HelmRelease postRenderer
+          # above replaces the whole strategy block with `type: Recreate`;
+          # maxUnavailable/maxSurge are then ignored (the chart schema still
+          # requires them).
           strategy:
             maxUnavailable: "{{ workload_max_unavailable }}"
             maxSurge: "{{ workload_max_surge }}"
@@ -127,7 +150,10 @@ spec:
               timeoutSeconds: 10800
           {% endif %}
         podDisruptionBudget:
-          enabled: {{ workload_pdb_enabled }}
+          # A minAvailable=1 PDB on a single replica blocks voluntary
+          # disruptions (node drains). Disable it when this environment has one
+          # replica; the overlays apply the same rule per environment.
+          enabled: {% if workload_replicas == "1" %}false{% else %}{{ workload_pdb_enabled }}{% endif %}
           minAvailable: "{{ workload_pdb_min_available }}"
         {% else %}
         scaling:
