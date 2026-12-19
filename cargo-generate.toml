@@ -23,10 +23,14 @@ ignore = [
   ".opencode/bun.lock",
   ".opencode/.gitignore",
   # Generation-input snapshot tooling is template-authoring only. The runtime
-  # helper (scripts/update-from-template.sh) does ship.
+  # helper (scripts/update-from-template.sh) and cargo-generate bootstrap/
+  # preflight scripts do ship.
   "scripts/check-template-values.sh",
   "scripts/test-template-values.sh",
   "template-values-minimal.toml",
+  "scripts/check-cargo-generate-pin.sh",
+  "scripts/test-cargo-generate-tooling.sh",
+  "scripts/generate-project.sh",
   ".specify",
   "target",
   "generated",

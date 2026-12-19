@@ -660,9 +660,10 @@ cleanup() {
 trap cleanup EXIT
 
 command -v cargo >/dev/null 2>&1 || die "cargo is required"
-if ! cargo generate --version >/dev/null 2>&1; then
-	die "cargo-generate is required: cargo install cargo-generate --locked"
+if [[ ! -f "$SCRIPT_DIR/check-cargo-generate-version.sh" ]]; then
+	die "scripts/check-cargo-generate-version.sh is missing; re-merge the template update to restore the tooling scripts"
 fi
+bash "$SCRIPT_DIR/check-cargo-generate-version.sh" || exit 1
 command -v git >/dev/null 2>&1 || die "git is required"
 
 require_snapshot

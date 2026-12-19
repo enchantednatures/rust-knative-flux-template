@@ -200,12 +200,13 @@ git push origin feature/my-feature
 ### Updating from the Template
 
 The generation inputs live in `.cargo-generate/values.toml` (root) and
-`services/<slug>/.cargo-generate/values.toml` (per service). To pull template
-changes into the checkout:
+`services/<slug>/.cargo-generate/values.toml` (per service). Install the pinned
+`cargo-generate` CLI once if needed (`make bootstrap-cargo-generate` installs
+0.25.1; minimum 0.23.14), then pull template changes into the checkout:
 
 ```bash
 git switch -c template-update
-make template-update                # preview only
+make template-update                # preview only (checks the CLI first)
 make template-update APPLY=1        # three-way merge into the working tree
 ```
 

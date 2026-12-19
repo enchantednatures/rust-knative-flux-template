@@ -83,7 +83,22 @@ A production-ready Rust microservice for {% if workload_type == "Deployment" %}l
 {%- endif %}
 | kustomize | 5.4+ | overlay rendering |
 | Flux CLI | 2.3+ | `make bootstrap` / `make deploy` (real clusters) |
-| cargo-generate | 0.23.14+ | `make template-update` (template upgrades) |
+| cargo-generate | 0.25.1 pinned (minimum 0.23.14) | `make template-update`, `make add-service` |
+
+`make template-update` and `make add-service` use `cargo-generate`. Install the
+pinned, tested CLI version once:
+
+```bash
+make bootstrap-cargo-generate   # installs 0.25.1 into ~/.cargo/bin
+make check-cargo-generate       # verifies the CLI meets the minimum
+```
+
+The pin lives in `scripts/cargo-generate-version.sh`.
+`make bootstrap-cargo-generate` delegates to `scripts/install-cargo-generate.sh`,
+which downloads the checksum-verified release binary (or falls back to an exact
+`cargo install`). Both template-update and add-service run the preflight check
+and fail fast with the bootstrap command when `cargo-generate` is missing or
+older than 0.23.14.
 
 `axum-cloudevents` is fetched from the public
 [`enchantednatures/axum-cloudevents`](https://github.com/enchantednatures/axum-cloudevents)
@@ -594,7 +609,10 @@ make template-update NAME=orders-api  # only services/orders-api
 
 The merge base is the release recorded in the snapshot, so local edits and
 upstream changes are both preserved; conflicts are left in the files with
-`<<<<<<<` markers for you to resolve. Requires `cargo-generate >= 0.23.14`. See
+`<<<<<<<` markers for you to resolve. Requires `cargo-generate >= 0.23.14`
+(pinned tested version: 0.25.1; install it with `make bootstrap-cargo-generate`
+if needed). `make template-update` runs the version preflight before rendering,
+and `make check-cargo-generate` reports the installed version. See
 `docs/UPGRADING.md` for the full flow and limits.
 
 > **Note on explicit overlay namespaces:** template updates remove the old
@@ -666,7 +684,9 @@ cargo generate --git {{ template_repo_url }} service-template \
 ```
 
 The values file must be TOML with a `[values]` table, and the destination must already
-exist. Use `WORKLOAD=deployment` with `make add-service` (or `--workload deployment`
+exist. Direct invocations require the pinned `cargo-generate` CLI
+(`make bootstrap-cargo-generate` installs 0.25.1; minimum 0.23.14). Use
+`WORKLOAD=deployment` with `make add-service` (or `--workload deployment`
 when calling the wrapper directly) for a plain Kubernetes Deployment instead of a
 Knative Service, and add `WORKLOAD_STRATEGY=Recreate PDB=0`
 (`--workload-strategy Recreate --disable-pdb` for the wrapper) when needed.

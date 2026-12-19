@@ -79,6 +79,11 @@ companion generator `make add-dataflow-service NAME=<slug>` /
 snapshot logic with `add-service.sh` and renders `dataflow-template/`; see
 [DATAFLOW_SERVICE.md](DATAFLOW_SERVICE.md).
 
+`scripts/add-service.sh` runs the cargo-generate preflight before rendering. If
+the CLI is missing or older than 0.23.14, install the pinned 0.25.1 CLI with
+`make bootstrap-cargo-generate` and re-run. The direct invocations below require
+the same CLI version.
+
 ## Direct cargo-generate invocation
 
 The service template is the `service-template/` subfolder of the platform template.

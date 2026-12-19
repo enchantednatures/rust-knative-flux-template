@@ -112,6 +112,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Pinned `cargo-generate` tooling. `scripts/cargo-generate-version.sh` is the
+  single source of truth for the exact tested version (0.25.1) and template
+  minimum (0.23.14). `scripts/install-cargo-generate.sh` installs the exact
+  checksum-verified release binary (or falls back to an exact `cargo install`),
+  `scripts/check-cargo-generate-version.sh` fails fast with bootstrap guidance
+  when the CLI is missing or too old, and generated projects gain
+  `make bootstrap-cargo-generate` and `make check-cargo-generate`. The preflight
+  runs before `make template-update`, `make add-service`, template generation
+  (`scripts/generate-project.sh`), and every CI template render; all CI
+  workflows install the same central pin instead of unpinned `cargo install`.
+  `scripts/check-cargo-generate-pin.sh` guards the version against drift across
+  configs, docs, and workflows, and `scripts/test-cargo-generate-tooling.sh`
+  covers the preflight and bootstrap no-op paths.
 - `add-service.sh` / `make add-service` workload and Kafka options:
   `--kafka-topic`, `--kafka-consumer-group`, `--kafka-source-topic`
   (using the topic independently for a Knative KafkaSource, with a sanitised

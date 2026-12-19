@@ -71,7 +71,8 @@ gitc() { # <repo> <git args...>
 
 require_tools() {
 	command -v cargo >/dev/null 2>&1 || fail "cargo is required"
-	cargo generate --version >/dev/null 2>&1 || fail "cargo-generate is required"
+	bash "$SCRIPT_DIR/check-cargo-generate-version.sh" ||
+		fail "cargo-generate is missing or does not meet the template minimum"
 	command -v git >/dev/null 2>&1 || fail "git is required"
 	command -v python3 >/dev/null 2>&1 || fail "python3 is required"
 	command -v rustfmt >/dev/null 2>&1 || command -v cargo-fmt >/dev/null 2>&1 ||

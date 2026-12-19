@@ -15,9 +15,6 @@ concurrency:
 
 env:
   REGISTRY: ghcr.io
-  # Pinned so scenario timing stays reproducible (and so the renderer version
-  # cannot change under CI mid-flight). Prebuilt binary — see the install step.
-  CARGO_GENERATE_VERSION: 0.25.1
 
 jobs:
   e2e:
@@ -203,13 +200,11 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
 
-      - name: Install cargo-generate
+      - name: Install pinned cargo-generate
         run: |
-          set -euo pipefail
-          curl -sSfL \
-            "https://github.com/cargo-generate/cargo-generate/releases/download/v${CARGO_GENERATE_VERSION}/cargo-generate-v${CARGO_GENERATE_VERSION}-x86_64-unknown-linux-gnu.tar.gz" \
-            | tar -xz -C "${CARGO_HOME:-$HOME/.cargo}/bin" cargo-generate
-          cargo generate --version
+          ./scripts/install-cargo-generate.sh
+          ./scripts/check-cargo-generate-version.sh
+        shell: bash
 
       - name: Cache RustFS client (rc)
         if: (matrix.feature_s3 == 'true' || matrix.feature_postgres == 'true') && matrix.deploy == 'true'

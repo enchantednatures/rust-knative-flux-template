@@ -9,6 +9,12 @@ scripts/
 ├── bootstrap-git-auth.sh         # Create the Flux SSH deploy-key Secret
 ├── add-service.sh                # Generate a thin service sub-template member
 ├── add-dataflow-service.sh       # Generate a Timely Dataflow service member
+├── cargo-generate-version.sh     # Central cargo-generate version pin/minimum
+├── check-cargo-generate-version.sh # Preflight cargo-generate version check
+├── install-cargo-generate.sh     # Install the pinned cargo-generate CLI
+├── check-cargo-generate-pin.sh   # CI guard for the cargo-generate pin (template only)
+├── test-cargo-generate-tooling.sh # Offline tests for the tooling scripts (template only)
+├── generate-project.sh           # Preflight + cargo generate wrapper (template only)
 ├── setup-github-runners.sh       # Register the ARC runner scale set secrets
 ├── opencode-command.sh           # Expand an OpenCode CI command template
 ├── install-gh.sh                 # Install the GitHub CLI when the runner lacks it
@@ -56,6 +62,34 @@ See the [main README](../README.md) for every Makefile target and
 
 Creates the `flux-system` SSH deploy-key Secret used by the Flux
 `GitRepository` for private repositories. Invoked by `make git-auth`.
+
+#### `cargo-generate-version.sh`
+
+Single source of truth for the exact pinned `cargo-generate` version and the
+template minimum. Sourced by the installer, preflight check, and CI guard.
+
+#### `install-cargo-generate.sh`
+
+Installs the exact pinned CLI (0.25.1) into
+`${CARGO_HOME:-$HOME/.cargo}/bin` from the checksum-verified GitHub release
+asset, falling back to an exact-version `cargo install`. No-op when that version
+is already installed. Invoked by `make bootstrap-cargo-generate` and CI.
+
+#### `check-cargo-generate-version.sh`
+
+Preflight run by `generate-project.sh`, `add-service.sh`,
+`update-from-template.sh`, and CI. Fails fast with the bootstrap command when
+`cargo-generate` is missing or older than 0.23.14; invoked directly by
+`make check-cargo-generate`.
+
+Template-only companions (not shipped):
+
+- `check-cargo-generate-pin.sh` — fails CI if the central pin drifts from
+  `cargo-generate.toml`, `service-template/cargo-generate.toml`, docs, or
+  workflows.
+- `test-cargo-generate-tooling.sh` — offline tests for the preflight,
+  bootstrap no-op, and generation wrapper.
+- `generate-project.sh` — preflights the CLI and forwards to `cargo generate`.
 
 #### `setup-github-runners.sh`
 

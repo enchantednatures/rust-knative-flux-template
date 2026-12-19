@@ -131,6 +131,23 @@ help: ## Show this help message
 	@awk 'BEGIN {FS = ":.*?## "} /^[a-zA-Z_-]+:.*?## / {printf "  ${GREEN}%-25s${NC} %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
 # ============================================================================
+# Tooling / Prerequisites
+# ============================================================================
+
+.PHONY: bootstrap-cargo-generate
+bootstrap-cargo-generate: ## Install the pinned cargo-generate CLI
+	@./scripts/install-cargo-generate.sh
+
+.PHONY: check-cargo-generate
+check-cargo-generate: ## Verify cargo-generate meets the template minimum
+	@if [ ! -f scripts/check-cargo-generate-version.sh ]; then \
+		echo "${RED}✗ scripts/check-cargo-generate-version.sh not found${NC}"; \
+		echo "  Re-merge the template update to restore the tooling scripts."; \
+		exit 1; \
+	fi
+	@./scripts/check-cargo-generate-version.sh
+
+# ============================================================================
 # Primary Developer Commands
 # ============================================================================
 
@@ -365,7 +382,7 @@ add-dataflow-service: ## Add a Timely Dataflow service (usage: make add-dataflow
 #   make template-update REF=v1.2.0           # update to a specific template ref
 #   make template-update ARGS='--diff'        # print the patch in the preview
 .PHONY: template-update
-template-update: ## Pull template changes (preview; APPLY=1, NAME=<slug>, REF=<ref>)
+template-update: check-cargo-generate ## Pull template changes (preview; APPLY=1, NAME=<slug>, REF=<ref>)
 	@if [ ! -f scripts/update-from-template.sh ]; then \
 		echo "${RED}✗ scripts/update-from-template.sh not found${NC}"; \
 		exit 1; \

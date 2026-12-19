@@ -15,10 +15,23 @@ cd rust-knative-flux-template
 # Toolchain is pinned in rust-toolchain.toml (Rust 1.94+)
 rustup show
 
+# Install the pinned cargo-generate CLI (0.25.1; minimum 0.23.14)
+./scripts/install-cargo-generate.sh
+
 # Generate a project with every feature enabled and build it
-cargo generate --path . --name scratch --template-values-file ci/template-values-full.toml --allow-commands
+./scripts/generate-project.sh --path . --name scratch \
+  --template-values-file ci/template-values-full.toml --allow-commands
 cd scratch && cargo fmt --all -- --check && cargo clippy --all-targets --all-features -- -D warnings && cargo test
 ```
+
+Generation, `make template-update`, and `make add-service` all run the same
+preflight (`scripts/check-cargo-generate-version.sh`): they fail fast with the
+bootstrap command if `cargo generate` is missing or older than 0.23.14. The
+version pin lives in one place, `scripts/cargo-generate-version.sh`, and CI
+installs the same pinned 0.25.1 version through
+`scripts/install-cargo-generate.sh`. The generated project gets `make
+bootstrap-cargo-generate` and `make check-cargo-generate` targets backed by the
+same scripts; its README documents the step.
 
 Detailed project-level workflow: [`docs/CONTRIBUTING.md`](./docs/CONTRIBUTING.md).
 Local environment: [`docs/DEVELOPMENT.md`](./docs/DEVELOPMENT.md).
@@ -88,6 +101,26 @@ touch the prompt surface:
 - Never add a prompt whose answer is a secret — the snapshot is committed.
 - Run `scripts/test-template-values.sh` (the CI job does this) after changing the
   hook, `add-service.sh`, or `update-from-template.sh`.
+
+## Updating the cargo-generate pin
+
+The tested CLI version and minimum live only in
+`scripts/cargo-generate-version.sh`; `scripts/check-cargo-generate-pin.sh`
+fails CI when the config, docs, or workflows drift from it. When bumping:
+
+1. Update `CARGO_GENERATE_VERSION` (and `CARGO_GENERATE_MIN_VERSION` if the
+   minimum changes) in `scripts/cargo-generate-version.sh`.
+2. Update the release SHA-256 checksums in `scripts/install-cargo-generate.sh`
+   for the same version (the installer verifies every download).
+3. Keep `[template] cargo_generate_version` in `cargo-generate.toml` and
+   `service-template/cargo-generate.toml` at the central minimum.
+4. Update the documented versions in `README.md.liquid`,
+   `CONTRIBUTING.md`, and `docs/UPGRADING.md`.
+5. Run `scripts/check-cargo-generate-pin.sh` and
+   `scripts/test-cargo-generate-tooling.sh`.
+
+CI never runs an unpinned `cargo install cargo-generate`; every template render
+installs the central pin and runs `scripts/check-cargo-generate-version.sh`.
 
 ## Reporting bugs and requesting features
 
