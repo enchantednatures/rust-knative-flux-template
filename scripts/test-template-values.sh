@@ -319,6 +319,12 @@ if command -v yq >/dev/null 2>&1; then
 			tail -40 "$WORKDIR/add-service.log" >&2
 			fail "add-service failed"
 		}
+	if grep -q "command not found" "$WORKDIR/add-service.log"; then
+		tail -40 "$WORKDIR/add-service.log" >&2
+		fail "add-service reported a missing command"
+	fi
+	grep -q "version:  $VERSION" "$WORKDIR/add-service.log" ||
+		fail "add-service did not report the project template version"
 	SERVICE="$PROJECT/services/payments-api"
 	SERVICE_SNAPSHOT="$SERVICE/.cargo-generate/values.toml"
 	[[ -f "$SERVICE_SNAPSHOT" ]] || fail "add-service did not write $SERVICE_SNAPSHOT"
