@@ -182,6 +182,9 @@ service_account_cluster_wide = $V_SA_CLUSTER_BOOL
 service_account_api_group = "$V_SA_API_GROUP"
 service_account_resources = "$V_SA_RESOURCES"
 service_account_verbs = "$V_SA_VERBS"
+replicas = ""
+pdb_enabled = $V_PDB_BOOL
+service_account = ""
 target_namespace_dev = "$V_PROJECT-dev"
 target_namespace_staging = "$V_PROJECT-staging"
 target_namespace_prod = "$V_PROJECT-prod"
@@ -196,6 +199,7 @@ kafka_bootstrap_servers_staging = "$KAFKA_STAGING"
 kafka_bootstrap_servers_prod = "$KAFKA_PROD"
 kafka_topic = "$SVC_NAME-events"
 kafka_consumer_group = "$SVC_NAME-consumers"
+kafka_source_topic = "$SVC_NAME-events"
 canary_prometheus_url_dev = "$PROM_DEV"
 canary_prometheus_url_staging = "$PROM_STAGING"
 canary_prometheus_url_prod = "$PROM_PROD"
@@ -1504,6 +1508,188 @@ for _sa_svc in svc-knative-sa svc-knative-sa-cluster svc-deploy-sa; do
 			fi
 		fi
 	done
+done
+
+# ── add-service option flags (Kafka targets, replicas, PDB, ServiceAccount) ─
+echo
+echo "Testing add-service option flags"
+
+ADD_OPT_DIR="$WORKDIR/add-service-options"
+mkdir -p "$ADD_OPT_DIR"
+
+run_add_service_opt() {
+	local slug="$1"
+	shift
+	local log="$ADD_OPT_DIR/$slug.log"
+	if ( cd "$FULL_PLATFORM" && \
+		TEMPLATE_GIT_URL="$TEMPLATE_PATH" SERVICE_TEMPLATE_REF=main \
+		bash scripts/add-service.sh "$@" >"$log" 2>&1 ); then
+		pass "add-service option flags: $slug generated"
+		return 0
+	fi
+	tail -40 "$log" >&2
+	fail "add-service option flags: $slug generation"
+	return 1
+}
+
+if run_add_service_opt svc-added-knative \
+	--name svc-added-knative --workload knative --no-postgres --no-s3 \
+	--kafka-publish --kafka-source --kafka-topic orders-events \
+	--kafka-source-topic tofu-approvals --kafka-consumer-group shared-consumers \
+	--service-account orders-runner; then
+	K_ADD="$FULL_PLATFORM/services/svc-added-knative"
+	K_HR="$K_ADD/deploy/base/helmrelease.yaml"
+	if python3 - "$K_ADD/.cargo-generate/values.toml" <<'PY'
+import sys, tomllib
+with open(sys.argv[1], "rb") as fh:
+    v = tomllib.load(fh)["values"]
+assert v["kafka_topic"] == "orders-events", v["kafka_topic"]
+assert v["kafka_source_topic"] == "tofu-approvals", v["kafka_source_topic"]
+assert v["kafka_consumer_group"] == "shared-consumers", v["kafka_consumer_group"]
+assert v["service_account"] == "orders-runner", v["service_account"]
+assert v["pdb_enabled"] is True, v["pdb_enabled"]
+assert v["replicas"] == "", v["replicas"]
+PY
+	then
+		pass "add-service option flags: knative snapshot preserved"
+	else
+		fail "add-service option flags: knative snapshot preserved"
+	fi
+	if [[ "$(yq -r '.spec.values.kafka.sources."tofu-approvals".topic' "$K_HR")" == "tofu-approvals" ]] &&
+		[[ "$(yq -r '.spec.values.kafka.sources."tofu-approvals".consumerGroup' "$K_HR")" == "shared-consumers" ]]; then
+		pass "add-service option flags: KafkaSource topic/group threaded"
+	else
+		fail "add-service option flags: KafkaSource topic/group threaded"
+	fi
+	if yq -r '.spec.postRenderers[].kustomize.patches[].target.name' "$K_HR" 2>/dev/null |
+		grep -qx 'svc-added-knative-tofu-approvals-dlq'; then
+		pass "add-service option flags: DLQ target matches source topic"
+	else
+		fail "add-service option flags: DLQ target matches source topic"
+	fi
+	if yq -r '.spec.postRenderers[].kustomize.patches[] | select(.target.name == "svc-added-knative") | .patch' "$K_HR" 2>/dev/null |
+		grep -q 'serviceAccountName'; then
+		pass "add-service option flags: Knative ServiceAccount postRenderer"
+	else
+		fail "add-service option flags: Knative ServiceAccount postRenderer"
+	fi
+	if [[ -f "$K_ADD/deploy/base/serviceaccount.yaml" ]] &&
+		[[ "$(yq -r '.metadata.name' "$K_ADD/deploy/base/serviceaccount.yaml")" == "orders-runner" ]]; then
+		pass "add-service option flags: ServiceAccount manifest rendered"
+	else
+		fail "add-service option flags: ServiceAccount manifest rendered"
+	fi
+	if grep -qF 'topic = "orders-events"' "$K_ADD/config/default.toml" &&
+		grep -qF 'topic = "orders-events"' "$K_ADD/config/development.toml" &&
+		grep -qF 'topic = "orders-events"' "$K_ADD/config/production.toml"; then
+		pass "add-service option flags: publisher config uses --kafka-topic"
+	else
+		fail "add-service option flags: publisher config uses --kafka-topic"
+	fi
+fi
+
+if run_add_service_opt svc-added-deploy \
+	--name svc-added-deploy --workload deployment --no-postgres --no-s3 \
+	--kafka-publish --kafka-topic deploy-events \
+	--kafka-consumer-group deploy-consumers \
+	--replicas 4 --disable-pdb --service-account worker-runner; then
+	D_ADD="$FULL_PLATFORM/services/svc-added-deploy"
+	D_HR="$D_ADD/deploy/base/helmrelease.yaml"
+	if python3 - "$D_ADD/.cargo-generate/values.toml" <<'PY'
+import sys, tomllib
+with open(sys.argv[1], "rb") as fh:
+    v = tomllib.load(fh)["values"]
+assert v["workload_deployment"] is True, v["workload_deployment"]
+assert v["kafka_topic"] == "deploy-events", v["kafka_topic"]
+assert v["kafka_source_topic"] == "deploy-events", v["kafka_source_topic"]
+assert v["kafka_consumer_group"] == "deploy-consumers", v["kafka_consumer_group"]
+assert v["replicas"] == "4", v["replicas"]
+assert v["pdb_enabled"] is False, v["pdb_enabled"]
+assert v["service_account"] == "worker-runner", v["service_account"]
+PY
+	then
+		pass "add-service option flags: deployment snapshot preserved"
+	else
+		fail "add-service option flags: deployment snapshot preserved"
+	fi
+	if [[ "$(yq -r '.spec.values.services.app.workload.replicas' "$D_HR")" == "4" ]] &&
+		[[ "$(yq -r '.spec.values.services.app.podDisruptionBudget.enabled' "$D_HR")" == "false" ]]; then
+		pass "add-service option flags: base replicas/PDB values"
+	else
+		fail "add-service option flags: base replicas/PDB values"
+	fi
+	if yq -r '.spec.postRenderers[].kustomize.patches[] | select(.target.kind == "Deployment") | .patch' "$D_HR" 2>/dev/null |
+		grep -q 'serviceAccountName'; then
+		pass "add-service option flags: Deployment ServiceAccount postRenderer"
+	else
+		fail "add-service option flags: Deployment ServiceAccount postRenderer"
+	fi
+fi
+
+# Render the two add-service outputs and verify the resulting manifests.
+for _slug in svc-added-knative svc-added-deploy; do
+	_svc="$FULL_PLATFORM/services/$_slug"
+	[[ -d "$_svc" ]] || continue
+	for _env in dev staging prod; do
+		_dir="$ADD_OPT_DIR/render/$_slug/$_env"
+		mkdir -p "$_dir"
+		if ! kubectl kustomize "$_svc/deploy/overlays/$_env" \
+			>"$_dir/overlay.yaml" 2>"$_dir/kustomize.err"; then
+			fail "add-service option flags: $_slug/$_env kustomize render"
+			continue
+		fi
+		_ns="$(yq -r 'select(.kind == "HelmRelease") | .metadata.namespace' "$_dir/overlay.yaml")"
+		yq 'select(.kind == "HelmRelease") | .spec.values' "$_dir/overlay.yaml" >"$_dir/values.yaml"
+		if ! helm template "$_slug" "$CHART_DIR" -f "$_dir/values.yaml" \
+			--namespace "$_ns" --kube-version 1.32.0 \
+			>"$_dir/chart.yaml" 2>"$_dir/helm.err"; then
+			fail "add-service option flags: $_slug/$_env helm render"
+			continue
+		fi
+		pass "add-service option flags: $_slug/$_env rendered"
+	done
+done
+
+if [[ -f "$ADD_OPT_DIR/render/svc-added-knative/dev/chart.yaml" ]]; then
+	K_CHART="$ADD_OPT_DIR/render/svc-added-knative/dev/chart.yaml"
+	K_OVERLAY="$ADD_OPT_DIR/render/svc-added-knative/dev/overlay.yaml"
+	if [[ "$(yq -r 'select(.kind == "KafkaSource") | .spec.topics[0]' "$K_CHART")" == "tofu-approvals" ]] &&
+		[[ "$(yq -r 'select(.kind == "KafkaSource") | .spec.consumerGroup' "$K_CHART")" == "shared-consumers" ]]; then
+		pass "add-service option flags: rendered KafkaSource topic/group"
+	else
+		fail "add-service option flags: rendered KafkaSource topic/group"
+	fi
+	if [[ "$(yq -r 'select(.kind == "Service" and .metadata.name == "svc-added-knative-tofu-approvals-dlq") | .metadata.name' "$K_CHART")" == "svc-added-knative-tofu-approvals-dlq" ]]; then
+		pass "add-service option flags: rendered DLQ Service"
+	else
+		fail "add-service option flags: rendered DLQ Service"
+	fi
+	if [[ "$(yq -r 'select(.kind == "ServiceAccount") | .metadata.name' "$K_OVERLAY")" == "orders-runner" ]]; then
+		pass "add-service option flags: rendered ServiceAccount overlay object"
+	else
+		fail "add-service option flags: rendered ServiceAccount overlay object"
+	fi
+fi
+
+for _env in dev staging prod; do
+	_dchart="$ADD_OPT_DIR/render/svc-added-deploy/$_env/chart.yaml"
+	_doverlay="$ADD_OPT_DIR/render/svc-added-deploy/$_env/overlay.yaml"
+	[[ -f "$_dchart" ]] || continue
+	if [[ "$(yq -r 'select(.kind == "Deployment") | .spec.replicas' "$_dchart")" == "4" ]]; then
+		pass "add-service option flags: deploy/$_env replicas 4"
+	else
+		fail "add-service option flags: deploy/$_env replicas 4"
+	fi
+	if [[ -z "$(yq -r 'select(.kind == "PodDisruptionBudget") | .metadata.name' "$_dchart")" ]]; then
+		pass "add-service option flags: deploy/$_env PDB disabled"
+	else
+		fail "add-service option flags: deploy/$_env PDB disabled"
+	fi
+	if [[ "$(yq -r 'select(.kind == "ServiceAccount") | .metadata.name' "$_doverlay")" == "worker-runner" ]]; then
+		pass "add-service option flags: deploy/$_env ServiceAccount object"
+	else
+		fail "add-service option flags: deploy/$_env ServiceAccount object"
+	fi
 done
 
 printf '\nTOTAL variants=%s pass=%s fail=%s\n' "$VARIANTS" "$PASS" "$FAIL"

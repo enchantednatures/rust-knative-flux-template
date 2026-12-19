@@ -83,6 +83,24 @@ endif
 ifneq ($(strip $(KAFKA_BROKER_URL)),)
 ADD_SERVICE_ARGS += --kafka-broker-url $(strip $(KAFKA_BROKER_URL))
 endif
+ifneq ($(strip $(KAFKA_TOPIC)),)
+ADD_SERVICE_ARGS += --kafka-topic '$(strip $(KAFKA_TOPIC))'
+endif
+ifneq ($(strip $(CONSUMER_GROUP)),)
+ADD_SERVICE_ARGS += --kafka-consumer-group '$(strip $(CONSUMER_GROUP))'
+endif
+ifneq ($(strip $(KAFKA_SOURCE_TOPIC)),)
+ADD_SERVICE_ARGS += --kafka-source-topic '$(strip $(KAFKA_SOURCE_TOPIC))'
+endif
+ifneq ($(strip $(REPLICAS)),)
+ADD_SERVICE_ARGS += --replicas '$(strip $(REPLICAS))'
+endif
+ifneq ($(strip $(DISABLE_PDB)),)
+ADD_SERVICE_ARGS += $(call add_bool_flag,$(DISABLE_PDB),--disable-pdb,)
+endif
+ifneq ($(strip $(SERVICE_ACCOUNT)),)
+ADD_SERVICE_ARGS += --service-account '$(strip $(SERVICE_ACCOUNT))'
+endif
 ifneq ($(strip $(DRY_RUN)),)
 ADD_SERVICE_ARGS += $(call add_bool_flag,$(DRY_RUN),--dry-run,)
 endif
@@ -293,7 +311,7 @@ dev-send-event: ## Send a test CloudEvent to the service
 add-service: ## Add a service (usage: make add-service NAME=<slug> [WORKLOAD=knative|deployment] ...)
 	@if [ -z '$(NAME)' ]; then \
 		echo "${RED}Error: NAME is required${NC}"; \
-		echo "Usage: make add-service NAME=<slug> [WORKLOAD=knative|deployment] [WORKLOAD_STRATEGY=RollingUpdate|Recreate] [PDB=1|0] [REDIS=1|0] [POSTGRES=1|0] [S3=1|0] [KAFKA_PUBLISH=1|0] [KAFKA_SOURCE=1|0] [ENABLE_FLAGGER=1|0] [ENABLE_SERVICE_ACCOUNT=1|0] [SERVICE_ACCOUNT_CLUSTER_WIDE=1|0] [SERVICE_ACCOUNT_API_GROUP=apps] [SERVICE_ACCOUNT_RESOURCES=configmaps] [SERVICE_ACCOUNT_VERBS=get,list,watch] [KAFKA_BROKER_URL=host:port] [DRY_RUN=1] [FORCE=1] [ARGS='...']"; \
+		echo "Usage: make add-service NAME=<slug> [WORKLOAD=knative|deployment] [WORKLOAD_STRATEGY=RollingUpdate|Recreate] [PDB=1|0] [REPLICAS=n] [DISABLE_PDB=1] [REDIS=1|0] [POSTGRES=1|0] [S3=1|0] [KAFKA_PUBLISH=1|0] [KAFKA_SOURCE=1|0] [ENABLE_FLAGGER=1|0] [ENABLE_SERVICE_ACCOUNT=1|0] [SERVICE_ACCOUNT=name] [SERVICE_ACCOUNT_CLUSTER_WIDE=1|0] [SERVICE_ACCOUNT_API_GROUP=group] [SERVICE_ACCOUNT_RESOURCES=csv] [SERVICE_ACCOUNT_VERBS=csv] [KAFKA_BROKER_URL=host:port] [KAFKA_TOPIC=name] [CONSUMER_GROUP=name] [KAFKA_SOURCE_TOPIC=name] [DRY_RUN=1] [FORCE=1] [ARGS='...']"; \
 		exit 2; \
 	fi
 	@if [ ! -f scripts/add-service.sh ]; then \

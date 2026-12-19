@@ -320,6 +320,8 @@ if command -v yq >/dev/null 2>&1; then
 		--enable-service-account \
 		--service-account-resources configmaps,pods \
 		--service-account-verbs get,list,watch \
+		--replicas 3 \
+		--service-account payments-runner \
 		>"$WORKDIR/add-service.log" 2>&1 ||
 		{
 			tail -40 "$WORKDIR/add-service.log" >&2
@@ -344,6 +346,12 @@ if command -v yq >/dev/null 2>&1; then
 		fail "service snapshot did not record workload_strategy_type=Recreate"
 	[[ "$(toml_get "$SERVICE_SNAPSHOT" values workload_pdb_enabled)" == "false" ]] ||
 		fail "service snapshot did not record workload_pdb_enabled=false"
+	[[ "$(toml_get "$SERVICE_SNAPSHOT" values replicas)" == "3" ]] ||
+		fail "service snapshot did not record replicas"
+	[[ "$(toml_get "$SERVICE_SNAPSHOT" values pdb_enabled)" == "false" ]] ||
+		fail "service snapshot did not record pdb_enabled"
+	[[ "$(toml_get "$SERVICE_SNAPSHOT" values service_account)" == "payments-runner" ]] ||
+		fail "service snapshot did not record service_account"
 	[[ "$(toml_get "$SERVICE_SNAPSHOT" values enable_service_account)" == "true" ]] ||
 		fail "service snapshot did not record enable_service_account"
 	[[ "$(toml_get "$SERVICE_SNAPSHOT" values service_account_cluster_wide)" == "false" ]] ||

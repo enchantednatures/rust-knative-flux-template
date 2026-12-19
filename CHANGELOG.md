@@ -90,6 +90,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `add-service.sh` / `make add-service` workload and Kafka options:
+  `--kafka-topic`, `--kafka-consumer-group`, `--kafka-source-topic`
+  (using the topic independently for a Knative KafkaSource, with a sanitised
+  source key and DLQ target), `--replicas` (Deployment replica override for all
+  environments), `--disable-pdb`, and `--service-account` (renders a
+  ServiceAccount and binds the workload pod template via a HelmRelease
+  post-renderer patch). The values are recorded in the new service's
+  `.cargo-generate/values.toml` snapshot so `make template-update` preserves
+  them, and the render-matrix test covers the generated output.
 - Opt-in ServiceAccount/RBAC generation for added services. `make add-service
   NAME=<slug> ENABLE_SERVICE_ACCOUNT=1` (or
   `scripts/add-service.sh --name <slug> --enable-service-account`) writes a

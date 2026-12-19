@@ -45,9 +45,10 @@ these values from the generated project's local manifests:
 | Identity | `service_slug`, `generation_profile`, `db_name`, `project_slug`, `image_registry`, `github_org` |
 | Features | `include_redis`, `include_postgres`, `include_s3`, `kafka_publish`, `kafka_source`, `workload_deployment`, `workload_strategy_type`, `workload_pdb_enabled`, `enable_flagger`, `enable_image_updates` |
 | ServiceAccount/RBAC | `enable_service_account`, `service_account_cluster_wide`, `service_account_api_group`, `service_account_resources`, `service_account_verbs` |
+| Workload options | `replicas`, `pdb_enabled`, `service_account` |
 | Environments | `target_namespace_dev`, `target_namespace_staging`, `target_namespace_prod` |
 | Reused infrastructure | `pg_cluster`, `pg_app_secret`, `pg_ca_secret`, `pg_pooler_host`, `redis_url`, `otel_endpoint` (Redis fields are used only when `include_redis = true`) |
-| Kafka | `kafka_bootstrap_servers`, `kafka_bootstrap_servers_staging`, `kafka_bootstrap_servers_prod`, `kafka_topic`, `kafka_consumer_group` |
+| Kafka | `kafka_bootstrap_servers`, `kafka_bootstrap_servers_staging`, `kafka_bootstrap_servers_prod`, `kafka_topic`, `kafka_consumer_group`, `kafka_source_topic` |
 | Canary gates | `canary_prometheus_url_dev`, `canary_prometheus_url_staging`, `canary_prometheus_url_prod` |
 
 `service_slug` is the kebab-case identity used for every Kubernetes/resource/image
@@ -99,16 +100,27 @@ package. `db_name` must be a PostgreSQL-safe identifier (<= 63 bytes) and must n
 - `generation_profile = "minimal"` prunes `src/handlers/api.rs` and omits the
   OpenAPI/Swagger route and demo `/hello` handler (the minimal workspace has no
   `utoipa`). The wrapper inherits the profile from the platform snapshot.
+- `replicas` (Deployment mode) empty keeps per-env defaults (dev 1, staging 2,
+  prod 3); a positive integer overrides all environments. `pdb_enabled` toggles
+  the PodDisruptionBudget. `service_account` renders a `ServiceAccount` manifest
+  and adds a HelmRelease post-renderer patch that sets `serviceAccountName` on
+  the Knative Service or Deployment pod template (the pinned chart has no
+  per-service serviceAccountName value).
+- `kafka_source_topic` selects the topic consumed by a Knative `KafkaSource`
+  separately from the publisher's `kafka_topic`; empty falls back to
+  `kafka_topic`. The sanitised source topic keys `kafka.sources` and the DLQ
+  Service name `<service>-<key>-dlq`.
 
 ## Deploy file layout
 
 ```text
 deploy/
 ├── base/
-│   ├── kustomization.yaml          # HelmRelease + optional Database/RBAC
+│   ├── kustomization.yaml          # HelmRelease + optional Database/RBAC/ServiceAccount
 │   ├── helmrelease.yaml            # workload kind, env, PG CA, Kafka, flagger, SA
 │   ├── database.yaml.liquid        # include_postgres only
-│   └── rbac.yaml.liquid            # enable_service_account only
+│   ├── rbac.yaml.liquid            # enable_service_account only
+│   └── serviceaccount.yaml.liquid  # service_account only
 ├── overlays/{dev,staging,prod}/
 │   └── kustomization.yaml          # explicit namespace + per-env patches
 └── flux/                           # enable_image_updates only

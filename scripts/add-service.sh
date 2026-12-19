@@ -49,6 +49,16 @@
 #                                 (default: get,list,watch)
 #   --kafka-broker <host:port>    Override the detected broker for all envs
 #                                 (alias: --kafka-broker-url)
+#   --kafka-topic <name>          Kafka topic override (default: <slug>-events)
+#   --kafka-consumer-group <name> Kafka consumer group (default: <slug>-consumers)
+#   --kafka-source-topic <name>   Topic consumed by the Knative KafkaSource
+#                                 (default: the --kafka-topic value)
+#   --replicas <n>                Deployment replica override for all envs
+#                                 (Deployment workloads only)
+#   --disable-pdb                 Do not render a PodDisruptionBudget
+#                                 (Deployment workloads only)
+#   --service-account <name>      Render a ServiceAccount named <name> and bind
+#                                 the workload to it
 #   --probe-cluster               Probe the current cluster read-only (opt-in)
 #   --no-probe                    Compatibility no-op (probing is off by default)
 #   --dry-run                     Print the plan; change nothing
@@ -93,6 +103,12 @@ SERVICE_ACCOUNT_API_GROUP=""
 SERVICE_ACCOUNT_RESOURCES="configmaps"
 SERVICE_ACCOUNT_VERBS="get,list,watch"
 KAFKA_BROKER_OVERRIDE="${KAFKA_BROKER_URL:-}"
+KAFKA_TOPIC_OVERRIDE=""
+KAFKA_CONSUMER_GROUP_OVERRIDE=""
+KAFKA_SOURCE_TOPIC_OVERRIDE=""
+REPLICAS_OVERRIDE=""
+DISABLE_PDB=0
+SERVICE_ACCOUNT=""
 PROBE_CLUSTER=0
 DRY_RUN=0
 FORCE=0
@@ -182,6 +198,28 @@ while [[ $# -gt 0 ]]; do
 			need_value "$1" "${2:-}"; KAFKA_BROKER_OVERRIDE="$REPLY"; shift 2 ;;
 		--kafka-broker=*|--kafka-broker-url=*)
 			KAFKA_BROKER_OVERRIDE="${1#*=}"; shift ;;
+		--kafka-topic)
+			need_value "$1" "${2:-}"; KAFKA_TOPIC_OVERRIDE="$REPLY"; shift 2 ;;
+		--kafka-topic=*)
+			KAFKA_TOPIC_OVERRIDE="${1#*=}"; shift ;;
+		--kafka-consumer-group)
+			need_value "$1" "${2:-}"; KAFKA_CONSUMER_GROUP_OVERRIDE="$REPLY"; shift 2 ;;
+		--kafka-consumer-group=*)
+			KAFKA_CONSUMER_GROUP_OVERRIDE="${1#*=}"; shift ;;
+		--kafka-source-topic)
+			need_value "$1" "${2:-}"; KAFKA_SOURCE_TOPIC_OVERRIDE="$REPLY"; shift 2 ;;
+		--kafka-source-topic=*)
+			KAFKA_SOURCE_TOPIC_OVERRIDE="${1#*=}"; shift ;;
+		--replicas)
+			need_value "$1" "${2:-}"; REPLICAS_OVERRIDE="$REPLY"; shift 2 ;;
+		--replicas=*)
+			REPLICAS_OVERRIDE="${1#*=}"; shift ;;
+		--disable-pdb|--no-pdb)
+			DISABLE_PDB=1; shift ;;
+		--service-account)
+			need_value "$1" "${2:-}"; SERVICE_ACCOUNT="$REPLY"; shift 2 ;;
+		--service-account=*)
+			SERVICE_ACCOUNT="${1#*=}"; shift ;;
 		--probe-cluster)
 			PROBE_CLUSTER=1; shift ;;
 		--no-probe)
@@ -1087,6 +1125,33 @@ case "$DB_NAME" in
 		exit 1 ;;
 esac
 
+validate_kafka_name() {
+	local flag="$1" value="$2" pattern="$3"
+	if (( ${#value} > 249 )) || [[ ! "$value" =~ $pattern ]]; then
+		echo "Error: $flag has an invalid value '$value'" >&2
+		exit 2
+	fi
+}
+if [[ -n "$KAFKA_TOPIC_OVERRIDE" ]]; then
+	validate_kafka_name "--kafka-topic" "$KAFKA_TOPIC_OVERRIDE" '^[A-Za-z0-9][A-Za-z0-9._-]*$'
+fi
+if [[ -n "$KAFKA_SOURCE_TOPIC_OVERRIDE" ]]; then
+	validate_kafka_name "--kafka-source-topic" "$KAFKA_SOURCE_TOPIC_OVERRIDE" '^[A-Za-z0-9][A-Za-z0-9._-]*$'
+fi
+if [[ -n "$KAFKA_CONSUMER_GROUP_OVERRIDE" ]]; then
+	validate_kafka_name "--kafka-consumer-group" "$KAFKA_CONSUMER_GROUP_OVERRIDE" '^[A-Za-z0-9][A-Za-z0-9._:-]*$'
+fi
+if [[ -n "$REPLICAS_OVERRIDE" && ! "$REPLICAS_OVERRIDE" =~ ^[1-9][0-9]*$ ]]; then
+	echo "Error: --replicas must be a positive integer (got '$REPLICAS_OVERRIDE')" >&2
+	exit 2
+fi
+if [[ -n "$SERVICE_ACCOUNT" ]]; then
+	if (( ${#SERVICE_ACCOUNT} > 253 )) || [[ ! "$SERVICE_ACCOUNT" =~ ^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$ ]]; then
+		echo "Error: --service-account must be a lowercase Kubernetes DNS name (got '$SERVICE_ACCOUNT')" >&2
+		exit 2
+	fi
+fi
+
 TARGET_DIR="$ROOT/services/$SLUG"
 if [[ -e "$TARGET_DIR" && ! -d "$TARGET_DIR" ]]; then
 	echo "Error: services/$SLUG exists and is not a directory" >&2
@@ -1232,8 +1297,20 @@ if [[ "$ENABLE_SERVICE_ACCOUNT" == true ]]; then
 	fi
 fi
 
-KAFKA_TOPIC="${SLUG}-events"
-KAFKA_CONSUMER_GROUP="${SLUG}-consumers"
+if [[ "$WORKLOAD_DEPLOYMENT" != true && -n "$REPLICAS_OVERRIDE" ]]; then
+	warn "replicas forced off: --replicas applies to Deployment workloads only"
+	REPLICAS_OVERRIDE=""
+fi
+if [[ "$WORKLOAD_DEPLOYMENT" != true && "$DISABLE_PDB" == 1 ]]; then
+	warn "disable-pdb ignored: PodDisruptionBudgets are rendered for Deployment workloads only"
+	DISABLE_PDB=0
+fi
+
+PDB_ENABLED=true
+[[ "$DISABLE_PDB" == 1 ]] && PDB_ENABLED=false
+KAFKA_TOPIC="${KAFKA_TOPIC_OVERRIDE:-${SLUG}-events}"
+KAFKA_CONSUMER_GROUP="${KAFKA_CONSUMER_GROUP_OVERRIDE:-${SLUG}-consumers}"
+KAFKA_SOURCE_TOPIC="${KAFKA_SOURCE_TOPIC_OVERRIDE:-$KAFKA_TOPIC}"
 
 TOPIC_EXISTS=false
 if [[ -n "$(yq_get "select(.kind == \"HelmRelease\") | .spec.values.kafka.sources.\"$KAFKA_TOPIC\"" "$BASE_HR")" ]]; then
@@ -1488,8 +1565,12 @@ emit service_account_api_group "${SERVICE_ACCOUNT_API_GROUP:-<core>}" "config"
 emit service_account_resources "$SERVICE_ACCOUNT_RESOURCES" "config"
 emit service_account_verbs "$SERVICE_ACCOUNT_VERBS" "config"
 emit enable_image_updates "$IMAGE_UPDATES" "repo"
-emit kafka_topic "$KAFKA_TOPIC" "derived"
-emit kafka_consumer_group "$KAFKA_CONSUMER_GROUP" "derived"
+emit kafka_topic "$KAFKA_TOPIC" "$([[ -n "$KAFKA_TOPIC_OVERRIDE" ]] && echo cli || echo derived)"
+emit kafka_consumer_group "$KAFKA_CONSUMER_GROUP" "$([[ -n "$KAFKA_CONSUMER_GROUP_OVERRIDE" ]] && echo cli || echo derived)"
+emit kafka_source_topic "$KAFKA_SOURCE_TOPIC" "$([[ -n "$KAFKA_SOURCE_TOPIC_OVERRIDE" ]] && echo cli || echo derived)"
+emit replicas "${REPLICAS_OVERRIDE:-<per-env defaults>}" "$([[ -n "$REPLICAS_OVERRIDE" ]] && echo cli || echo default)"
+emit pdb_enabled "$PDB_ENABLED" "$([[ "$DISABLE_PDB" == 1 ]] && echo cli || echo default)"
+emit service_account "${SERVICE_ACCOUNT:-<none>}" "$([[ -n "$SERVICE_ACCOUNT" ]] && echo cli || echo default)"
 echo
 
 echo "== Provenance summary =="
@@ -1644,6 +1725,10 @@ generate_and_register() {
 		toml_str kafka_bootstrap_servers_prod "${KAFKA_PROD:-kafka.prod.svc.cluster.local:9092}"
 		toml_str kafka_topic "$KAFKA_TOPIC"
 		toml_str kafka_consumer_group "$KAFKA_CONSUMER_GROUP"
+		toml_str kafka_source_topic "$KAFKA_SOURCE_TOPIC"
+		toml_str replicas "$REPLICAS_OVERRIDE"
+		printf 'pdb_enabled = %s\n' "$PDB_ENABLED"
+		toml_str service_account "$SERVICE_ACCOUNT"
 		toml_str canary_prometheus_url_dev "$CANARY_DEV"
 		toml_str canary_prometheus_url_staging "$CANARY_STAGING"
 		toml_str canary_prometheus_url_prod "$CANARY_PROD"

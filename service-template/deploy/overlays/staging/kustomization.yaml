@@ -1,4 +1,9 @@
 {% assign service_name = service_slug | replace: "_", "-" %}
+{% assign kafka_source_topic_effective = kafka_source_topic %}
+{% if kafka_source_topic_effective == "" %}
+{% assign kafka_source_topic_effective = kafka_topic %}
+{% endif %}
+{% assign kafka_source_key = kafka_source_topic_effective | downcase | replace: ".", "-" | replace: "_", "-" %}
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 
@@ -27,7 +32,7 @@ patches:
       {% if workload_deployment %}
       - op: replace
         path: /spec/values/services/app/workload/replicas
-        value: 2
+        value: {% if replicas != "" %}{{ replicas }}{% else %}2{% endif %}
       {% else %}
       - op: replace
         path: /spec/values/services/app/scaling
@@ -57,14 +62,14 @@ patches:
 
       {% if kafka_source and workload_deployment == false %}
       - op: replace
-        path: /spec/values/kafka/sources/{{ kafka_topic }}/bootstrapServers
+        path: /spec/values/kafka/sources/{{ kafka_source_key }}/bootstrapServers
         value:
           - "{{ kafka_bootstrap_servers_staging }}"
       - op: replace
-        path: /spec/values/kafka/sources/{{ kafka_topic }}/consumers
+        path: /spec/values/kafka/sources/{{ kafka_source_key }}/consumers
         value: 5
       - op: replace
-        path: /spec/values/kafka/sources/{{ kafka_topic }}/initialOffset
+        path: /spec/values/kafka/sources/{{ kafka_source_key }}/initialOffset
         value: earliest
       {% endif %}
       {% if enable_flagger and workload_deployment == false %}
