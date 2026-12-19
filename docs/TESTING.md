@@ -308,7 +308,7 @@ with the template anymore.
 
 | Layer | Where | What it proves |
 |-------|-------|----------------|
-| Template generation matrix (template repo CI) | `.github/workflows/template-generate-and-validate.yaml` (`generate-and-validate` job) | 12 feature combinations generate, format, lint, and compile |
+| Template generation matrix (template repo CI) | `.github/workflows/template-generate-and-validate.yaml` (`generate-and-validate` job) | Feature/profile combinations generate, format, lint, and compile; the minimal profile also runs its tests |
 | Full-stack validation | same workflow, `full-stack` job | All-features project builds (debug + release), Docker image builds, Helm chart and overlays render, Flux config renders |
 | Live E2E (template repo CI) | `.github/workflows/template-e2e-test.yaml` | Kind + Flux deploy of the generated project, health/event/storage assertions per scenario, plus a 305s SSE stream for Deployment mode |
 | Local smoke | `make local-up` then `make dev-test` | The service runs in a real Kind cluster with the same manifests |

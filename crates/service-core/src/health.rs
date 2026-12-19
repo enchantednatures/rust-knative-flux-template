@@ -12,11 +12,13 @@ use tracing::instrument;
 #[cfg(any(feature = "postgres", feature = "kafka"))]
 {% endif %}
 use tracing::Instrument;
+{%- if generation_profile != "minimal" %}
 use utoipa::ToSchema;
+{%- endif %}
 
 use crate::state::AppState;
 
-#[derive(Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Clone, Serialize, Deserialize{% if generation_profile != "minimal" %}, ToSchema{% endif %})]
 pub struct HealthResponse {
     pub status: String,
 }
@@ -27,6 +29,7 @@ pub struct HealthResponse {
 /// No dependency checks - just confirms the process is running.
 ///
 /// Kubernetes will restart the pod if this fails.
+{%- if generation_profile != "minimal" %}
 #[utoipa::path(
     get,
     path = "/health/live",
@@ -35,6 +38,7 @@ pub struct HealthResponse {
         (status = 200, description = "Service is alive", body = HealthResponse)
     )
 )]
+{%- endif %}
 #[instrument(name = "health.liveness", level = "debug")]
 pub async fn liveness() -> Json<HealthResponse> {
     Json(HealthResponse {
@@ -53,6 +57,7 @@ pub async fn liveness() -> Json<HealthResponse> {
 ///
 /// Kubernetes will remove the pod from Service endpoints if this fails,
 /// but will NOT restart the pod.
+{%- if generation_profile != "minimal" %}
 #[utoipa::path(
     get,
     path = "/health/ready",
@@ -62,6 +67,7 @@ pub async fn liveness() -> Json<HealthResponse> {
         (status = 503, description = "Service unavailable", body = HealthResponse)
     )
 )]
+{%- endif %}
 #[instrument(name = "health.readiness", level = "debug", skip(_state))]
 pub async fn readiness(
     State(_state): State<AppState>,
@@ -170,6 +176,7 @@ pub async fn readiness(
 /// - HTTP request metrics (via tower-http)
 /// - Custom application metrics
 /// - Kafka publish counters/histograms when the `kafka` feature is enabled
+{%- if generation_profile != "minimal" %}
 #[utoipa::path(
     get,
     path = "/metrics",
@@ -178,6 +185,7 @@ pub async fn readiness(
         (status = 200, description = "Prometheus metrics", content_type = "text/plain; version=0.0.4")
     )
 )]
+{%- endif %}
 pub async fn metrics(State(state): State<AppState>) -> impl IntoResponse {
     let metrics_text = state.metrics_handle.render();
 

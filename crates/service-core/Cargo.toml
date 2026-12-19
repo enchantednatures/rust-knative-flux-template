@@ -29,8 +29,11 @@ serde_json = { workspace = true }
 # Configuration
 figment = { workspace = true }
 
+{%- if generation_profile != "minimal" %}
+
 # OpenAPI
 utoipa = { workspace = true }
+{%- endif %}
 
 # Observability - Tracing
 tracing = { workspace = true }

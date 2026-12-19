@@ -1242,6 +1242,14 @@ GitHub event (workflow_dispatch / pull_request / /oc comment)
   absence when the feature is off.
 
 ## Recent Changes
+- minimal-generation-profile: Added the `generation_profile` placeholder
+  (`default` or `minimal`) and `template-values-minimal.toml` preset. Minimal
+  projects omit Pact contract tests, Criterion benches, property tests and
+  `src/handlers/validation.rs`, OpenAPI/Swagger (`utoipa`/`utoipa-swagger-ui`
+  and annotations), and the demo `/hello` handler while retaining health,
+  metrics, tracing, graceful shutdown, config, feature handlers, core tests, and
+  deploy manifests. The default profile output is unchanged; CI renders a
+  `minimal` matrix scenario and runs its generated tests.
 - kyverno-scaling-guardrails: Added the opt-in `feature_kyverno_guardrails`
   prompt (default `false`). The HelmRelease sets `kyverno.enabled` and
   `kyverno.scaling.enabled`; `kyverno_scaling_api_version`

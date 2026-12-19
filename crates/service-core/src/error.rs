@@ -73,7 +73,7 @@ impl From<ValidationErrors> for AppError {
 }
 
 /// Response structure for validation errors
-#[derive(Serialize, utoipa::ToSchema)]
+#[derive(Serialize{% if generation_profile != "minimal" %}, utoipa::ToSchema{% endif %})]
 pub struct ValidationErrorResponse {
     pub error: String,
     pub details: Vec<String>,

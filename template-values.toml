@@ -4,11 +4,13 @@
 #   cargo generate --path . --name my-service --template-values-file template-values.toml
 #
 # Every placeholder is provided explicitly, so cargo-generate never prompts and
-# the command works in a non-interactive shell. For an all-features example see
+# the command works in a non-interactive shell. For the stripped-down minimal
+# profile see `template-values-minimal.toml`; for an all-features example see
 # `ci/template-values-full.toml`.
 [values]
 project_name = "example-app"
 project_author = "Your Name <you@example.com>"
+generation_profile = "default"
 workload_type = "Knative"
 feature_redis = false
 feature_s3 = false

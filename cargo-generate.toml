@@ -24,6 +24,7 @@ ignore = [
   # helper (scripts/update-from-template.sh) does ship.
   "scripts/check-template-values.sh",
   "scripts/test-template-values.sh",
+  "template-values-minimal.toml",
   ".specify",
   "target",
   "generated",
@@ -66,6 +67,11 @@ post = ["post-generate.rhai"]
 [placeholders]
 project_name = { prompt = "Project name", type = "string", default = "example-app" }
 project_author = { prompt = "Project authors", type = "string", default = "Your Name <you@example.com>" }
+# Generation profile. `minimal` omits optional scaffolding (Pact contract tests,
+# Criterion benches, property tests, OpenAPI/Swagger, and the demo `/hello`
+# handler) while keeping health, metrics, tracing, graceful shutdown, config,
+# and the deploy manifests for the selected workload.
+generation_profile = { prompt = "Generation profile", choices = ["default", "minimal"], default = "default", type = "string" }
 
 # Origin of the service sub-template, rendered into `scripts/service-template.env`
 # and consumed by `scripts/add-service.sh`. The defaults point at this
@@ -217,6 +223,15 @@ ignore = [
 [conditional.'!feature_redis']
 ignore = [
   "deploy/dev/infrastructure/redis.yaml",
+]
+
+[conditional.'generation_profile == "minimal"']
+ignore = [
+  "benches",
+  "src/handlers/api.rs",
+  "src/handlers/validation.rs",
+  "tests/contract_tests.rs",
+  "tests/property_tests.rs",
 ]
 
 [conditional.'!feature_s3']

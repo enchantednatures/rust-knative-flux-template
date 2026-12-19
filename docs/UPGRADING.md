@@ -64,10 +64,48 @@ Generate non-interactively from a values file:
 cargo generate --path <template> --name my-service \
   --template-values-file template-values.toml --silent --allow-commands
 
+# Minimal profile (no optional scaffolding; see below)
+cargo generate --path <template> --name my-service \
+  --template-values-file template-values-minimal.toml --silent --allow-commands
+
 # All features; see ci/template-values-full.toml
 cargo generate --path <template> --name my-service \
   --template-values-file ci/template-values-full.toml --silent --allow-commands
 ```
+
+### Minimal Generation Profile
+
+Set the generation profile placeholder to `minimal` (or use the
+`template-values-minimal.toml` values-file preset) for a small event consumer or
+processor with no demo/example scaffolding:
+
+```toml
+[values]
+generation_profile = "minimal"
+```
+
+The default profile (`generation_profile = "default"`) is unchanged. The
+minimal profile **keeps** the core production surface: health endpoints
+(`/health/live`, `/health/ready`), `/metrics`, tracing/observability, graceful
+shutdown, configuration, the CloudEvents sink, feature-gated handlers and
+manifests for selected features/workload, and the deploy manifests for the
+selected workload.
+
+It **omits**:
+
+- Pact contract tests (`tests/contract_tests.rs`, `pact_consumer`,
+  `pact_models`, and the contract-test-only `reqwest` dependency; `reqwest` is
+  kept for Deployment-mode stream tests);
+- Criterion benchmarks (`benches/`, `criterion`, and the `[[bench]]` target);
+- property-based tests (`tests/property_tests.rs`, `proptest`) and the demo
+  validation helpers (`src/handlers/validation.rs`, `regex`, `once_cell`);
+- OpenAPI/Swagger (`utoipa`, `utoipa-swagger-ui`, `ApiDoc`,
+  `/swagger-ui`, `/api-docs/openapi.json`, and the `utoipa` annotations);
+- the demo `/api/v1/hello` handler (`src/handlers/api.rs`, its route and tests).
+
+Core tests (`tests/health_test.rs`, `tests/events_test.rs`,
+`tests/tracing_spans_test.rs`, and feature-gated suites) still run. CI renders
+the minimal profile and runs its tests on every pull request.
 
 ### Finding Latest Version
 

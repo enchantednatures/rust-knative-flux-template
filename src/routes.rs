@@ -12,16 +12,24 @@ use metrics::{counter, histogram};
 use tower_governor::GovernorLayer;
 use tower_governor::governor::GovernorConfigBuilder;
 use tower_http::trace::TraceLayer;
+{%- if generation_profile != "minimal" %}
 use utoipa::OpenApi;
 use utoipa_swagger_ui::SwaggerUi;
+{%- endif %}
 
+{% if generation_profile == "minimal" -%}
+use crate::handlers::{events, health};
+{%- else -%}
 use crate::handlers::{api, events, health};
+{%- endif %}
 {%- if workload_type == "Deployment" %}
 use crate::handlers::stream;
 {%- endif %}
 use crate::middleware::{request_id_middleware, security_headers_middleware};
 use crate::observability;
 use crate::state::AppState;
+
+{%- if generation_profile != "minimal" %}
 
 #[derive(OpenApi)]
 #[openapi(
@@ -77,6 +85,7 @@ use crate::state::AppState;
     )
 )]
 struct ApiDoc;
+{%- endif %}
 
 async fn metrics_middleware(req: Request<Body>, next: Next) -> axum::response::Response {
     let start = Instant::now();
@@ -113,8 +122,10 @@ pub fn create_router(state: AppState) -> Router {
         .route("/metrics", get(health::metrics))
         // Versioned API
         .nest("/api/v1", api_routes)
+        {%- if generation_profile != "minimal" %}
         // OpenAPI documentation
         .merge(SwaggerUi::new("/swagger-ui").url("/api-docs/openapi.json", ApiDoc::openapi()))
+        {%- endif %}
         // Innermost: request counts run inside the HTTP span.
         .layer(axum::middleware::from_fn(metrics_middleware))
         // Security headers run inside the HTTP span as well.
@@ -132,7 +143,9 @@ pub fn create_router(state: AppState) -> Router {
 
 fn api_v1_routes() -> Router<AppState> {
     Router::new()
+        {%- if generation_profile != "minimal" %}
         .route("/hello", get(api::hello))
+        {%- endif %}
         {%- if feature_s3 %}
         .route(
             "/storage/example",

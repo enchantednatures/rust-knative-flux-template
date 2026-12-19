@@ -176,8 +176,20 @@ jobs:
             feature_cron: "true"
             feature_cluster_smoke: "true"
             enable_image_updates: "false"
+          # Minimal generation profile: omits optional scaffolding (Pact,
+          # Criterion, property tests, OpenAPI/Swagger, demo /hello).
+          - scenario: minimal
+            generation_profile: "minimal"
+            feature_s3: "false"
+            feature_kafka: "false"
+            feature_postgres: "false"
+            feature_flagger: "false"
+            event_source_kafka: "false"
+            feature_cron: "false"
+            enable_image_updates: "false"
     env:
       SCENARIO: ${{ matrix.scenario }}
+      GENERATION_PROFILE: ${{ matrix.generation_profile || 'default' }}
 
       WORKLOAD_TYPE: ${{ matrix.workload_type || 'Knative' }}
     steps:
@@ -262,6 +274,7 @@ jobs:
           [values]
           project_name = "${PROJ_NAME}"
           project_author = "CI Bot <ci@github.com>"
+          generation_profile = "${GENERATION_PROFILE}"
           workload_type = "${WORKLOAD_TYPE}"
           TOML_HEADER
 
@@ -489,10 +502,10 @@ jobs:
           assert data["template"].get("version"), "missing [template] version"
           PY
 
-          # Round-trip the snapshot for the two scenarios that cover the most
-          # conditional prompts (Knative + custom scaling, and Deployment).
+          # Round-trip the snapshot for the scenarios that cover the most
+          # conditional prompts (all features, Deployment, and minimal).
           case "${SCENARIO}" in
-            all-features | long-running)
+            all-features | long-running | minimal)
               RT_DIR=$(mktemp -d)
               cargo generate \
                 --path "$TEMPLATE_SRC" \
@@ -525,6 +538,7 @@ jobs:
             scripts/test-namespace-isolation.sh \
             scripts/check-template-values.sh \
             scripts/test-template-values.sh \
+            template-values-minimal.toml \
             generated \
             .github/workflows/dev-setup-validation.yaml \
             .github/workflows/opencode-self.yaml \
@@ -537,6 +551,87 @@ jobs:
           done
           [ "$status" -eq 0 ]
           echo "✓ no template-only artifacts leaked"
+        shell: bash
+
+      - name: Assert minimal profile surface
+        if: matrix.generation_profile == 'minimal'
+        run: |
+          set -euo pipefail
+          cd "$GENERATED_DIR"
+
+          status=0
+          for path in \
+            benches \
+            tests/contract_tests.rs \
+            tests/property_tests.rs \
+            src/handlers/api.rs \
+            src/handlers/validation.rs; do
+            if [ -e "$path" ]; then
+              echo "FAIL: minimal profile shipped optional scaffolding: $path"
+              status=1
+            fi
+          done
+          [ "$status" -eq 0 ]
+
+          for path in \
+            src/main.rs \
+            src/lib.rs \
+            src/routes.rs \
+            src/state.rs \
+            src/handlers/mod.rs \
+            src/handlers/events.rs \
+            tests/health_test.rs \
+            tests/events_test.rs \
+            tests/tracing_spans_test.rs \
+            deploy/base/helmrelease.yaml; do
+            [ -f "$path" ] \
+              || { echo "FAIL: minimal profile omitted core file: $path"; exit 1; }
+          done
+
+          # No demo /hello, OpenAPI/Swagger, Pact, Criterion, or property-test
+          # scaffolding may remain in the minimal source or manifest.
+          ! grep -RInE 'utoipa|SwaggerUi|ApiDoc|/api/v1/hello|/swagger-ui|/api-docs/openapi|handler\.hello|pact_|criterion::|proptest|generation_profile' \
+            src crates tests Cargo.toml \
+            || { echo "FAIL: optional scaffolding leaked into minimal source"; exit 1; }
+          ! grep -nE '^\[\[bench\]\]|^pact_|^criterion|^proptest|^utoipa|^regex =|^once_cell =' Cargo.toml \
+            || { echo "FAIL: optional dependency leaked into minimal Cargo.toml"; exit 1; }
+          ! grep -q '/api/v1/hello\|/swagger-ui\|/api-docs/openapi' README.md \
+            || { echo "FAIL: minimal README documents omitted endpoints"; exit 1; }
+          grep -q '^generation_profile = "minimal"$' .cargo-generate/values.toml \
+            || { echo "FAIL: snapshot does not record generation_profile"; exit 1; }
+          grep -q 'Minimal Profile' README.md \
+            || { echo "FAIL: minimal README does not mention the profile"; exit 1; }
+          grep -q 'health/live' src/routes.rs \
+            || { echo "FAIL: minimal router lost /health/live"; exit 1; }
+          grep -q 'health/ready' src/routes.rs \
+            || { echo "FAIL: minimal router lost /health/ready"; exit 1; }
+          grep -q '"/metrics"' src/routes.rs \
+            || { echo "FAIL: minimal router lost /metrics"; exit 1; }
+          grep -q 'shutdown_signal' src/main.rs \
+            || { echo "FAIL: minimal main lost graceful shutdown"; exit 1; }
+          echo "✓ minimal profile ships only the core surface"
+        shell: bash
+
+      - name: Run generated tests for minimal profile
+        if: matrix.generation_profile == 'minimal'
+        run: |
+          set -euo pipefail
+          cd "$GENERATED_DIR"
+
+          for i in $(seq 1 60); do
+            docker info >/dev/null 2>&1 && break
+            sleep 2
+          done
+          docker info >/dev/null 2>&1
+
+          docker run -d --name redis-minimal -p 6379:6379 redis:7-alpine
+          for i in $(seq 1 30); do
+            docker exec redis-minimal redis-cli ping >/dev/null 2>&1 && break
+            sleep 1
+          done
+          docker exec redis-minimal redis-cli ping
+
+          cargo test --workspace --all-features
         shell: bash
 
       - name: Assert OpenCode files absent when disabled
@@ -2613,6 +2708,7 @@ jobs:
             scripts/test-namespace-isolation.sh \
             scripts/check-template-values.sh \
             scripts/test-template-values.sh \
+            template-values-minimal.toml \
             generated \
             .github/workflows/dev-setup-validation.yaml \
             .github/workflows/opencode-self.yaml \
@@ -2681,6 +2777,7 @@ jobs:
             ci/template-values-full.toml
             scripts/README.md
             template-values.toml
+            template-values-minimal.toml
           )
           failed=0
           for f in "${LEAKS[@]}"; do

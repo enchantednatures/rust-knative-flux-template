@@ -83,6 +83,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Minimal generation profile (`generation_profile = "minimal"`, preset
+  `template-values-minimal.toml`). Minimal projects omit Pact contract tests,
+  Criterion benchmarks, property-based tests and demo validation helpers,
+  OpenAPI/Swagger/The `utoipa` dependencies, and the demo `/api/v1/hello`
+  handler while keeping health endpoints, metrics, tracing, graceful shutdown,
+  configuration, CloudEvents handling, feature-gated endpoints, and deploy
+  manifests. The default profile output is unchanged; CI renders the minimal
+  profile and runs its generated tests. See `docs/UPGRADING.md`.
 - Kyverno scaling guardrails (`feature_kyverno_guardrails`, default `false`).
   The app chart renders three `NamespacedValidatingPolicy` CRs for Knative
   autoscaling annotations, CNPG `instances`, and Dragonfly replicas/PDB. The

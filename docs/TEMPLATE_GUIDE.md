@@ -336,6 +336,30 @@ cargo generate --git https://github.com/your-org/rust-knative-flux-template
 
 ---
 
+## 🪶 Minimal Generation Profile
+
+`generation_profile = "minimal"` (preset: `template-values-minimal.toml`)
+produces a lean service without optional scaffolding while keeping the
+production surface.
+
+- **Kept**: `/health/live`, `/health/ready`, `/metrics`, the CloudEvents sink,
+  tracing/observability, graceful shutdown, configuration, feature-gated
+  handlers/manifests for selected features and workload, core tests
+  (`health_test`, `events_test`, `tracing_spans_test`, plus feature suites), and
+  the deploy manifests for the selected workload.
+- **Omitted**: Pact contract tests and `pact_consumer`/`pact_models` plus the
+  contract-test-only `reqwest`, Criterion benches and `criterion`/`[[bench]]`,
+  property tests and `proptest`, `src/handlers/validation.rs` plus
+  `regex`/`once_cell`, OpenAPI/Swagger (`utoipa`, `utoipa-swagger-ui`,
+  `ApiDoc`, `/swagger-ui`, `/api-docs/openapi.json`, and doc annotations), and
+  the demo `/api/v1/hello` handler (`src/handlers/api.rs`, route, tests).
+- The default profile output is unchanged. The template CI matrix renders a
+  `minimal` scenario, asserts the omitted files/dependencies, and runs the
+  generated tests. `scripts/check-template-values.sh --fix` records the
+  `generation_profile` placeholder in the snapshot list.
+
+---
+
 ## 🧪 Testing the Template
 
 ### 1. Generate Test Project

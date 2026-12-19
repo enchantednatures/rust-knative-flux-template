@@ -62,7 +62,10 @@ A production-ready Rust microservice for {% if workload_type == "Deployment" %}l
 {%- if feature_cluster_smoke %}
 - 🩺 **Post-Deploy Smoke Tests**: CI verifies the live {% if workload_type == "Deployment" %}Deployment{% else %}revision{% endif %} and endpoints after merge
 {%- endif %}
-- 🧪 **Tested**: Unit, contract, and integration tests wired into CI
+{%- if generation_profile == "minimal" %}
+- 🪶 **Minimal Profile**: optional scaffolding omitted (no Pact contract tests, Criterion benches, property tests, OpenAPI/Swagger, or demo `/hello` handler)
+{%- endif %}
+- 🧪 **Tested**: {% if generation_profile == "minimal" %}Unit and integration tests{% else %}Unit, contract, and integration tests{% endif %} wired into CI
 - 📝 **Type-Safe**: Rust 2024 edition with strict compiler checks
 - ⚡ **Fast**: Built on the Tokio async runtime
 
@@ -381,7 +384,9 @@ troubleshooting.
 │   ├── routes.rs           # Router, rate limiting, middleware
 │   ├── middleware/         # Request ID and security headers
 │   └── handlers/
+{%- if generation_profile != "minimal" %}
 │       ├── api.rs          # Versioned API handlers
+{%- endif %}
 │       ├── events.rs       # CloudEvents sink
 │       ├── health.rs       # /health/* and /metrics
 {%- if feature_s3 %}
@@ -503,9 +508,11 @@ environment does not deploy Redis. Regenerate with `feature_redis=true` to opt i
 | `GET /health/ready` | Readiness probe ({% if feature_redis %}Redis{% if feature_postgres %}, {% endif %}{% endif %}{% if feature_postgres %}PostgreSQL{% endif %}{% unless feature_redis or feature_postgres %}no external dependencies{% endunless %}) |
 | `GET /metrics` | Prometheus metrics |
 | `GET /` (POST for CloudEvents) | CloudEvents sink |
+{%- if generation_profile != "minimal" %}
 | `GET /api/v1/hello` | Example handler |
 | `GET /swagger-ui` | OpenAPI UI |
 | `GET /api-docs/openapi.json` | OpenAPI document |
+{%- endif %}
 
 {% if workload_type == "Deployment" or feature_postgres or feature_kafka %}
 Additional endpoints:
@@ -532,7 +539,9 @@ cargo fmt --all                 # format
 cargo clippy --all-targets --all-features -- -D warnings
 cargo test                      # unit + integration tests
 cargo test --all-features
+{%- if generation_profile != "minimal" %}
 cargo bench                     # criterion benchmarks
+{%- endif %}
 ```
 
 CI runs the same commands for the all-features project, plus a release-profile
@@ -553,6 +562,14 @@ Kubernetes probes are configured by the chart in both workload modes. The
 Kellnr token is a BuildKit secret and is never written into an image layer.
 
 ## Updating from the Template
+
+{%- if generation_profile == "minimal" %}
+
+This project was generated with the `minimal` profile: health endpoints, metrics,
+tracing, graceful shutdown, configuration, and the deploy manifests for the
+selected workload are included, while Pact contract tests, Criterion benchmarks,
+property-based tests, OpenAPI/Swagger, and the demo `/hello` handler are omitted.
+{%- endif %}
 
 The answers used to generate this project are recorded in
 `.cargo-generate/values.toml` (commit it), and every service records its own in

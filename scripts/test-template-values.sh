@@ -173,6 +173,7 @@ cat >"$NOTIFY_VALUES" <<'TOML'
 [values]
 project_name = "notify-app"
 project_author = "Template Values Test <test@example.com>"
+generation_profile = "default"
 workload_type = "Knative"
 feature_s3 = true
 feature_postgres = false

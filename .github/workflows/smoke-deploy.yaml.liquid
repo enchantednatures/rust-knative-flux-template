@@ -321,7 +321,9 @@ jobs:
           echo ""
           check "liveness  /health/live"  probe /health/live
           check "readiness /health/ready" probe /health/ready
+          {% if generation_profile != "minimal" %}
           check "hello     /api/v1/hello" probe /api/v1/hello
+          {% endif %}
 
           echo ""
           # Capture first: 'probe /metrics | grep -q' makes curl die on SIGPIPE
