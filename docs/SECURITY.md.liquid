@@ -264,6 +264,20 @@ roleRef:
   apiGroup: rbac.authorization.k8s.io
 ```
 
+**Attach the ServiceAccount to the workload** (both Knative Service and
+Deployment workloads) via the chart value:
+
+```yaml
+services:
+  app:
+    serviceAccountName: {{ project_name }}
+```
+
+The chart does not create the ServiceAccount or RBAC resources; it only sets
+`spec.template.spec.serviceAccountName` on the rendered workload. Omit the value
+to keep the default ServiceAccount. If you generate a service-scoped
+ServiceAccount/RBAC, set this value to that generated ServiceAccount's name.
+
 ### Pod Security Standards
 
 **Baseline Profile**:

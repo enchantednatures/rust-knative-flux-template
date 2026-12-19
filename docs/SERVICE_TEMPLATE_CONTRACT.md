@@ -188,6 +188,12 @@ Marker contract (in each service HelmRelease):
   renders `apps/v1 Deployment` + core `v1 Service` + optional
   `PodDisruptionBudget` and emits no `autoscaling.knative.dev` annotations or
   HPA.
+- The platform wrapper chart supports `services.<key>.serviceAccountName` for
+  both workload types, setting `spec.template.spec.serviceAccountName` on the
+  workload pod template. It defaults to empty (no field rendered, so the default
+  ServiceAccount is used) and the chart does not create ServiceAccount/RBAC
+  objects. Use this value instead of a HelmRelease `postRenderers` patch when a
+  generated ServiceAccount is attached to an added service.
 - `flagger.enabled` is Knative-only; the chart fails closed for a Deployment.
 - `kafka.sources.*.sink` must reference a Knative service; the chart fails
   closed for a Deployment sink.

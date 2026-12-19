@@ -1242,6 +1242,15 @@ GitHub event (workflow_dispatch / pull_request / /oc comment)
   absence when the feature is off.
 
 ## Recent Changes
+- chart-service-account-name: Added the `services.<key>.serviceAccountName`
+  value to the local wrapper chart (`deploy/chart/templates/common.yaml`). It
+  injects `spec.template.spec.serviceAccountName` into the rendered Knative
+  Service or Deployment workload, validates the value, and leaves the ksvc
+  library output unchanged when unset. The chart does not create ServiceAccount
+  or RBAC objects. Documented the value and its interaction with existing or
+  generated ServiceAccounts across DEPLOYMENT, LONG_RUNNING_WORKLOADS, SECURITY,
+  and SERVICE_TEMPLATE_CONTRACT, and added CI render assertions for both
+  workload types.
 - manage-namespace-overlay-option: Added the `manage_namespace` generation
   prompt (default `true`). With `false`, `deploy/overlays/{dev,staging,prod}/namespace.yaml`
   is conditionally ignored and the overlay resource reference is dropped, so no

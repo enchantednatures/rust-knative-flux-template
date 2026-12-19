@@ -103,6 +103,9 @@ image updates are enabled. No per-service `ImageUpdateAutomation` is rendered.
   cannot consume through a KafkaSource.
 - Deployment exposure follows the chart's `service.type` (ClusterIP by default;
   LoadBalancer/NodePort supported by the chart). No Knative URL/ingress is synthesized.
+- `services.app.serviceAccountName` is supported by the local wrapper chart for
+  both workload types; unset means the default ServiceAccount, and the chart
+  does not create ServiceAccount/RBAC resources.
 
 ## Hooks
 

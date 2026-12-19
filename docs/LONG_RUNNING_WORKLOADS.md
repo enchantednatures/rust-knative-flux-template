@@ -79,6 +79,22 @@ Set `workload_session_affinity = "ClientIP"` if WebSocket sessions keep state in
 the pod. The chart renders a 10800-second client-IP affinity timeout. For
 stateless SSE, leave it as `None`.
 
+### ServiceAccount
+
+Set `services.app.serviceAccountName` to run the Deployment pods under an
+existing ServiceAccount:
+
+```yaml
+services:
+  app:
+    serviceAccountName: "{{ project_name | replace: "_", "-" }}-sa"
+```
+
+The wrapper chart injects it as `spec.template.spec.serviceAccountName` on the
+Deployment (and on the Knative Service in Knative mode). Leaving it unset
+preserves the default namespace ServiceAccount. The chart does not create the
+ServiceAccount or its RBAC; create those manifests separately.
+
 ## Exposing the service
 
 The Service is `ClusterIP` by default. Choose one:
