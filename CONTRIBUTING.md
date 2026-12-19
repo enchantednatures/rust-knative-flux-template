@@ -20,7 +20,7 @@ rustup show
 
 # Generate a project with every feature enabled and build it
 ./scripts/generate-project.sh --path . --name scratch \
-  --template-values-file ci/template-values-full.toml --allow-commands
+  --values-file ci/template-values-full.toml --allow-commands
 cd scratch && cargo fmt --all -- --check && cargo clippy --all-targets --all-features -- -D warnings && cargo test
 ```
 
@@ -32,6 +32,9 @@ installs the same pinned 0.25.1 version through
 `scripts/install-cargo-generate.sh`. The generated project gets `make
 bootstrap-cargo-generate` and `make check-cargo-generate` targets backed by the
 same scripts; its README documents the step.
+All non-interactive generation uses `--values-file` with a TOML `[values]`
+table; see [`docs/GENERATION.md`](./docs/GENERATION.md) for the pinned/minimum
+CLI versions, values-file format, and migration note for the old flag spelling.
 
 Detailed project-level workflow: [`docs/CONTRIBUTING.md`](./docs/CONTRIBUTING.md).
 Local environment: [`docs/DEVELOPMENT.md`](./docs/DEVELOPMENT.md).

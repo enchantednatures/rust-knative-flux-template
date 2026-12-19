@@ -394,7 +394,7 @@ jobs:
 
                      cargo generate --path . \
             --name "${PROJECT_NAME}" \
-            --template-values-file template-values.toml \
+            --values-file template-values.toml \
             --silent \
             --allow-commands
                      # Move generated project to expected location

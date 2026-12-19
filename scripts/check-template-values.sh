@@ -38,6 +38,7 @@ exec python3 - "$ROOT" "$MODE" <<'PY'
 import pathlib
 import re
 import sys
+import tomllib
 
 root = pathlib.Path(sys.argv[1])
 fix = sys.argv[2] == "--fix"
@@ -118,6 +119,57 @@ if dataflow_section:
         dataflow_version = dataflow_version_match.group(1)
 
 problems: list[str] = []
+guard_problems: list[str] = []
+
+# Standardized values-file flag and format (docs/GENERATION.md): checked-in
+# presets must be TOML with a [values] table, and active docs/workflows/scripts
+# must not use the legacy --template-values-file flag spelling.
+for rel in ("template-values.toml", "ci/template-values-full.toml"):
+    path = root / rel
+    if not path.is_file():
+        guard_problems.append(f"{rel} is missing")
+        continue
+    try:
+        data = tomllib.loads(path.read_text(encoding="utf-8"))
+    except tomllib.TOMLDecodeError as exc:
+        guard_problems.append(f"{rel} is not valid TOML: {exc}")
+        continue
+    values_table = data.get("values")
+    if not isinstance(values_table, dict) or not values_table:
+        guard_problems.append(f"{rel} must contain a non-empty [values] table")
+
+legacy_flag = "--" + "template-values-file"
+legacy_allowed = {
+    "docs/GENERATION.md",
+    "CHANGELOG.md",
+    "scripts/check-template-values.sh",
+}
+for path in sorted(root.rglob("*")):
+    if not path.is_file():
+        continue
+    rel_path = path.relative_to(root)
+    if any(part in {".git", "target", "generated", "specs"} for part in rel_path.parts):
+        continue
+    rel = rel_path.as_posix()
+    if rel in legacy_allowed:
+        continue
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (UnicodeDecodeError, OSError):
+        continue
+    if legacy_flag in text:
+        guard_problems.append(
+            f"{rel} uses legacy {legacy_flag}; use --values-file instead"
+        )
+
+if guard_problems:
+    for problem in guard_problems:
+        print(f"✗ {problem}", file=sys.stderr)
+    print(
+        "\nUse --values-file with a TOML [values] file; see docs/GENERATION.md.",
+        file=sys.stderr,
+    )
+    sys.exit(1)
 
 missing = [name for name in placeholders if name not in hook_names]
 extra = [name for name in hook_names if name not in placeholders]
@@ -247,4 +299,5 @@ print(
     f"✓ generation inputs snapshot: {len(placeholders)} placeholders, "
     f"template version {template_version}"
 )
+print("✓ values-file invocation: --values-file with TOML [values] presets")
 PY

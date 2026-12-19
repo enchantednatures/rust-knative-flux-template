@@ -269,7 +269,7 @@ gen_platform() {
 	rm -rf "$dest"
 	mkdir -p "$dest"
 	if ! cargo generate --path "$PLATFORM_TEMPLATE" --name "$name" --init \
-		--template-values-file "$values" --destination "$dest" --silent \
+		--values-file "$values" --destination "$dest" --silent \
 		>"$log" 2>&1; then
 		tail -40 "$log" >&2
 		die "platform generation failed for $name"
@@ -283,7 +283,7 @@ gen_service() {
 	rm -rf "$dest"
 	mkdir -p "$dest"
 	if ! cargo generate --path "$TEMPLATE_PATH" --name "$svc_slug" --init \
-		--template-values-file "$values" --destination "$dest" --silent \
+		--values-file "$values" --destination "$dest" --silent \
 		>"$log" 2>&1; then
 		tail -40 "$log" >&2
 		die "service generation failed for $dir_name"

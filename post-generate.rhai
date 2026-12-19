@@ -276,7 +276,7 @@ try {
             } else if kind == "string" {
                 lines.push(name + " = \"" + template_values_escape(value.to_string()) + "\"");
             } else if kind == "array" {
-                // `choices` is not enforced for `--template-values-file`, and
+                // `choices` is not enforced for `--values-file`, and
                 // `make template-update` replays this file, so arrays must be
                 // recorded or the re-render silently falls back to the default.
                 let rendered = "";

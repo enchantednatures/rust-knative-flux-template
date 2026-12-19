@@ -40,6 +40,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   warnings (default features and `--all-features`) and self-tests against a
   known-unused path dependency so an older toolchain cannot silently disable
   the gate. Generated CI and the template validation workflow run it.
+- Generated projects, CI workflows, scripts, and docs now standardize on the
+  pinned `cargo-generate` `0.25.1` CLI (minimum supported: `0.23.14`) and the
+  `--values-file` flag with TOML `[values]` files for every non-interactive
+  invocation. `docs/GENERATION.md` is the central reference and explains the
+  legacy flag alias and the stale `--help` `key=value` wording;
+  `scripts/check-template-values.sh` guards checked-in values files and rejects
+  the legacy flag in active docs/workflows/scripts.
 - `axum-cloudevents` is consumed from the public
   [`enchantednatures/axum-cloudevents`](https://github.com/enchantednatures/axum-cloudevents)
   git repository at tag `v0.1.2` instead of the private Kellnr registry. The

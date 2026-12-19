@@ -99,6 +99,8 @@ which downloads the checksum-verified release binary (or falls back to an exact
 `cargo install`). Both template-update and add-service run the preflight check
 and fail fast with the bootstrap command when `cargo-generate` is missing or
 older than 0.23.14.
+Non-interactive generation uses `--values-file` with a TOML `[values]` table;
+see `docs/GENERATION.md` for the format and migration note.
 
 `axum-cloudevents` is fetched from the public
 [`enchantednatures/axum-cloudevents`](https://github.com/enchantednatures/axum-cloudevents)
@@ -613,8 +615,8 @@ upstream changes are both preserved; conflicts are left in the files with
 (pinned tested version: 0.25.1; install it with `make bootstrap-cargo-generate`
 if needed). `make template-update` runs the version preflight before rendering,
 and `make check-cargo-generate` reports the installed version. See
-`docs/UPGRADING.md` for the full flow and limits.
-
+`docs/UPGRADING.md` for the full flow and limits. and uses the standard `--values-file` flag with TOML `[values]` files
+(see `docs/GENERATION.md`). See `docs/UPGRADING.md` for the full flow and limits.
 > **Note on explicit overlay namespaces:** template updates remove the old
 > global `namespace:` transformer from `deploy/overlays/*/kustomization.yaml`.
 > App-scoped resources declare `metadata.namespace` explicitly, and
@@ -679,7 +681,7 @@ mkdir -p services/orders-api
 cargo generate --git {{ template_repo_url }} service-template \
   --name orders-api \
   --init \
-  --template-values-file /tmp/orders-api-values.toml \
+  --values-file /tmp/orders-api-values.toml \
   --destination services/orders-api
 ```
 
@@ -712,7 +714,9 @@ in the service snapshot and survive `make template-update`. See
 [docs/SERVICE_TEMPLATE.md](docs/SERVICE_TEMPLATE.md#script-options).
 
 See [docs/SERVICE_TEMPLATE.md](docs/SERVICE_TEMPLATE.md) for the full invocation
-contract, template values, workload/feature matrix, and limitations.
+contract, template values, workload/feature matrix, and limitations, and
+[docs/GENERATION.md](docs/GENERATION.md) for the standardized `--values-file` flag
+and values-file format.
 
 ### Timely Dataflow services
 

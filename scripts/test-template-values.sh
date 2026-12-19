@@ -22,8 +22,10 @@
 #   KEEP_WORKDIR=1   Keep the fixture directory after the run
 #   TEMPLATE_PATH    Template root under test (default: this repository)
 #
-# Requires: bash, git, cargo-generate >= 0.23.14, python3, yq v4 (service part),
-# rustfmt (the post-generation hook formats the generated project).
+# Requires: bash, git, cargo-generate >= 0.23.14 (pinned: 0.25.1), python3,
+# yq v4 (service part), rustfmt (the post-generation hook formats the generated
+# project). Every invocation uses `--values-file` with TOML [values] files (see
+# docs/GENERATION.md).
 
 set -euo pipefail
 
@@ -116,7 +118,7 @@ GEN_DIR="$WORKDIR/generated"
 mkdir -p "$GEN_DIR"
 if ! cargo generate --path "$TEMPLATE_SRC" \
 	--name "$PROJECT_INPUT" \
-	--template-values-file "$LEAN_VALUES" \
+	--values-file "$LEAN_VALUES" \
 	--silent --allow-commands \
 	--destination "$GEN_DIR" >"$WORKDIR/generate.log" 2>&1; then
 	tail -40 "$WORKDIR/generate.log" >&2
@@ -156,7 +158,7 @@ ROUNDTRIP="$WORKDIR/roundtrip"
 mkdir -p "$ROUNDTRIP"
 if ! cargo generate --path "$TEMPLATE_SRC" \
 	--name "$PROJECT_INPUT" \
-	--template-values-file "$SNAPSHOT" \
+	--values-file "$SNAPSHOT" \
 	--silent --allow-commands \
 	--destination "$ROUNDTRIP" >"$WORKDIR/roundtrip.log" 2>&1; then
 	tail -40 "$WORKDIR/roundtrip.log" >&2
@@ -217,7 +219,7 @@ NOTIFY_DIR="$WORKDIR/generated-notify"
 mkdir -p "$NOTIFY_DIR"
 if ! cargo generate --path "$TEMPLATE_SRC" \
 	--name "notify-app" \
-	--template-values-file "$NOTIFY_VALUES" \
+	--values-file "$NOTIFY_VALUES" \
 	--silent --allow-commands \
 	--destination "$NOTIFY_DIR" >"$WORKDIR/generate-notify.log" 2>&1; then
 	tail -40 "$WORKDIR/generate-notify.log" >&2
@@ -236,7 +238,7 @@ NOTIFY_ROUNDTRIP="$WORKDIR/roundtrip-notify"
 mkdir -p "$NOTIFY_ROUNDTRIP"
 if ! cargo generate --path "$TEMPLATE_SRC" \
 	--name "notify-app" \
-	--template-values-file "$NOTIFY_SNAPSHOT" \
+	--values-file "$NOTIFY_SNAPSHOT" \
 	--silent --allow-commands \
 	--destination "$NOTIFY_ROUNDTRIP" >"$WORKDIR/roundtrip-notify.log" 2>&1; then
 	tail -40 "$WORKDIR/roundtrip-notify.log" >&2
@@ -380,7 +382,7 @@ if command -v yq >/dev/null 2>&1; then
 	mkdir -p "$SERVICE_ROUNDTRIP"
 	cargo generate --path "$TEMPLATE_SRC" service-template \
 		--name payments-api --init \
-		--template-values-file "$SERVICE_SNAPSHOT" \
+		--values-file "$SERVICE_SNAPSHOT" \
 		--silent --destination "$SERVICE_ROUNDTRIP" \
 		>"$WORKDIR/service-roundtrip.log" 2>&1 ||
 		{
@@ -406,7 +408,7 @@ if [[ -f "$MINIMAL_VALUES" ]] && command -v yq >/dev/null 2>&1; then
 	mkdir -p "$MINIMAL_DIR"
 	if ! cargo generate --path "$TEMPLATE_SRC" \
 		--name "minimal-app" \
-		--template-values-file "$MINIMAL_VALUES" \
+		--values-file "$MINIMAL_VALUES" \
 		--silent --allow-commands \
 		--destination "$MINIMAL_DIR" >"$WORKDIR/generate-minimal.log" 2>&1; then
 		tail -40 "$WORKDIR/generate-minimal.log" >&2

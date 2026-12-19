@@ -5,7 +5,7 @@
 #
 #   cargo generate --git <repo> dataflow-template \
 #     --name <service-slug> --init \
-#     --template-values-file <values.toml> \
+#     --values-file <values.toml> \
 #     --destination <workspace>/services/<service-slug>
 #
 # Do NOT add `[template] sub_templates` anywhere: cargo-generate 0.23.x turns

@@ -454,7 +454,7 @@ jobs:
           cargo generate \
             --path "$TEMPLATE_SRC" \
             --name "$PROJ_NAME" \
-            --template-values-file "$TEMP_DIR/template-values.toml" \
+            --values-file "$TEMP_DIR/template-values.toml" \
             --destination "$TEMP_DIR" \
             --silent \
             --allow-commands
@@ -526,7 +526,7 @@ jobs:
               cargo generate \
                 --path "$TEMPLATE_SRC" \
                 --name "$PROJ_NAME" \
-                --template-values-file "$GENERATED_DIR/.cargo-generate/values.toml" \
+                --values-file "$GENERATED_DIR/.cargo-generate/values.toml" \
                 --destination "$RT_DIR" \
                 --silent \
                 --allow-commands
@@ -1371,7 +1371,7 @@ jobs:
           cargo generate \
             --path "$SINGLETON_TEMPLATE_SRC" \
             --name "$PROJECT_NAME" \
-            --template-values-file "$SINGLETON_VALUES" \
+            --values-file "$SINGLETON_VALUES" \
             --destination "$SINGLETON_DEST" \
             --silent \
             --allow-commands
@@ -1444,7 +1444,7 @@ jobs:
           cargo generate \
             --path "$SINGLETON_TEMPLATE_SRC" \
             --name "$PROJECT_NAME" \
-            --template-values-file "$MULTI_VALUES" \
+            --values-file "$MULTI_VALUES" \
             --destination "$MULTI_DEST" \
             --silent \
             --allow-commands
@@ -1576,7 +1576,7 @@ jobs:
               fi
             } > "$values"
             cargo generate --path "$TEMPLATE_SRC" --name "$name" \
-              --template-values-file "$values" \
+              --values-file "$values" \
               --destination "$dir" --silent --allow-commands \
               >"$dir/generate.log" 2>&1 || { tail -40 "$dir/generate.log" >&2; return 1; }
             GENERATED_RESULT="$dir/$name"
@@ -1747,7 +1747,7 @@ jobs:
           cargo generate \
             --path "$TEMPLATE_SRC" \
             --name "marrakesh" \
-            --template-values-file "$TEMP_DIR/template-values.toml" \
+            --values-file "$TEMP_DIR/template-values.toml" \
             --destination "$TEMP_DIR" \
             --silent \
             --allow-commands
@@ -2052,7 +2052,7 @@ jobs:
           cargo generate \
             --path "$TEMPLATE_SRC" \
             --name "marrakesh" \
-            --template-values-file "$TEMP_DIR/template-values.toml" \
+            --values-file "$TEMP_DIR/template-values.toml" \
             --destination "$TEMP_DIR" \
             --silent \
             --allow-commands
@@ -2196,7 +2196,7 @@ jobs:
           cargo generate \
             --path "$TEMPLATE_SRC" \
             --name "marrakesh-all-events" \
-            --template-values-file "$TEMP_DIR/template-values.toml" \
+            --values-file "$TEMP_DIR/template-values.toml" \
             --destination "$TEMP_DIR" \
             --silent \
             --allow-commands
@@ -2490,7 +2490,7 @@ jobs:
           cargo generate \
             --path "$TEMPLATE_SRC" \
             --name "test-app-full" \
-            --template-values-file "$GITHUB_WORKSPACE/ci/template-values-full.toml" \
+            --values-file "$GITHUB_WORKSPACE/ci/template-values-full.toml" \
             --destination "$TEMP_DIR" \
             --silent \
             --allow-commands
@@ -2996,7 +2996,7 @@ jobs:
           cargo generate \
             --path "$TEMPLATE_SRC" \
             --name "test-app-full" \
-            --template-values-file "$GITHUB_WORKSPACE/ci/template-values-full.toml" \
+            --values-file "$GITHUB_WORKSPACE/ci/template-values-full.toml" \
             --destination "$TEMP_DIR" \
             --silent \
             --allow-commands
@@ -3112,7 +3112,7 @@ jobs:
           cargo generate \
             --path "$TEMPLATE_SRC" \
             --name "test-bucket-events" \
-            --template-values-file "$TEMP_DIR/template-values.toml" \
+            --values-file "$TEMP_DIR/template-values.toml" \
             --destination "$TEMP_DIR" \
             --silent \
             --allow-commands

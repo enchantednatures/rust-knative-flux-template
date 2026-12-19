@@ -16,7 +16,7 @@ The supported invocation (proved in `.omo/evidence/task-1-service-template.md`) 
 cargo generate --git <template-repo> service-template \
   --name <service-slug> \
   --init \
-  --template-values-file <values.toml> \
+  --values-file <values.toml> \
   --destination <workspace>/services/<service-slug>
 ```
 
@@ -24,8 +24,8 @@ Notes:
 
 - `<workspace>/services/<service-slug>` **must already exist** (`mkdir -p` first).
 - `--init` writes directly into the destination and does not create a nested `.git`.
-- The values file must be a TOML file with a `[values]` table
-  (`--template-values-file` and `--values-file` are the same option).
+- The values file must be a TOML file with a `[values]` table; the CLI flag is
+  `--values-file` (see [`docs/GENERATION.md`](../docs/GENERATION.md)).
 - Every placeholder must be present in the values file for non-interactive runs;
   defaults only apply in `--silent` mode. `scripts/add-service.sh` supplies all of them.
 - Never invoke `cargo generate` at the template root without the positional

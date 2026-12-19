@@ -8,7 +8,7 @@
 #
 # Example:
 #   scripts/generate-project.sh --path . --name scratch \
-#     --template-values-file ci/template-values-full.toml --allow-commands
+#     --values-file ci/template-values-full.toml --allow-commands
 
 set -euo pipefail
 

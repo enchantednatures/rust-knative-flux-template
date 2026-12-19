@@ -87,7 +87,7 @@ GEN_DIR="$WORKDIR/generated"
 PROJECT="$GEN_DIR/ns-isolation"
 mkdir -p "$PROJECT"
 if ! cargo generate --path "$TEMPLATE_SRC" --name ns-isolation --init \
-	--template-values-file "$VALUES" --destination "$PROJECT" \
+	--values-file "$VALUES" --destination "$PROJECT" \
 	--silent --allow-commands >"$WORKDIR/generate.log" 2>&1; then
 	tail -40 "$WORKDIR/generate.log" >&2
 	fail "project generation failed"

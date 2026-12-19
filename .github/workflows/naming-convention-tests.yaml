@@ -116,7 +116,7 @@ jobs:
           cargo generate \
             --path "$TEMPLATE_SRC" \
             --name "${{ matrix.project_name }}" \
-            --template-values-file template-values.toml \
+            --values-file template-values.toml \
             --silent \
             --allow-commands
 

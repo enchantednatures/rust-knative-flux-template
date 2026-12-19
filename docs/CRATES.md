@@ -32,9 +32,12 @@ HTTPS without credentials.
 
    ```bash
    cargo generate --path . --name scratch \
-     --template-values-file ci/template-values-full.toml --allow-commands
+     --values-file ci/template-values-full.toml --allow-commands
    cd scratch && cargo update -p axum-cloudevents
    ```
+
+   Values-file flag and format are standardized in
+   [docs/GENERATION.md](GENERATION.md).
 
 3. Run `cargo fmt --all -- --check`, `cargo clippy`, and `cargo test`.
 
