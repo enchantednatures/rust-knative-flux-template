@@ -118,9 +118,17 @@ result into the checkout. Preview by default; `--apply` writes it. Driven by the
   version constants match `cargo-generate.toml`; checked-in presets supply every
   active placeholder with valid types/choices/regexes; checked-in values files
   use the TOML `[values]` format and no active docs/workflows/scripts use the
-  legacy values-file flag; `--values <file>` checks one values file; `--fix`
+  legacy values-file flag; every `presets/*.toml` uses known/valid placeholders
+  and active conditionals; `--values <file>` checks one values file; `--fix`
   regenerates the hook list/version.
 - `test-template-values.sh` — end-to-end test for the snapshot and update flow.
+- `test-presets.sh` — renders every committed preset with `--silent` and
+  asserts its feature/workload file surface (and no Knative-only resources in
+  Deployment presets).
+- `generate-from-preset.sh` — thin wrapper that maps a preset name to
+  `presets/<name>.toml`, overrides `project_name`, and runs
+  `cargo generate --silent --allow-commands`. See `CONTRIBUTING.md` and
+  `docs/TEMPLATE_GUIDE.md` for usage.
 
 ### Development Scripts
 

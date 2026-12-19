@@ -131,6 +131,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Tested generation presets (`presets/minimal.toml`,
+  `presets/knative-kafka.toml`, `presets/deployment-kafka.toml`) for
+  non-interactive project creation. Use
+  `scripts/generate-from-preset.sh <preset> <project-name>` to render
+  `presets/<preset>.toml` with `--values-file` and override `project_name`;
+  direct `cargo generate --values-file presets/<preset>.toml` works too.
+  Presets are template-authoring inputs and do not ship to generated projects.
+  `scripts/check-template-values.sh` validates preset keys, types, choices,
+  active conditionals, and conditions against `cargo-generate.toml`, while
+  `scripts/test-presets.sh` renders every preset silently in CI and asserts
+  expected feature files plus the absence of Knative-only resources in
+  Deployment presets. Documented in `CONTRIBUTING.md` and `docs/TEMPLATE_GUIDE.md`.
 - Pinned `cargo-generate` tooling. `scripts/cargo-generate-version.sh` is the
   single source of truth for the exact tested version (0.25.1) and template
   minimum (0.23.14). `scripts/install-cargo-generate.sh` installs the exact
@@ -200,8 +212,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   generated overlays apply no Namespace resource or namespace-level metadata,
   so a cluster-managed namespace is never clobbered. App resources keep their explicit `namespace:
   {{ target_namespace }}` declarations.
-  `manage_namespace = true` preserves the previous output.
-- Generation-input snapshots. Every generated project records its answers in
+  `manage_namespace = true` preserves the previous output.- Generation-input snapshots. Every generated project records its answers in
   `.cargo-generate/values.toml` (hook-written, committed) and every service added
   with `make add-service` records its own in
   `services/<slug>/.cargo-generate/values.toml`. `make template-update`

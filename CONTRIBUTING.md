@@ -18,7 +18,10 @@ rustup show
 # Install the pinned cargo-generate CLI (0.25.1; minimum 0.23.14)
 ./scripts/install-cargo-generate.sh
 
-# Generate a project with every feature enabled and build it
+# Generate a project from a committed preset (non-interactive)
+./scripts/generate-from-preset.sh minimal preset-scratch
+
+# Or generate a project with every feature enabled and build it
 ./scripts/generate-project.sh --path . --name scratch \
   --values-file ci/template-values-full.toml --allow-commands
 cd scratch && cargo fmt --all -- --check && cargo clippy --all-targets --all-features -- -D warnings && cargo test
@@ -37,6 +40,41 @@ All non-interactive generation uses `--values-file` with a TOML `[values]`
 table; see [`docs/GENERATION.md`](./docs/GENERATION.md) for the values-file
 format and migration note for the old flag spelling.
 
+## Generation presets
+
+The template ships tested presets for common architectures:
+
+| Preset | Workload | Includes |
+|--------|----------|----------|
+| `minimal` | Knative | No optional infrastructure features |
+| `knative-kafka` | Knative | Kafka publishing + Kafka event source (external broker by default) |
+| `deployment-kafka` | Deployment | Kafka publishing, Deployment rollout/PDB/Service settings, no Knative-only resources |
+
+`cargo-generate` has no native preset/profile flag, so the thin wrapper maps a
+preset name to the pinned values-file flag and overrides `project_name` with the
+requested name:
+
+```bash
+./scripts/generate-from-preset.sh --list
+./scripts/generate-from-preset.sh minimal my-service
+./scripts/generate-from-preset.sh knative-kafka events-api
+./scripts/generate-from-preset.sh deployment-kafka worker-api --destination /tmp/out
+```
+
+The equivalent direct invocation is:
+
+```bash
+cargo generate --path . --name my-service \
+  --values-file presets/minimal.toml --silent --allow-commands
+```
+
+Presets are template-authoring inputs (excluded from generated projects). Keep
+them in sync when changing prompts: `scripts/check-template-values.sh` validates
+every preset's keys, types, choices, active conditional placeholders, and
+conditions against `cargo-generate.toml`. `scripts/test-presets.sh` renders every
+preset silently and asserts the expected feature files are present and
+Knative-only resources are absent from Deployment presets; CI runs both.
+
 Detailed project-level workflow: [`docs/CONTRIBUTING.md`](./docs/CONTRIBUTING.md).
 Local environment: [`docs/DEVELOPMENT.md`](./docs/DEVELOPMENT.md).
 Test strategy: [`docs/TESTING.md`](./docs/TESTING.md).
@@ -50,9 +88,11 @@ this template consumes the `v0.1.2` git tag, so no registry token is required.
 
 Every pull request runs:
 
-| Workflow | What it proves |
-|----------|----------------|
+| Workflow / job | What it proves |
+|-----------------|----------------|
 | `Template Generate & Validate` | 12 generation scenarios format, lint, build; the all-features project also builds in release mode, builds a Docker image, renders the chart/overlays, and runs the live-infra integration suites |
+| `Generation inputs guard` | The snapshot placeholder list/version constants and every `presets/*.toml` stay in sync with `cargo-generate.toml` |
+| `Preset render` | Every committed preset generates silently and its feature/workload file surface matches the preset (Deployment presets contain no Knative-only resources) |
 | `Naming Convention Tests` | kebab-case, snake_case, and single-word project names normalize correctly across Cargo, the chart, Knative, and Docker |
 | `E2E Tests` | Live Kind + Knative deployment per scenario (S3, Flagger, Postgres, cron, GHA runner) |
 
@@ -88,6 +128,9 @@ cargo test --all-features
 5. Assert both the "on" and "off" shapes in the workflow steps.
 6. Run `scripts/check-template-values.sh --fix` so the generation-inputs snapshot
    in `post-generate.rhai` lists the new placeholder (CI fails otherwise).
+7. Update `presets/*.toml` when the new placeholder is top-level or active in a
+   preset; `scripts/check-template-values.sh` fails on drift and
+   `scripts/test-presets.sh` renders each preset.
 
 ## Changing generation inputs
 
@@ -110,6 +153,8 @@ touch the prompt surface:
 - Never add a prompt whose answer is a secret — the snapshot is committed.
 - Run `scripts/test-template-values.sh` (the CI job does this) after changing the
   hook, `add-service.sh`, or `update-from-template.sh`.
+- Run `scripts/test-presets.sh` after changing a prompt, preset, or generated
+  workload feature wiring.
 
 ## Updating the cargo-generate pin
 

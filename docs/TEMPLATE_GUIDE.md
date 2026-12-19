@@ -282,6 +282,42 @@ template/
 
 ---
 
+## 📦 Generation Presets
+
+`presets/` contains tested, non-interactive starting points:
+
+| Preset | Workload | Features |
+|--------|----------|----------|
+| `presets/minimal.toml` | Knative | No optional infrastructure features |
+| `presets/knative-kafka.toml` | Knative | Kafka publishing + event source (external broker by default) |
+| `presets/deployment-kafka.toml` | Deployment | Kafka publishing, Deployment rollout/PDB/Service, no Knative-only artifacts |
+
+`cargo-generate` does not have a native preset/profile flag, so the thin wrapper
+maps a preset name to `--values-file`, overrides `project_name` with
+the requested project name, and runs silently:
+
+```bash
+./scripts/generate-from-preset.sh --list
+./scripts/generate-from-preset.sh minimal my-service
+./scripts/generate-from-preset.sh knative-kafka events-api
+./scripts/generate-from-preset.sh deployment-kafka worker-api
+```
+
+Equivalent direct invocation:
+
+```bash
+cargo generate --path . --name my-service \
+  --values-file presets/minimal.toml --silent --allow-commands
+```
+
+Presets are excluded from generated projects. `scripts/check-template-values.sh`
+validates them against `cargo-generate.toml` (known keys, types/choices, required
+active conditionals, inactive conditionals), and `scripts/test-presets.sh`
+renders every preset in CI with feature-file and Deployment/Knative-only
+assertions.
+
+---
+
 ## 🚀 Generation Examples
 
 ### Example 1: Basic Service (No Optional Features)
@@ -512,8 +548,9 @@ Before publishing the template:
 - [ ] All `{% raw %}{{ variable }}{% endraw %}` syntax is valid Liquid
 - [ ] Feature conditionals use correct syntax: `{% if feature_name %}`
 - [ ] All new files are included in the template
-- [ ] `scripts/check-template-values.sh` passes (placeholder list + version sync)
+- [ ] `scripts/check-template-values.sh` passes (placeholder list + version sync + presets)
 - [ ] `scripts/test-template-values.sh` passes (snapshot round trip + update flow)
+- [ ] `scripts/test-presets.sh` passes (every preset renders and matches its feature surface)
 - [ ] Generated code compiles without errors
 - [ ] Generated tests pass
 - [ ] Benchmarks run successfully

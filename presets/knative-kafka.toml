@@ -1,0 +1,52 @@
+# Knative service with Kafka publishing and a Kafka event source.
+#
+# Generate a project from this preset:
+#   scripts/generate-from-preset.sh knative-kafka my-service
+#
+# Or directly with cargo-generate:
+#   cargo generate --path . --name my-service \
+#     --values-file presets/knative-kafka.toml --silent --allow-commands
+#
+# Uses an external Kafka broker (kafka_managed_cluster = false). Set
+# kafka_managed_cluster = true (and provide kafka_storage_class /
+# kafka_managed_provider) to render a chart-managed Redpanda or Strimzi cluster.
+
+[values]
+project_name = "example-app"
+project_author = "Your Name <you@example.com>"
+generation_profile = "default"
+manage_namespace = true
+feature_redis = true
+feature_kyverno_guardrails = false
+template_repo_url = "https://github.com/enchantednatures/rust-knative-flux-template"
+template_ref = "main"
+workload_type = "Knative"
+feature_s3 = false
+feature_postgres = false
+feature_kafka = true
+feature_flagger = false
+feature_gha_runner = false
+feature_opencode_ci = false
+feature_cluster_smoke = false
+feature_grafana_dashboards = false
+event_source_kafka = true
+feature_cron = false
+enable_image_updates = false
+target_namespace = "default"
+github_org = "your-org"
+github_repo = "your-repo"
+default_branch = "main"
+image_registry = "ghcr.io"
+git_auth_secret = ""
+image_pull_secret = ""
+custom_domain = ""
+network_policy_allow_all = false
+use_default_scaling = true
+kafka_topic = "events"
+kafka_broker_url = "kafka.kafka.svc.cluster.local:9092"
+kafka_event_name = "com.example.service.event.published"
+kafka_consumer_group = "example-app-consumers"
+kafka_bootstrap_servers_staging = "kafka.staging.svc.cluster.local:9092"
+kafka_bootstrap_servers_prod = "kafka.prod.svc.cluster.local:9092"
+kafka_managed_cluster = false
+kafka_managed_provider = "redpanda"
