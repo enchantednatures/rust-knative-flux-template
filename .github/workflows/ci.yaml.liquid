@@ -60,6 +60,9 @@ jobs:
       - name: Check formatting
         run: cargo fmt --all -- --check
 
+      - name: Check manifest warnings
+        run: bash scripts/check-manifest-warnings.sh
+
       - name: Run Clippy
         run: cargo clippy --workspace --all-targets --all-features -- -D warnings
 

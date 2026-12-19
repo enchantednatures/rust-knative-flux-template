@@ -388,6 +388,9 @@ jobs:
           echo "Running formatting check"
           cargo fmt --all -- --check
 
+          echo "Checking Cargo manifests for unused dependencies and features"
+          bash scripts/check-manifest-warnings.sh
+
           echo "Running Clippy"
           cargo clippy --workspace --all-targets --all-features -- -D warnings
 
