@@ -44,7 +44,7 @@ wrapper variables in the last column:
 | Flag | Wrapper variable | Effect |
 | --- | --- | --- |
 | `--kafka-topic <name>` | `KAFKA_TOPIC` | Publisher/Kafka topic (default `<slug>-events`) |
-| `--kafka-consumer-group <name>` | `CONSUMER_GROUP` | KafkaSource consumer group (default `<slug>-consumers`) |
+| `--kafka-consumer-group <name>` | `CONSUMER_GROUP` (or `KAFKA_CONSUMER_GROUP`) | KafkaSource consumer group (default `<slug>-consumers`) |
 | `--kafka-source-topic <name>` | `KAFKA_SOURCE_TOPIC` | Topic consumed by the Knative KafkaSource (default `--kafka-topic`) |
 | `--replicas <n>` | `REPLICAS` | Deployment replicas override for every environment (default per-env 1/2/3) |
 | `--disable-pdb` | `DISABLE_PDB=1` | Omit the Deployment PodDisruptionBudget |

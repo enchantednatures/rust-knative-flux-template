@@ -86,8 +86,14 @@ endif
 ifneq ($(strip $(KAFKA_TOPIC)),)
 ADD_SERVICE_ARGS += --kafka-topic '$(strip $(KAFKA_TOPIC))'
 endif
-ifneq ($(strip $(CONSUMER_GROUP)),)
-ADD_SERVICE_ARGS += --kafka-consumer-group '$(strip $(CONSUMER_GROUP))'
+ADD_SERVICE_CONSUMER_GROUP := $(CONSUMER_GROUP)
+ifeq ($(strip $(ADD_SERVICE_CONSUMER_GROUP)),)
+ifneq ($(filter command line environment,$(origin KAFKA_CONSUMER_GROUP)),)
+ADD_SERVICE_CONSUMER_GROUP := $(KAFKA_CONSUMER_GROUP)
+endif
+endif
+ifneq ($(strip $(ADD_SERVICE_CONSUMER_GROUP)),)
+ADD_SERVICE_ARGS += --kafka-consumer-group '$(strip $(ADD_SERVICE_CONSUMER_GROUP))'
 endif
 ifneq ($(strip $(KAFKA_SOURCE_TOPIC)),)
 ADD_SERVICE_ARGS += --kafka-source-topic '$(strip $(KAFKA_SOURCE_TOPIC))'
