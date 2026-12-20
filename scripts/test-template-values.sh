@@ -22,10 +22,10 @@
 #   KEEP_WORKDIR=1   Keep the fixture directory after the run
 #   TEMPLATE_PATH    Template root under test (default: this repository)
 #
-# Requires: bash, git, cargo-generate >= 0.23.14, python3, yq v4 (service part),
-# rustfmt (the post-generation hook formats the generated project). Every
-# invocation uses `--values-file` with TOML [values] files (see
-# docs/GENERATION.md).
+# Requires: bash, git, cargo-generate >= 0.23.14, python3 (3.11+ for tomllib,
+# or the `tomli` package), yq v4 (service part), rustfmt (the post-generation
+# hook formats the generated project). Every invocation uses `--values-file`
+# with TOML [values] files (see docs/GENERATION.md).
 
 set -euo pipefail
 
@@ -112,7 +112,8 @@ require_tools
 
 INVALID_VALUES="$WORKDIR/invalid-values.toml"
 cp "$TEMPLATE_PATH/ci/template-values-full.toml" "$INVALID_VALUES"
-sed -i '/^kafka_consumer_group =/d' "$INVALID_VALUES"
+grep -v '^kafka_consumer_group =' "$INVALID_VALUES" >"$INVALID_VALUES.tmp"
+mv "$INVALID_VALUES.tmp" "$INVALID_VALUES"
 if check_output="$(bash "$TEMPLATE_PATH/scripts/check-template-values.sh" \
 	--values "$INVALID_VALUES" 2>&1)"; then
 	fail "validator accepted a preset missing kafka_consumer_group"
@@ -122,6 +123,57 @@ grep -q 'missing required placeholder' <<<"$check_output" ||
 grep -q 'kafka_consumer_group' <<<"$check_output" ||
 	fail "validator did not name the missing key: $check_output"
 pass "values preset validation names missing keys"
+
+python3 - "$TEMPLATE_PATH" "$WORKDIR" <<'PY'
+import pathlib
+import subprocess
+import sys
+
+template = pathlib.Path(sys.argv[1])
+workdir = pathlib.Path(sys.argv[2])
+base = (template / "ci/template-values-full.toml").read_text(encoding="utf-8")
+validator = template / "scripts/check-template-values.sh"
+
+
+def reject(label: str, text: str, needle: str) -> None:
+    path = workdir / f"invalid-{label}.toml"
+    path.write_text(text, encoding="utf-8")
+    result = subprocess.run(
+        ["bash", str(validator), "--values", str(path)],
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode == 0:
+        raise SystemExit(f"validator accepted {label}")
+    output = result.stdout + result.stderr
+    if needle not in output:
+        raise SystemExit(
+            f"validator output for {label} missing {needle!r}: {output}"
+        )
+
+
+reject(
+    "type",
+    base.replace("use_default_scaling = false", 'use_default_scaling = "no"', 1),
+    "must be a bool",
+)
+reject(
+    "choice",
+    base.replace('workload_type = "Knative"', 'workload_type = "CronJob"', 1),
+    "is not one of",
+)
+reject(
+    "unknown",
+    base + 'unknown_placeholder = "x"\n',
+    "unknown placeholder `unknown_placeholder`",
+)
+reject(
+    "inactive-array",
+    base + 'bucket_notification_events = ["put"]\n',
+    "array placeholder `bucket_notification_events` is inactive",
+)
+PY
+pass "values preset validation rejects type, choice, unknown, and inactive-array errors"
 
 section "generation snapshot"
 require_tools

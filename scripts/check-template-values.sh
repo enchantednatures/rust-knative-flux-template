@@ -35,7 +35,8 @@
 # `--fix` repairs checks 1-4 (placeholder/version drift and the .gitkeep file);
 # checks 5-6 still fail the run if they find a problem.
 #
-# Requires: bash, python3. Template-only; not shipped to generated projects.
+# Requires: bash, python3 (3.11+ for tomllib, or the `tomli` package).
+# Template-only; not shipped to generated projects.
 
 set -euo pipefail
 
@@ -63,7 +64,7 @@ while [[ $# -gt 0 ]]; do
 		shift 2
 		;;
 	-h | --help)
-		sed -n '2,28p' "$0" | sed 's/^# \{0,1\}//'
+		awk 'NR > 1 && /^set -euo pipefail/ { exit } NR > 1 { sub(/^# ?/, ""); print }' "$0"
 		exit 0
 		;;
 	*)
@@ -77,7 +78,18 @@ exec python3 - "$ROOT" "$MODE" "$VALUES_FILE" <<'PY'
 import pathlib
 import re
 import sys
-import tomllib
+
+try:
+    import tomllib
+except ModuleNotFoundError:  # Python < 3.11
+    try:
+        import tomli as tomllib  # type: ignore[no-redef]
+    except ModuleNotFoundError:
+        print(
+            "✗ python3 >= 3.11 (tomllib) or the tomli package is required",
+            file=sys.stderr,
+        )
+        sys.exit(1)
 
 root = pathlib.Path(sys.argv[1])
 fix = sys.argv[2] == "--fix"
@@ -157,6 +169,10 @@ class UnknownValue(Exception):
     """A condition referenced a placeholder that is not defined yet."""
 
 
+class ConditionError(Exception):
+    """A conditional expression is malformed or uses unsupported syntax."""
+
+
 TOKEN_RE = re.compile(
     r"""\s*(?:
         (?P<op>&&|\|\||==|!=|!|\(|\)|\.)
@@ -180,7 +196,7 @@ def tokenize(expr: str) -> list[tuple[str, str]]:
             break
         match = TOKEN_RE.match(expr, pos)
         if not match:
-            raise UnknownValue(f"cannot tokenize condition at {expr[pos:]!r}")
+            raise ConditionError(f"cannot tokenize condition at {expr[pos:]!r}")
         pos = match.end()
         if match.group("op") is not None:
             tokens.append(("op", match.group("op")))
@@ -204,7 +220,7 @@ class Parser:
     def take(self) -> tuple[str, str]:
         token = self.peek()
         if token is None:
-            raise UnknownValue("unexpected end of condition")
+            raise ConditionError("unexpected end of condition")
         self.pos += 1
         return token
 
@@ -218,7 +234,7 @@ class Parser:
     def parse(self):
         node = self.parse_or()
         if self.peek() is not None:
-            raise UnknownValue(f"unexpected token {self.peek()!r}")
+            raise ConditionError(f"unexpected token {self.peek()!r}")
         return node
 
     def parse_or(self):
@@ -253,7 +269,7 @@ class Parser:
         if kind == "op" and value == "(":
             node = self.parse_or()
             if not self.accept("op", ")"):
-                raise UnknownValue("missing closing parenthesis")
+                raise ConditionError("missing closing parenthesis")
             return node
         if kind == "str":
             return ("lit", value)
@@ -265,17 +281,17 @@ class Parser:
             if self.accept("op", "."):
                 method = self.take()
                 if method != ("ident", "contains"):
-                    raise UnknownValue(f"unsupported method {method!r}")
+                    raise ConditionError(f"unsupported method {method!r}")
                 if not self.accept("op", "("):
-                    raise UnknownValue("expected '(' after contains")
+                    raise ConditionError("expected '(' after contains")
                 argument = self.take()
                 if argument[0] != "str":
-                    raise UnknownValue("contains expects a string literal")
+                    raise ConditionError("contains expects a string literal")
                 if not self.accept("op", ")"):
-                    raise UnknownValue("missing closing parenthesis")
+                    raise ConditionError("missing closing parenthesis")
                 return ("contains", value, argument[1])
             return ("var", value)
-        raise UnknownValue(f"unexpected token {token!r}")
+        raise ConditionError(f"unexpected token {token!r}")
 
 
 AST_CACHE: dict[str, object] = {}
@@ -317,9 +333,9 @@ def evaluate(node, env: dict[str, object]) -> bool:
             raise UnknownValue(name)
         value = env[name]
         if not isinstance(value, list):
-            raise UnknownValue(f"{name}.contains on non-array")
+            raise ConditionError(f"{name}.contains on non-array")
         return needle in value
-    raise UnknownValue(f"unknown AST node {kind!r}")
+    raise ConditionError(f"unknown AST node {kind!r}")
 
 
 def evaluate_raw(node, env: dict[str, object]):
@@ -336,11 +352,17 @@ def evaluate_raw(node, env: dict[str, object]):
 
 def condition_matches(expr: str, env: dict[str, object]) -> bool:
     try:
-        return bool(evaluate(parse_condition(expr), env))
+        node = parse_condition(expr)
+    except ConditionError as err:
+        fail(f"cannot parse conditional {expr!r}: {err}")
+    try:
+        return bool(evaluate(node, env))
     except UnknownValue:
         # cargo-generate ignores conditionals whose expression cannot be
         # evaluated yet (for example, a variable from an inactive branch).
         return False
+    except ConditionError as err:
+        fail(f"cannot evaluate conditional {expr!r}: {err}")
 
 
 def type_error(name: str, value, spec: dict) -> str | None:
