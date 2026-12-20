@@ -363,6 +363,45 @@ else
 	echo "⚠  yq not found; skipping the service snapshot checks" >&2
 fi
 
+# ── 4b. Minimal profile add-service ───────────────────────────────────────
+
+section "minimal profile add-service"
+MINIMAL_VALUES="$TEMPLATE_PATH/template-values-minimal.toml"
+if [[ -f "$MINIMAL_VALUES" ]] && command -v yq >/dev/null 2>&1; then
+	MINIMAL_DIR="$WORKDIR/generated-minimal"
+	mkdir -p "$MINIMAL_DIR"
+	if ! cargo generate --path "$TEMPLATE_SRC" \
+		--name "minimal-app" \
+		--template-values-file "$MINIMAL_VALUES" \
+		--silent --allow-commands \
+		--destination "$MINIMAL_DIR" >"$WORKDIR/generate-minimal.log" 2>&1; then
+		tail -40 "$WORKDIR/generate-minimal.log" >&2
+		fail "minimal generation failed (see $WORKDIR/generate-minimal.log)"
+	fi
+	MINIMAL_PROJECT="$MINIMAL_DIR/minimal-app"
+	if ! TEMPLATE_GIT_URL="$TEMPLATE_SRC" SERVICE_TEMPLATE_REF=main \
+		bash "$MINIMAL_PROJECT/scripts/add-service.sh" --name orders-minimal \
+		>"$WORKDIR/add-service-minimal.log" 2>&1; then
+		tail -40 "$WORKDIR/add-service-minimal.log" >&2
+		fail "add-service failed on a minimal-profile project"
+	fi
+	MINIMAL_SERVICE="$MINIMAL_PROJECT/services/orders-minimal"
+	[[ -f "$MINIMAL_SERVICE/.cargo-generate/values.toml" ]] ||
+		fail "minimal add-service did not write its snapshot"
+	grep -q '^generation_profile = "minimal"$' \
+		"$MINIMAL_SERVICE/.cargo-generate/values.toml" ||
+		fail "minimal service snapshot did not inherit generation_profile"
+	! grep -q 'utoipa' "$MINIMAL_SERVICE/Cargo.toml" ||
+		fail "minimal service Cargo.toml still depends on utoipa"
+	! grep -qE 'SwaggerUi|ApiDoc|/api/v1/hello' "$MINIMAL_SERVICE/src/routes.rs" ||
+		fail "minimal service routes still include OpenAPI or /hello"
+	[[ ! -e "$MINIMAL_SERVICE/src/handlers/api.rs" ]] ||
+		fail "minimal service still ships src/handlers/api.rs"
+	pass "add-service inherits the minimal profile and renders a minimal service"
+else
+	echo "⚠  yq or minimal preset missing; skipping minimal add-service check" >&2
+fi
+
 # ── 5. Preview + apply ────────────────────────────────────────────────────
 
 section "update preview"

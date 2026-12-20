@@ -135,11 +135,11 @@ let bytes = event.to_json_bytes()?;
 When multiple handlers publish events:
 
 ```rust
-// Publish from {% if generation_profile == "minimal" %}/api/v1/events{% else %}/api/v1/hello{% endif %}
+// Publish from {% if generation_profile == "minimal" %}/api/v1/your-handler{% else %}/api/v1/hello{% endif %}
 if let Some(publisher) = &state.kafka_publisher {
     let publisher = Arc::clone(publisher);
     tokio::spawn(async move {
-        let event = create_dummy_event(&publisher.config, "{% if generation_profile == "minimal" %}/api/v1/events{% else %}/api/v1/hello{% endif %}");
+        let event = create_dummy_event(&publisher.config, "{% if generation_profile == "minimal" %}/api/v1/your-handler{% else %}/api/v1/hello{% endif %}");
         let _ = publisher.publish(&event).await;
     });
 }
@@ -199,7 +199,7 @@ Span: kafka_publish
 ├─ event_id: "550e8400-e29b-41d4-a716-446655440000"
 ├─ topic: "{{ kafka_topic }}"
 ├─ event_type: "{{ kafka_event_name }}"
-├─ source: "{% if generation_profile == "minimal" %}/api/v1/events{% else %}/api/v1/hello{% endif %}"
+├─ source: "{% if generation_profile == "minimal" %}/api/v1/your-handler{% else %}/api/v1/hello{% endif %}"
 ├─ partition: 2 (on success)
 ├─ offset: 12345 (on success)
 └─ duration: 45ms

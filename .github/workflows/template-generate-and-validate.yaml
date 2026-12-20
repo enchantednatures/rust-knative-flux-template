@@ -187,6 +187,19 @@ jobs:
             event_source_kafka: "false"
             feature_cron: "false"
             enable_image_updates: "false"
+          # Minimal profile combined with Deployment and feature-gated handlers,
+          # covering stream.rs, items.rs, storage.rs, and the minimal dependency
+          # branches (no utoipa, no contract/property/bench scaffolding).
+          - scenario: minimal-deployment
+            generation_profile: "minimal"
+            workload_type: "Deployment"
+            feature_s3: "true"
+            feature_kafka: "true"
+            feature_postgres: "true"
+            feature_flagger: "false"
+            event_source_kafka: "false"
+            feature_cron: "false"
+            enable_image_updates: "false"
     env:
       SCENARIO: ${{ matrix.scenario }}
       GENERATION_PROFILE: ${{ matrix.generation_profile || 'default' }}
@@ -505,7 +518,7 @@ jobs:
           # Round-trip the snapshot for the scenarios that cover the most
           # conditional prompts (all features, Deployment, and minimal).
           case "${SCENARIO}" in
-            all-features | long-running | minimal)
+            all-features | long-running | minimal | minimal-deployment)
               RT_DIR=$(mktemp -d)
               cargo generate \
                 --path "$TEMPLATE_SRC" \

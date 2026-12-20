@@ -499,7 +499,12 @@ pub fn routes() -> Router {
 }
 ```
 
-Edit `src/handlers/{% if generation_profile == "minimal" %}events{% else %}api{% endif %}.rs`:
+{%- if generation_profile == "minimal" %}
+Create a handler module (for example `src/handlers/custom.rs`), declare
+`pub mod custom;` in `src/handlers/mod.rs`, and add the handlers:
+{%- else %}
+Edit `src/handlers/api.rs`:
+{%- endif %}
 ```rust
 pub async fn hello() -> impl IntoResponse {
     Json(json!({"message": "Hello, World!"}))

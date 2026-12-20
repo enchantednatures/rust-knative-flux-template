@@ -55,6 +55,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Minimal profile review follow-up. `add-service` (and the `service-template`
+  `generation_profile` placeholder) now inherit the platform project's profile
+  so `make add-service` works on minimal projects: minimal services also omit
+  OpenAPI/Swagger and the demo `/api/v1/hello` handler. CI adds a
+  `minimal-deployment` matrix scenario covering Deployment plus feature-gated
+  handlers, docs no longer reference a nonexistent `/api/v1/events` route, and
+  the template version is bumped to `1.2.2`.
 - Bucket-notification review follow-up. The generation-input snapshot now
   records array placeholders, so `make template-update` keeps a multi-event
   `bucket_notification_events` list instead of reverting to `["put"]`; an array
@@ -86,7 +93,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Minimal generation profile (`generation_profile = "minimal"`, preset
   `template-values-minimal.toml`). Minimal projects omit Pact contract tests,
   Criterion benchmarks, property-based tests and demo validation helpers,
-  OpenAPI/Swagger/The `utoipa` dependencies, and the demo `/api/v1/hello`
+  OpenAPI/Swagger and the `utoipa` dependencies, and the demo `/api/v1/hello`
   handler while keeping health endpoints, metrics, tracing, graceful shutdown,
   configuration, CloudEvents handling, feature-gated endpoints, and deploy
   manifests. The default profile output is unchanged; CI renders the minimal

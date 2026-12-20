@@ -31,6 +31,10 @@ ignore = ["README.author.md"]
 # Kebab-case identifier used for the directory, HelmRelease, Service,
 # Kafka topic/consumer-group names and image repository.
 service_slug = { prompt = "Service slug (kebab-case; used for all Kubernetes names)", type = "string", default = "example-service" }
+# Inherited from the platform project's `.cargo-generate/values.toml` by
+# `scripts/add-service.sh`. `minimal` omits OpenAPI/Swagger and the demo
+# `/hello` handler, matching the root project profile.
+generation_profile = { prompt = "Generation profile", choices = ["default", "minimal"], default = "default", type = "string" }
 # PostgreSQL-safe database name (<=63 bytes, no reserved names).
 db_name = { prompt = "PostgreSQL database name", type = "string", default = "example_service" }
 # Platform project slug (the first service / HelmRelease name).
@@ -93,6 +97,13 @@ ignore = [
   "build.rs",
   "deploy/base/database.yaml",
   "deploy/base/database.yaml.liquid",
+]
+
+# Minimal profile omits the OpenAPI/Swagger demo and `/hello` handler, matching
+# the root project's minimal generation profile.
+[conditional.'generation_profile == "minimal"']
+ignore = [
+  "src/handlers/api.rs",
 ]
 
 # KafkaSource is a Knative-only capability of the pinned ksvc chart.

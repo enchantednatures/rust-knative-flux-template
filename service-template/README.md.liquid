@@ -7,9 +7,9 @@ startup/shutdown are not duplicated here.
 
 ## What this crate owns
 
-- `src/routes.rs` - router, rate limiting, OpenAPI, and shared health endpoints
-- `src/handlers/` - demo handlers (`/api/v1/hello`, plus the CloudEvents echo when
-  the Knative KafkaSource sink is enabled)
+- `src/routes.rs` - router, rate limiting, {% if generation_profile != "minimal" %}OpenAPI, {% endif %}and shared health endpoints
+- `src/handlers/` - {% if generation_profile != "minimal" %}demo handlers (`/api/v1/hello`, plus the CloudEvents echo when
+  the Knative KafkaSource sink is enabled){% else %}the CloudEvents echo (when the Knative KafkaSource sink is enabled){% endif %}
 - `config/` - default and per-environment configuration
 - `migrations/` - this service's migrations (PostgreSQL only)
 
@@ -20,11 +20,22 @@ startup/shutdown are not duplicated here.
 | `GET /health/live` | Liveness probe |
 | `GET /health/ready` | Readiness probe ({% if include_redis %}Redis, plus {% endif %}optional PostgreSQL/Kafka) |
 | `GET /metrics` | Prometheus metrics |
+{%- if generation_profile != "minimal" %}
 | `GET /api/v1/hello` | Demo greeting (`?name=...`) |
+{%- endif %}
 {%- if kafka_source %}
 | `POST /` | CloudEvents echo consumed from the Knative KafkaSource |
 {%- endif %}
+{%- if generation_profile != "minimal" %}
 | `GET /swagger-ui` | OpenAPI UI |
+{%- endif %}
+
+{%- if generation_profile == "minimal" %}
+
+This service was generated with the `minimal` profile: OpenAPI/Swagger and the
+demo `/api/v1/hello` handler are omitted, matching the platform project.
+
+{%- endif %}
 
 ## Configuration
 

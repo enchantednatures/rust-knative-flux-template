@@ -1,13 +1,18 @@
+{%- if generation_profile != "minimal" %}
 use axum::{Json, extract::Query};
+{%- endif %}
 {%- if kafka_source %}
 use axum_cloudevents::{CloudEvent, CloudEventMetadata};
 {%- endif %}
 
+{%- if generation_profile != "minimal" %}
 use {{ crate_name }}::handlers::api::{HelloQuery, hello};
+{%- endif %}
 {%- if kafka_source %}
 use {{ crate_name }}::handlers::events::{Ping, handle_event};
 {%- endif %}
 
+{%- if generation_profile != "minimal" %}
 #[tokio::test]
 async fn hello_returns_greeting() {
     let Json(response) = hello(Query(HelloQuery {
@@ -28,6 +33,7 @@ async fn hello_defaults_to_world() {
 
     assert_eq!(response.message, "Hello, World!");
 }
+{%- endif %}
 
 {%- if kafka_source %}
 #[tokio::test]

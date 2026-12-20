@@ -162,6 +162,7 @@ write_service_values() {
 	cat >"$file" <<EOF
 [values]
 service_slug = "$V_SVC_SLUG"
+generation_profile = "default"
 db_name = "$V_DB"
 project_slug = "$V_PROJECT"
 image_registry = "$IMAGE_REGISTRY"

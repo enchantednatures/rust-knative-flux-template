@@ -330,6 +330,37 @@ env_file_value() {
 	printf '%s' "$line"
 }
 
+toml_q() {
+	printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'
+}
+
+toml_str() {
+	printf '%s = "%s"\n' "$1" "$(toml_q "$2")"
+}
+
+# toml_section_value <file> <section> <key>
+#
+# Reads a simple string value (names, versions, profile) from a generated
+# snapshot. Only used for values that never contain TOML escapes, so no
+# unescaping is done.
+toml_section_value() {
+	local file="$1" section="$2" key="$3"
+	[[ -f "$file" ]] || return 0
+	awk -v section="$section" -v key="$key" '
+		/^[[:space:]]*\[/ {
+			s = $0; sub(/^[[:space:]]*\[/, "", s); sub(/\][[:space:]]*$/, "", s); next
+		}
+		s == section {
+			line = $0
+			if (line ~ ("^[[:space:]]*" key "[[:space:]]*=")) {
+				sub(/^[^=]*=[[:space:]]*/, "", line); sub(/[[:space:]]+$/, "", line)
+				if (line ~ /^".*"$/) { line = substr(line, 2, length(line) - 2) }
+				print line; exit
+			}
+		}
+	' "$file"
+}
+
 workspace_packages() {
 	local meta="" file="" name=""
 	# Only use cargo metadata when a lockfile already exists and cannot be
@@ -378,6 +409,22 @@ if [[ -z "$PROJECT_SLUG" && -n "$IMAGE_REPO_REF" ]]; then
 	PROJECT_SLUG="${IMAGE_REPO_REF##*/}"
 fi
 PROJECT_SLUG="${PROJECT_SLUG//_/-}"
+
+# The service template mirrors the platform project's generation profile. A
+# project without a snapshot predates profiles and uses the default profile.
+ROOT_SNAPSHOT="$ROOT/.cargo-generate/values.toml"
+GENERATION_PROFILE="$(toml_section_value "$ROOT_SNAPSHOT" values generation_profile)"
+GENERATION_PROFILE_SRC="repo"
+if [[ -z "$GENERATION_PROFILE" ]]; then
+	GENERATION_PROFILE="default"
+	GENERATION_PROFILE_SRC="default"
+fi
+case "$GENERATION_PROFILE" in
+	default|minimal) ;;
+	*)
+		echo "Error: unsupported generation_profile '$GENERATION_PROFILE' in $ROOT_SNAPSHOT (expected 'default' or 'minimal')" >&2
+		exit 1 ;;
+esac
 
 IMAGE_REGISTRY=""
 GITHUB_ORG=""
@@ -1318,6 +1365,7 @@ fi
 
 echo "== Service defaults =="
 emit service_slug "$SLUG" "cli"
+emit generation_profile "$GENERATION_PROFILE" "$GENERATION_PROFILE_SRC"
 emit db_name "$DB_NAME" "derived"
 emit workload_deployment "$WORKLOAD_DEPLOYMENT" "cli"
 emit workload_strategy_type "$WORKLOAD_STRATEGY" "$([[ -n "$WORKLOAD_STRATEGY_SET" ]] && echo cli || echo default)"
@@ -1451,6 +1499,7 @@ generate_and_register() {
 	{
 		printf '[values]\n'
 		toml_str service_slug "$SLUG"
+		toml_str generation_profile "$GENERATION_PROFILE"
 		toml_str db_name "$DB_NAME"
 		toml_str project_slug "$PROJECT_SLUG"
 		toml_str image_registry "$IMAGE_REGISTRY"

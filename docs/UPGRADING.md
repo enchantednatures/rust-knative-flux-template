@@ -103,6 +103,10 @@ It **omits**:
   `/swagger-ui`, `/api-docs/openapi.json`, and the `utoipa` annotations);
 - the demo `/api/v1/hello` handler (`src/handlers/api.rs`, its route and tests).
 
+Added services inherit the profile: `make add-service` passes
+`generation_profile = "minimal"` to the service template, so new services also
+omit OpenAPI/Swagger and the `/api/v1/hello` demo.
+
 Core tests (`tests/health_test.rs`, `tests/events_test.rs`,
 `tests/tracing_spans_test.rs`, and feature-gated suites) still run. CI renders
 the minimal profile and runs its tests on every pull request.
