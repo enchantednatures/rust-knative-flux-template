@@ -60,9 +60,12 @@ package. `db_name` must be a PostgreSQL-safe identifier (<= 63 bytes) and must n
   plain Kubernetes Deployment.
 - `workload_strategy_type` selects `RollingUpdate` (default) or `Recreate` for a
   Deployment; Recreate is applied through a HelmRelease postRenderer because the
-  pinned ksvc chart hardcodes RollingUpdate.
+  pinned ksvc chart hardcodes RollingUpdate. `scripts/add-service.sh` exposes it
+  as `--workload-strategy` (or `make add-service WORKLOAD_STRATEGY=Recreate`).
 - `workload_pdb_enabled` (default `true`) renders the PodDisruptionBudget for
   multi-replica environments; the single-replica dev overlay disables it.
+  `scripts/add-service.sh` exposes it as `--disable-pdb`/`--enable-pdb` (or
+  `make add-service PDB=0|1`).
 - `kafka_source` is **Knative only**. The wrapper rejects it for Deployment mode; the
   conditional ignore block prunes the Knative KafkaSource files when it is false or
   when `workload_deployment = true`.
@@ -99,7 +102,7 @@ resources such as `flux-system` RBAC keep their own namespace). The platform's
 `deploy/flux/config/<env>/kustomization.yaml` registers this directory when
 image updates are enabled. No per-service `ImageUpdateAutomation` is rendered.
 
-## Limitations of the pinned chart (ksvc 1.2.1)
+## Limitations of the pinned chart (ksvc 2.0.0)
 
 - No HPA for Deployment workloads.
 - No Flagger/Deployment canary support (canaries are Knative-only).

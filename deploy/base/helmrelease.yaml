@@ -24,16 +24,20 @@ spec:
   upgrade:
     timeout: 10m
   {% endif %}
-  {% if event_source_kafka and workload_type == "Knative" %}
-  # Knative >=1.23 rejects valueFrom.fieldRef env vars; the ksvc chart's DLQ
-  # service hardcodes POD_NAME/POD_NAMESPACE via fieldRef. Strip the env list
-  # post-render — the event_display image does not need them.
-  #
-  # The ksvc chart renders every Topic/KafkaTopic with the global
-  # kafka.cluster.topics.partitions value. Until the chart exposes per-topic
-  # partitions natively, per-event notification partitions are applied to the
-  # chart-owned topic CRs here. The CRs themselves remain chart-managed.
+  {% assign has_post_renderers = false %}
+  {% if event_source_kafka and workload_type == "Knative" %}{% assign has_post_renderers = true %}{% endif %}
+  {% if workload_type == "Deployment" and workload_strategy_type == "Recreate" %}{% assign has_post_renderers = true %}{% endif %}
+  {% if has_post_renderers %}
   postRenderers:
+    {% if event_source_kafka and workload_type == "Knative" %}
+    # Knative >=1.23 rejects valueFrom.fieldRef env vars; the ksvc chart's DLQ
+    # service hardcodes POD_NAME/POD_NAMESPACE via fieldRef. Strip the env list
+    # post-render — the event_display image does not need them.
+    #
+    # The ksvc chart renders every Topic/KafkaTopic with the global
+    # kafka.cluster.topics.partitions value. Until the chart exposes per-topic
+    # partitions natively, per-event notification partitions are applied to the
+    # chart-owned topic CRs here. The CRs themselves remain chart-managed.
     - kustomize:
         patches:
           - target:
@@ -74,14 +78,13 @@ spec:
           {% endif %}
           {% endfor %}
           {% endif %}
-  {% endif %}
-  {% if workload_type == "Deployment" and workload_strategy_type == "Recreate" %}
-  # ksvc 2.0.0 renders `strategy.type: RollingUpdate` unconditionally. For a
-  # single-replica Recreate rollout (old pod stops before the new one starts),
-  # patch the rendered Deployment strategy after Helm renders it. Flux and the
-  # local `scripts/dev/build-and-deploy.sh` apply HelmRelease postRenderers;
-  # plain `helm install` of deploy/chart does not.
-  postRenderers:
+    {% endif %}
+    {% if workload_type == "Deployment" and workload_strategy_type == "Recreate" %}
+    # ksvc 2.0.0 renders `strategy.type: RollingUpdate` unconditionally. For a
+    # single-replica Recreate rollout (old pod stops before the new one starts),
+    # patch the rendered Deployment strategy after Helm renders it. Flux and the
+    # local `scripts/dev/build-and-deploy.sh` apply HelmRelease postRenderers;
+    # plain `helm install` of deploy/chart does not.
     - kustomize:
         patches:
           - target:
@@ -92,6 +95,7 @@ spec:
                 path: /spec/strategy
                 value:
                   type: Recreate
+    {% endif %}
   {% endif %}
   values:
     global:

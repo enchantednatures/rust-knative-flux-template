@@ -94,11 +94,14 @@ Single-replica environments automatically disable the PDB, even when
 `podDisruptionBudget.enabled` with `false` when that environment's
 `workload.replicas` is `1`. A `minAvailable: "1"` PDB on one replica would allow
 zero voluntary disruptions and block node drains. The wrapper chart also rejects
-`podDisruptionBudget.enabled: true` with `workload.replicas: 1` and a non-zero
-`minAvailable` so manually edited values fail at render time with a clear error.
+a PDB whose `minAvailable` leaves zero voluntary disruptions for any replica
+count, including numeric strings (`replicas: 2`, `minAvailable: "2"`) and
+percentages that round up to the replica count (`replicas: 2`, `"100%"` or
+`"99%"`), so manually edited values fail at render time with a clear error.
 For a single replica, set `workload_pdb_enabled = false` (or set that
 environment's replicas to 1 so it is disabled automatically); multi-replica
-environments keep the existing PDB behavior.
+environments keep the existing PDB behavior unless `workload_pdb_enabled` is
+explicitly `false`.
 
 ### Sticky sessions
 

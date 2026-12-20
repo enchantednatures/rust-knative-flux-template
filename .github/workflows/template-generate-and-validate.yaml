@@ -1112,19 +1112,74 @@ jobs:
           assert_eq "singleton postRenderer no PodDisruptionBudget" "0" \
             "$(grep -c '^kind: PodDisruptionBudget$' "$PATCH_DIR/rendered.yaml" || true)"
 
-          # The wrapper chart rejects a single-replica enabled PDB with a
-          # non-zero minAvailable because it blocks node drains.
-          BAD_VALUES=$(mktemp)
-          yq eval '.spec.values.services.app.podDisruptionBudget.enabled = true | .spec.values.services.app.podDisruptionBudget.minAvailable = "1" | .spec.values' \
-            deploy/base/helmrelease.yaml > "$BAD_VALUES"
-          BAD_OUT=$(mktemp)
-          if helm template "$PROJECT_NAME" deploy/chart -f "$BAD_VALUES" -n default >"$BAD_OUT" 2>&1; then
-            echo "FAIL: single-replica PDB combination was not rejected"
-            exit 1
-          fi
-          grep -q 'blocks node drains' "$BAD_OUT" \
-            || { echo "FAIL: rejection did not explain the single-replica PDB constraint"; cat "$BAD_OUT"; exit 1; }
-          echo "PASS: invalid single-replica PDB rejected"
+          # The wrapper chart rejects an enabled PDB whose minAvailable leaves
+          # zero voluntary disruptions. That covers single-replica PDBs with a
+          # non-zero minAvailable, multi-replica numeric strings, and
+          # percentages that round up to the replica count.
+          for PDB_CASE in '1:1' '2:2' '2:100%' '2:99%'; do
+            PDB_REPLICAS="${PDB_CASE%%:*}"
+            PDB_MIN_AVAILABLE="${PDB_CASE#*:}"
+            BAD_VALUES=$(mktemp)
+            yq eval ".spec.values.services.app.workload.replicas = ${PDB_REPLICAS} | .spec.values.services.app.podDisruptionBudget.enabled = true | .spec.values.services.app.podDisruptionBudget.minAvailable = \"${PDB_MIN_AVAILABLE}\" | .spec.values" \
+              deploy/base/helmrelease.yaml > "$BAD_VALUES"
+            BAD_OUT=$(mktemp)
+            if helm template "$PROJECT_NAME" deploy/chart -f "$BAD_VALUES" -n default >"$BAD_OUT" 2>&1; then
+              echo "FAIL: drain-blocking PDB combination (replicas=$PDB_REPLICAS, minAvailable=$PDB_MIN_AVAILABLE) was not rejected"
+              exit 1
+            fi
+            grep -q 'blocks node drains' "$BAD_OUT" \
+              || { echo "FAIL: rejection did not explain the node-drain constraint"; cat "$BAD_OUT"; exit 1; }
+          done
+          echo "PASS: invalid drain-blocking PDB combinations rejected"
+
+          # A multi-replica PDB with minAvailable below replicas stays valid.
+          OK_VALUES=$(mktemp)
+          yq eval '.spec.values.services.app.workload.replicas = 2 | .spec.values.services.app.podDisruptionBudget.enabled = true | .spec.values.services.app.podDisruptionBudget.minAvailable = "1" | .spec.values' \
+            deploy/base/helmrelease.yaml > "$OK_VALUES"
+          helm template "$PROJECT_NAME" deploy/chart -f "$OK_VALUES" -n default >/dev/null
+          echo "PASS: valid multi-replica PDB accepted"
+
+          # Explicit PDB opt-out with multiple replicas must stay disabled in
+          # every overlay (the auto-disable rule only applies to replicas=1).
+          MULTI_VALUES=$(mktemp)
+          python3 - "$GENERATED_DIR/.cargo-generate/values.toml" "$MULTI_VALUES" <<'PY'
+          import re, sys
+          text = open(sys.argv[1], encoding="utf-8").read()
+          text, count = re.subn(
+              r'(?m)^workload_pdb_enabled = true$',
+              'workload_pdb_enabled = false',
+              text,
+          )
+          assert count == 1, f"workload_pdb_enabled replace count={count}"
+          open(sys.argv[2], "w", encoding="utf-8").write(text)
+          PY
+          MULTI_DEST=$(mktemp -d)
+          cargo generate \
+            --path "$SINGLETON_TEMPLATE_SRC" \
+            --name "$PROJECT_NAME" \
+            --template-values-file "$MULTI_VALUES" \
+            --destination "$MULTI_DEST" \
+            --silent \
+            --allow-commands
+          cd "$MULTI_DEST/$PROJECT_NAME"
+          for env in dev staging prod; do
+            kubectl kustomize "deploy/overlays/$env" > "/tmp/multi-pdb-off-$env.yaml"
+            case "$env" in
+              dev) expected_replicas=1 ;;
+              staging) expected_replicas=2 ;;
+              *) expected_replicas=3 ;;
+            esac
+            assert_eq "multi-pdb-off ${env} replicas" "$expected_replicas" \
+              "$(yq 'select(.kind == "HelmRelease") | .spec.values.services.app.workload.replicas' "/tmp/multi-pdb-off-$env.yaml")"
+            assert_eq "multi-pdb-off ${env} PDB disabled" "false" \
+              "$(yq 'select(.kind == "HelmRelease") | .spec.values.services.app.podDisruptionBudget.enabled' "/tmp/multi-pdb-off-$env.yaml")"
+          done
+          helm dependency build deploy/chart
+          yq eval '.spec.values' deploy/base/helmrelease.yaml > "$VALUES_FILE"
+          helm template "$PROJECT_NAME" deploy/chart -f "$VALUES_FILE" -n default > "$RENDERED"
+          assert_eq "multi-pdb-off no PodDisruptionBudget" "0" \
+            "$(grep -c '^kind: PodDisruptionBudget$' "$RENDERED" || true)"
+          cd "$SINGLETON_DEST/$PROJECT_NAME"
 
           [ ! -d deploy/components/flagger ] \
             || { echo "FAIL: Flagger component shipped for Deployment"; exit 1; }

@@ -16,6 +16,20 @@ Kafka broker, namespaces, and image-update settings from local manifests, comput
 the template values, runs the service template, and registers the new service in the
 per-environment overlays.
 
+Deployment-specific options are also exposed through the wrapper (and recorded
+in the service snapshot):
+
+```bash
+# Singleton Deployment with Recreate rollouts and no PDB
+make add-service --name orders-api --workload deployment \
+  --workload-strategy Recreate --disable-pdb
+```
+
+Equivalent `make` variables are `WORKLOAD_STRATEGY=RollingUpdate|Recreate` and
+`PDB=1|0` (`PDB=0` passes `--disable-pdb`). `--enable-pdb`/`--pdb` restores the
+default; `--no-pdb` is an alias for `--disable-pdb`. Both options are ignored for
+Knative services.
+
 ## Direct cargo-generate invocation
 
 The service template is the `service-template/` subfolder of the platform template.

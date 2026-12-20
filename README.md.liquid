@@ -599,9 +599,11 @@ cargo generate --git {{ template_repo_url }} service-template \
 
 The values file must be TOML with a `[values]` table, and the destination must already
 exist. Use `--workload deployment` through `make add-service` for a plain Kubernetes
-Deployment instead of a Knative Service. KafkaSource consumption and Flagger canaries
-are Knative-only; added services reuse the existing PostgreSQL cluster, S3 bucket
-claim, Redis, telemetry, and Kafka broker rather than re-provisioning them.
+Deployment instead of a Knative Service, and add `--workload-strategy Recreate` /
+`--disable-pdb` when needed (`WORKLOAD_STRATEGY` and `PDB=1|0` work as `make`
+variables). KafkaSource consumption and Flagger canaries are Knative-only; added
+services reuse the existing PostgreSQL cluster, S3 bucket claim, Redis, telemetry,
+and Kafka broker rather than re-provisioning them.
 
 See [docs/SERVICE_TEMPLATE.md](docs/SERVICE_TEMPLATE.md) for the full invocation
 contract, template values, workload/feature matrix, and limitations.

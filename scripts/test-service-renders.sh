@@ -322,6 +322,8 @@ write_verifier() {
 
 import argparse
 import os
+import shutil
+import subprocess
 import sys
 
 import yaml
@@ -450,6 +452,36 @@ def main():
         if not releases:
             continue
         release = releases[0]
+        patched_chart = None
+        post_patches = [
+            patch
+            for renderer in (release.get("spec", {}).get("postRenderers") or [])
+            for patch in ((renderer.get("kustomize") or {}).get("patches") or [])
+        ]
+        post_dir = os.path.join(args.render_dir, env, "post")
+        os.makedirs(post_dir, exist_ok=True)
+        shutil.copyfile(chart_path, os.path.join(post_dir, "manifest.yaml"))
+        with open(os.path.join(post_dir, "kustomization.yaml"), "w", encoding="utf-8") as handle:
+            yaml.safe_dump(
+                {
+                    "apiVersion": "kustomize.config.k8s.io/v1beta1",
+                    "kind": "Kustomization",
+                    "resources": ["manifest.yaml"],
+                    "patches": post_patches,
+                },
+                handle,
+            )
+        try:
+            applied = subprocess.run(
+                ["kubectl", "kustomize", post_dir],
+                check=True,
+                capture_output=True,
+                text=True,
+            ).stdout
+            patched_chart = [doc for doc in yaml.safe_load_all(applied) if isinstance(doc, dict) and doc]
+            check(f"{prefix} postRenderers apply via kustomize", True)
+        except Exception as exc:  # noqa: BLE001 - report the render failure
+            check(f"{prefix} postRenderers apply via kustomize", False, repr(exc))
         values = release.get("spec", {}).get("values", {}) or {}
         app = (values.get("services") or {}).get("app") or {}
         env_entries = app.get("env") or []
@@ -601,6 +633,26 @@ def main():
                     not any(key.startswith("autoscaling.knative.dev") for key in annotations),
                     annotations,
                 )
+
+            applied_deployments = [
+                doc
+                for doc in (patched_chart or [])
+                if kind_of(doc) == "Deployment" and api_of(doc) == "apps/v1"
+            ]
+            if args.strategy == "Recreate":
+                check(f"{prefix} applied Recreate Deployment present", len(applied_deployments) == 1, f"count={len(applied_deployments)}")
+                if applied_deployments:
+                    strategy = (applied_deployments[0].get("spec") or {}).get("strategy") or {}
+                    check(f"{prefix} applied Recreate strategy", strategy.get("type") == "Recreate", strategy)
+                    check(f"{prefix} applied Recreate drops rollingUpdate", "rollingUpdate" not in strategy, strategy)
+            elif patched_chart is not None:
+                applied_deployments = [
+                    doc for doc in patched_chart if kind_of(doc) == "Deployment" and api_of(doc) == "apps/v1"
+                ]
+                check(f"{prefix} applied RollingUpdate Deployment present", len(applied_deployments) == 1, f"count={len(applied_deployments)}")
+                if applied_deployments:
+                    strategy = (applied_deployments[0].get("spec") or {}).get("strategy") or {}
+                    check(f"{prefix} applied RollingUpdate strategy", strategy.get("type") == "RollingUpdate", strategy)
 
         pod_spec = {}
         container = {}
@@ -1114,6 +1166,21 @@ else
 	printf '%s\n' "$clean_out" >&2
 fi
 rm -f "$FULL_PLATFORM/deploy/base/legacy-collision-probe.yaml"
+add_service_flags_out="$(
+	cd "$FULL_PLATFORM" && bash scripts/add-service.sh \
+		--name probe --workload deployment --workload-strategy Recreate \
+		--disable-pdb --dry-run 2>&1
+)" || true
+if grep -Eq 'workload_strategy_type[[:space:]]*=[[:space:]]*Recreate' <<<"$add_service_flags_out"; then
+	pass "add-service reports workload_strategy_type=Recreate"
+else
+	fail "add-service reports workload_strategy_type=Recreate"
+fi
+if grep -Eq 'workload_pdb_enabled[[:space:]]*=[[:space:]]*false' <<<"$add_service_flags_out"; then
+	pass "add-service reports workload_pdb_enabled=false"
+else
+	fail "add-service reports workload_pdb_enabled=false"
+fi
 
 printf '\nTOTAL variants=%s pass=%s fail=%s\n' "$VARIANTS" "$PASS" "$FAIL"
 if [[ "$FAIL" -ne 0 ]]; then
