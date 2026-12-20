@@ -158,7 +158,9 @@ or another process already manages the namespace, regenerate with
 resources still target `{{ target_namespace }}`.{% else %}This project was
 generated with `manage_namespace = false`, so no `Namespace` resource (and no
 namespace labels or annotations) is rendered; pre-create `{{ target_namespace }}`
-and let your cluster own its metadata.{% endif %}
+and let your cluster own its metadata.{% endif %} The local Kind workflow
+(`make local-up` / `make dev-restart`) creates `{{ target_namespace }}` on demand
+if it is missing.
 
 {% if workload_type == "Deployment" %}
 ### Long-Running Workload

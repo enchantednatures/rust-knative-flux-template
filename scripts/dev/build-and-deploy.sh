@@ -243,6 +243,18 @@ printf '%s\n' "${HR_DOC}" | yq eval '.spec.values' - >"${VALUES_FILE}"
 HR_NAMESPACE=$(printf '%s\n' "${HR_DOC}" | yq eval '.metadata.namespace // "default"' -)
 WORKLOAD_TYPE=$(yq eval '.services.app.workload.type // .workload.type // "Knative"' "${VALUES_FILE}")
 
+if [[ "${DRY_RUN}" == "false" ]]; then
+	# The local Kind workflow must also work when manage_namespace=false and
+	# target_namespace is not created by any rendered overlay manifest.
+	if ! kubectl get namespace "${HR_NAMESPACE}" >/dev/null 2>&1; then
+		echo -e "${YELLOW}→${NC} Creating namespace ${HR_NAMESPACE}..."
+		if ! kubectl create namespace "${HR_NAMESPACE}"; then
+			echo -e "${RED}✗ Error: Failed to create namespace ${HR_NAMESPACE}${NC}"
+			exit 1
+		fi
+	fi
+fi
+
 NON_HR_RESOURCES=$(printf '%s\n' "${RENDERED_HR}" | yq eval 'select(.kind != "HelmRelease")' -)
 if [[ "${DRY_RUN}" == "false" && -n "${NON_HR_RESOURCES}" && "${NON_HR_RESOURCES}" != "null" ]]; then
 	echo -e "${YELLOW}→${NC} Applying non-chart resources (operator, etc.)..."
