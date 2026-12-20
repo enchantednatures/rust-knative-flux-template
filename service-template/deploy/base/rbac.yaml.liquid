@@ -4,6 +4,9 @@ Service-scoped Kubernetes API access (opt-in). Names are prefixed with the
 service slug so multiple services can share a namespace without collisions.
 ClusterRole/ClusterRoleBinding is generated only when the caller explicitly
 opts into cluster-wide access; the default is a namespaced Role/RoleBinding.
+Callers must validate resource/verb/API-group inputs before rendering; direct
+cargo-generate invocations bypass scripts/add-service.sh's wildcard and format
+checks. Overlays patch explicit metadata.namespace on namespaced objects.
 {% endcomment %}
 apiVersion: v1
 kind: ServiceAccount

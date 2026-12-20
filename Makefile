@@ -66,7 +66,7 @@ ifneq ($(strip $(ENABLE_FLAGGER)),)
 ADD_SERVICE_ARGS += $(call add_bool_flag,$(ENABLE_FLAGGER),--enable-flagger,--no-flagger)
 endif
 ifneq ($(strip $(ENABLE_SERVICE_ACCOUNT)),)
-ADD_SERVICE_ARGS += $(call add_bool_flag,$(ENABLE_SERVICE_ACCOUNT),--enable-service-account,--no-service-account)
+ADD_SERVICE_ARGS += $(call add_bool_flag,$(ENABLE_SERVICE_ACCOUNT),--enable-service-account,--no-enable-service-account)
 endif
 ifneq ($(strip $(SERVICE_ACCOUNT_CLUSTER_WIDE)),)
 ADD_SERVICE_ARGS += $(call add_bool_flag,$(SERVICE_ACCOUNT_CLUSTER_WIDE),--service-account-cluster-wide,--no-service-account-cluster-wide)

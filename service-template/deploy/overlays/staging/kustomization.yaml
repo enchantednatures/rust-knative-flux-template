@@ -82,6 +82,32 @@ patches:
         value: "{{ target_namespace_staging }}"
   {% endif %}
   {% if enable_service_account %}
+  # Namespaced RBAC objects declare metadata.namespace explicitly so they keep
+  # this environment's namespace even when the overlay has no global namespace
+  # transformer. Cluster-scoped objects are intentionally omitted.
+  - target:
+      kind: ServiceAccount
+      name: {{ service_name }}-sa
+    patch: |-
+      - op: add
+        path: /metadata/namespace
+        value: "{{ target_namespace_staging }}"
+  {% if service_account_cluster_wide == false %}
+  - target:
+      kind: Role
+      name: {{ service_name }}-sa
+    patch: |-
+      - op: add
+        path: /metadata/namespace
+        value: "{{ target_namespace_staging }}"
+  - target:
+      kind: RoleBinding
+      name: {{ service_name }}-sa
+    patch: |-
+      - op: add
+        path: /metadata/namespace
+        value: "{{ target_namespace_staging }}"
+  {% endif %}
   # Binding subjects are namespaced; keep them in this overlay's namespace.
   - target:
       kind: {% if service_account_cluster_wide %}ClusterRoleBinding{% else %}RoleBinding{% endif %}

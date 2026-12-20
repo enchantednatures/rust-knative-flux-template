@@ -116,9 +116,14 @@ Contract points:
   `/spec/template/spec/serviceAccountName` on the chart-rendered Knative Service
   or Deployment. Namespaced Role/RoleBinding is the default;
   `service_account_cluster_wide = true` is an explicit opt-in to
-  ClusterRole/ClusterRoleBinding, and overlays patch the binding subject
-  namespace per environment. With the option off, no RBAC manifest, values, or
-  post-renderer patch is rendered.
+  ClusterRole/ClusterRoleBinding. Per-environment overlays patch explicit
+  `metadata.namespace` values onto namespaced RBAC objects (ServiceAccount,
+  Role, RoleBinding) and keep binding subjects in the environment namespace, so
+  the RBAC stays namespaced even without a global Kustomize namespace
+  transformer. Direct `cargo generate` callers must enforce the same
+  least-privilege input validation as `scripts/add-service.sh` (no wildcard
+  resources/verbs or malformed names). With the option off, no RBAC manifest,
+  values, or post-renderer patch is rendered.
 - The first service's HelmRelease name, image, environment, and scaling must not
   change as part of this contract.
 

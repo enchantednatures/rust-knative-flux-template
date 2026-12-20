@@ -166,11 +166,30 @@ does not expose a per-service `serviceAccountName` value. Per-environment
 overlays keep binding subjects in the environment's namespace.
 
 Customize the rule with `--service-account-resources configmaps,pods`,
-`--service-account-verbs get,list,watch`, and `--service-account-api-group apps`.
-The option and rule inputs are recorded in
+`--service-account-verbs get,list,watch`, and `--service-account-api-group apps`
+(an empty value selects the core API group). With `make add-service` the
+equivalent wrapper variables are `SERVICE_ACCOUNT_CLUSTER_WIDE`,
+`SERVICE_ACCOUNT_API_GROUP`, `SERVICE_ACCOUNT_RESOURCES`, and
+`SERVICE_ACCOUNT_VERBS`. The option and rule inputs are recorded in
 `services/<service-slug>/.cargo-generate/values.toml`, so template updates
 re-render the same RBAC. When the option is off (the default), no RBAC file or
 workload override is generated.
+
+Namespaced RBAC objects (`ServiceAccount`, `Role`, `RoleBinding`) get explicit
+`metadata.namespace` patches in each per-environment overlay (and binding
+subjects point at that environment's namespace), so the manifests keep their
+namespace even in projects whose overlays do not use a global Kustomize
+`namespace:` transformer.
+
+**Direct cargo-generate invocation** bypasses the `add-service.sh` validation
+and the Liquid template cannot reject values on its own. Before rendering with
+`cargo generate --template-values-file`, enforce the same least-privilege
+constraints: `service_account_api_group` must be empty or a lowercase Kubernetes
+API group; `service_account_resources` and `service_account_verbs` must be
+non-empty comma-separated lowercase names with no `*` wildcards; the slug must
+be at most 60 characters so `<service>-sa` fits the 63-character DNS label
+limit; and `service_account_cluster_wide = true` is only valid together with
+`enable_service_account = true`.
 
 The service keeps its complete deploy subtree next to its crate. The platform's root
 overlays add the new service as a directory resource:

@@ -35,9 +35,9 @@
 #                                 Consume events via a Knative KafkaSource
 #   --enable-flagger / --no-flagger
 #                                 Enable Flagger canary promotion (Knative only)
-#   --enable-service-account / --no-service-account
+#   --enable-service-account / --no-enable-service-account
 #                                 Generate a service-scoped ServiceAccount and
-#                                 minimal Role/RoleBinding (alias: --service-account)
+#                                 minimal Role/RoleBinding
 #   --service-account-cluster-wide / --no-service-account-cluster-wide
 #                                 Use ClusterRole/ClusterRoleBinding instead of
 #                                 Role/RoleBinding (requires --enable-service-account)
@@ -153,16 +153,21 @@ while [[ $# -gt 0 ]]; do
 			FLAGGER_SET=true; shift ;;
 		--no-flagger|--no-enable-flagger)
 			FLAGGER_SET=false; shift ;;
-		--enable-service-account|--service-account)
+		--enable-service-account)
 			SERVICE_ACCOUNT_SET=true; shift ;;
-		--no-service-account|--no-enable-service-account)
+		--no-enable-service-account)
 			SERVICE_ACCOUNT_SET=false; shift ;;
 		--service-account-cluster-wide)
 			SERVICE_ACCOUNT_CLUSTER_WIDE_SET=true; shift ;;
 		--no-service-account-cluster-wide)
 			SERVICE_ACCOUNT_CLUSTER_WIDE_SET=false; shift ;;
 		--service-account-api-group)
-			need_value "$1" "${2:-}"; SERVICE_ACCOUNT_API_GROUP="$REPLY"; shift 2 ;;
+			# An empty value is meaningful: it selects the core API group.
+			if [[ $# -lt 2 ]]; then
+				echo "Error: $1 requires a value (use '' for the core API group)" >&2
+				exit 2
+			fi
+			SERVICE_ACCOUNT_API_GROUP="$2"; shift 2 ;;
 		--service-account-api-group=*)
 			SERVICE_ACCOUNT_API_GROUP="${1#*=}"; shift ;;
 		--service-account-resources)

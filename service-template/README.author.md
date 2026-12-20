@@ -91,7 +91,11 @@ package. `db_name` must be a PostgreSQL-safe identifier (<= 63 bytes) and must n
   `ClusterRole`/`ClusterRoleBinding`. The HelmRelease attaches the
   ServiceAccount to the chart-rendered workload via a post-renderer because the
   pinned chart has no per-service `serviceAccountName` value. When the option
-  is off, `rbac.yaml` is pruned and the HelmRelease is unchanged.
+  is off, `rbac.yaml` is pruned and the HelmRelease is unchanged. Direct
+  `cargo generate` callers bypass `scripts/add-service.sh` validation, so they
+  must enforce the same least-privilege rules (non-empty comma-separated
+  lowercase resources/verbs, no `*`, empty or valid lowercase API group, and a
+  slug <= 60 characters) before rendering.
 - `generation_profile = "minimal"` prunes `src/handlers/api.rs` and omits the
   OpenAPI/Swagger route and demo `/hello` handler (the minimal workspace has no
   `utoipa`). The wrapper inherits the profile from the platform snapshot.

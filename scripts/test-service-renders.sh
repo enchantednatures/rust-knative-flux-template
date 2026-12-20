@@ -1449,6 +1449,63 @@ else
 	pass "wildcard RBAC resource is rejected"
 fi
 
+# An empty separate argument selects the core API group (help/docs contract).
+if (cd "$FULL_PLATFORM" && bash scripts/add-service.sh \
+	--name probe-sa-core --enable-service-account \
+	--service-account-api-group '' --dry-run >"$WORKDIR/probe-sa-core.out" 2>&1); then
+	if grep -Eq '^service_account_api_group[[:space:]]*=[[:space:]]*<core>[[:space:]]' "$WORKDIR/probe-sa-core.out"; then
+		pass "empty --service-account-api-group selects the core group"
+	else
+		fail "empty --service-account-api-group selects the core group"
+	fi
+else
+	fail "empty --service-account-api-group was rejected"
+fi
+
+# ── RBAC namespace patches survive removal of the overlay transformer (#271) ─
+for _sa_svc in svc-knative-sa svc-knative-sa-cluster svc-deploy-sa; do
+	_sa_src="$FULL_PLATFORM/services/$_sa_svc/deploy"
+	[[ -d "$_sa_src" ]] || continue
+	_sa_dst="$WORKDIR/no-namespace/$_sa_svc/deploy"
+	rm -rf "$WORKDIR/no-namespace/$_sa_svc"
+	mkdir -p "$_sa_dst"
+	cp -R "$_sa_src/." "$_sa_dst/"
+	_sa_cluster=0
+	[[ "$_sa_svc" == *-cluster ]] && _sa_cluster=1
+	for _env in dev staging prod; do
+		_ov="$_sa_dst/overlays/$_env/kustomization.yaml"
+		yq -i 'del(.namespace)' "$_ov"
+		_rendered="$WORKDIR/no-namespace/$_sa_svc-$_env.yaml"
+		if ! kubectl kustomize "$_sa_dst/overlays/$_env" >"$_rendered" 2>"$_rendered.err"; then
+			fail "$_sa_svc/$_env renders without namespace transformer"
+			continue
+		fi
+		_expected="test-app-full-$_env"
+		_sa_ns="$(yq 'select(.kind == "ServiceAccount") | .metadata.namespace' "$_rendered" | head -n1)"
+		if [[ "$_sa_ns" == "$_expected" ]]; then
+			pass "$_sa_svc/$_env ServiceAccount namespace without transformer"
+		else
+			fail "$_sa_svc/$_env ServiceAccount namespace without transformer (got '$_sa_ns')"
+		fi
+		if (( _sa_cluster == 0 )); then
+			_role_ns="$(yq 'select(.kind == "Role") | .metadata.namespace' "$_rendered" | head -n1)"
+			_binding_ns="$(yq 'select(.kind == "RoleBinding") | .metadata.namespace' "$_rendered" | head -n1)"
+			if [[ "$_role_ns" == "$_expected" && "$_binding_ns" == "$_expected" ]]; then
+				pass "$_sa_svc/$_env Role/RoleBinding namespace without transformer"
+			else
+				fail "$_sa_svc/$_env Role/RoleBinding namespace without transformer (Role='$_role_ns' RoleBinding='$_binding_ns')"
+			fi
+		else
+			_subject_ns="$(yq 'select(.kind == "ClusterRoleBinding") | .subjects[0].namespace' "$_rendered" | head -n1)"
+			if [[ "$_subject_ns" == "$_expected" ]]; then
+				pass "$_sa_svc/$_env ClusterRoleBinding subject namespace without transformer"
+			else
+				fail "$_sa_svc/$_env ClusterRoleBinding subject namespace without transformer (got '$_subject_ns')"
+			fi
+		fi
+	done
+done
+
 printf '\nTOTAL variants=%s pass=%s fail=%s\n' "$VARIANTS" "$PASS" "$FAIL"
 if [[ "$FAIL" -ne 0 ]]; then
 	exit 1
