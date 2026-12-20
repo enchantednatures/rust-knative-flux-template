@@ -4,6 +4,12 @@
 {% assign kafka_source_topic_effective = kafka_topic %}
 {% endif %}
 {% assign kafka_source_key = kafka_source_topic_effective | downcase | replace: ".", "-" | replace: "_", "-" %}
+{% assign kafka_dlq_name = service_name | append: "-" | append: kafka_source_key | append: "-dlq" | slice: 0, 63 %}
+{% assign kafka_dlq_last = kafka_dlq_name | slice: -1, 1 %}
+{% if kafka_dlq_last == "-" %}{% assign kafka_dlq_name = kafka_dlq_name | slice: 0, 62 %}{% endif %}
+{% assign effective_pdb_enabled = pdb_enabled %}
+{% if workload_deployment and replicas == "1" %}{% assign effective_pdb_enabled = false %}{% endif %}
+{% if workload_deployment and workload_pdb_enabled == false %}{% assign effective_pdb_enabled = false %}{% endif %}
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
 metadata:
@@ -39,7 +45,10 @@ spec:
         patches:
           - target:
               kind: Service
-              name: "{{ service_name }}-{{ kafka_source_key }}-dlq"
+              # Mirrors the chart's ksvc.kafkaDlqName: truncate "<service>-<key>-dlq"
+              # to 63 chars and trim a trailing dash; otherwise kustomize skips
+              # the patch and the DLQ keeps the rejected fieldRef env entries.
+              name: "{{ kafka_dlq_name }}"
             patch: |-
               - op: replace
                 path: /spec/template/spec/containers/0/env
@@ -142,7 +151,7 @@ spec:
         # Exactly one of minAvailable/maxUnavailable may be non-zero. The dev
         # overlay disables the PDB because it runs a single replica.
         podDisruptionBudget:
-          enabled: {% if pdb_enabled == false or workload_pdb_enabled == false %}false{% else %}true{% endif %}
+          enabled: {{ effective_pdb_enabled }}
           minAvailable: 1
         {% else %}
         workload:
@@ -299,7 +308,7 @@ spec:
 
     {% if kafka_source and workload_deployment == false %}
     # Knative-only. The map key (sanitised source topic) is used for the DLQ
-    # postRenderer target ("<service>-<key>-dlq"), matching the chart Service.
+    # postRenderer target ("<service>-<key>-dlq", truncated like the chart).
     kafka:
       sources:
         {{ kafka_source_key }}:

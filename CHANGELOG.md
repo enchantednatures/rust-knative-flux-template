@@ -55,6 +55,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Service-template review follow-up: `add-service.sh` dry-run Kafka guidance now
+  checks and prints every effective topic (deduped) using the sanitized
+  `kafka.sources` key, so `--kafka-source-topic` and split publish/source topics
+  report the right reuse state and `kafka-topics --create` command. The DLQ
+  post-renderer target mirrors the chart's `ksvc.kafkaDlqName` 63-character
+  truncation (trailing dash trimmed), so long source topics still strip the
+  rejected `fieldRef` env. `--replicas 1` automatically disables the
+  Deployment PodDisruptionBudget (and the template does the same), avoiding a
+  single-replica `minAvailable: 1` PDB and rendering a warning; `pdb_enabled`
+  reports the derived source in dry-run output. The render-matrix test applies
+  HelmRelease `postRenderers` with kustomize over chart output and covers long
+  DLQ names, ServiceAccount binding, single-replica PDB suppression, and the
+  dry-run guidance. Template version advanced to `1.2.2`.
 - Minimal profile review follow-up. `add-service` (and the `service-template`
   `generation_profile` placeholder) now inherit the platform project's profile
   so `make add-service` works on minimal projects: minimal services also omit

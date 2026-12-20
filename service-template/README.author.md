@@ -102,14 +102,16 @@ package. `db_name` must be a PostgreSQL-safe identifier (<= 63 bytes) and must n
   `utoipa`). The wrapper inherits the profile from the platform snapshot.
 - `replicas` (Deployment mode) empty keeps per-env defaults (dev 1, staging 2,
   prod 3); a positive integer overrides all environments. `pdb_enabled` toggles
-  the PodDisruptionBudget. `service_account` renders a `ServiceAccount` manifest
-  and adds a HelmRelease post-renderer patch that sets `serviceAccountName` on
-  the Knative Service or Deployment pod template (the pinned chart has no
-  per-service serviceAccountName value).
+  the PodDisruptionBudget; `replicas = "1"` automatically disables it because a
+  single replica cannot satisfy `minAvailable: 1`. `service_account` renders a
+  `ServiceAccount` manifest and adds a HelmRelease post-renderer patch that sets
+  `serviceAccountName` on the Knative Service or Deployment pod template (the
+  pinned chart has no per-service serviceAccountName value).
 - `kafka_source_topic` selects the topic consumed by a Knative `KafkaSource`
   separately from the publisher's `kafka_topic`; empty falls back to
-  `kafka_topic`. The sanitised source topic keys `kafka.sources` and the DLQ
-  Service name `<service>-<key>-dlq`.
+  `kafka_topic`. The sanitised source topic keys `kafka.sources`; the DLQ
+  Service name `<service>-<key>-dlq` is truncated to 63 characters (trailing
+  dash trimmed) to match the chart's `ksvc.kafkaDlqName`.
 
 ## Deploy file layout
 

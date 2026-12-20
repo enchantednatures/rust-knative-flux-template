@@ -108,6 +108,7 @@ KAFKA_CONSUMER_GROUP_OVERRIDE=""
 KAFKA_SOURCE_TOPIC_OVERRIDE=""
 REPLICAS_OVERRIDE=""
 DISABLE_PDB=0
+DISABLE_PDB_CLI=0
 SERVICE_ACCOUNT=""
 PROBE_CLUSTER=0
 DRY_RUN=0
@@ -215,7 +216,7 @@ while [[ $# -gt 0 ]]; do
 		--replicas=*)
 			REPLICAS_OVERRIDE="${1#*=}"; shift ;;
 		--disable-pdb|--no-pdb)
-			DISABLE_PDB=1; shift ;;
+			DISABLE_PDB=1; DISABLE_PDB_CLI=1; shift ;;
 		--service-account)
 			need_value "$1" "${2:-}"; SERVICE_ACCOUNT="$REPLY"; shift 2 ;;
 		--service-account=*)
@@ -1306,16 +1307,46 @@ if [[ "$WORKLOAD_DEPLOYMENT" != true && "$DISABLE_PDB" == 1 ]]; then
 	DISABLE_PDB=0
 fi
 
+if [[ "$WORKLOAD_DEPLOYMENT" == true && "$REPLICAS_OVERRIDE" == "1" && "$DISABLE_PDB" != 1 ]]; then
+	warn "pdb_enabled forced off: --replicas 1 would render a blocking minAvailable: 1 PodDisruptionBudget"
+	DISABLE_PDB=1
+fi
+
 PDB_ENABLED=true
 [[ "$DISABLE_PDB" == 1 ]] && PDB_ENABLED=false
 KAFKA_TOPIC="${KAFKA_TOPIC_OVERRIDE:-${SLUG}-events}"
 KAFKA_CONSUMER_GROUP="${KAFKA_CONSUMER_GROUP_OVERRIDE:-${SLUG}-consumers}"
 KAFKA_SOURCE_TOPIC="${KAFKA_SOURCE_TOPIC_OVERRIDE:-$KAFKA_TOPIC}"
 
-TOPIC_EXISTS=false
-if [[ -n "$(yq_get "select(.kind == \"HelmRelease\") | .spec.values.kafka.sources.\"$KAFKA_TOPIC\"" "$BASE_HR")" ]]; then
-	TOPIC_EXISTS=true
+# Chart/source key convention: lowercased, dots and underscores become dashes.
+sanitize_kafka_key() {
+	local key="${1,,}"
+	key="${key//./-}"
+	key="${key//_/-}"
+	printf '%s' "$key"
+}
+
+kafka_topic_exists() {
+	local topic="$1" key
+	key="$(sanitize_kafka_key "$topic")"
+	[[ -n "$(yq_get "select(.kind == \"HelmRelease\") | .spec.values.kafka.sources.\"$key\"" "$BASE_HR")" ]]
+}
+
+EFFECTIVE_TOPICS=()
+if [[ "$KAFKA_PUBLISH" == true ]]; then
+	EFFECTIVE_TOPICS+=("$KAFKA_TOPIC")
 fi
+if [[ "$KAFKA_SOURCE" == true ]]; then
+	_source_topic_seen=false
+	if (( ${#EFFECTIVE_TOPICS[@]} > 0 )); then
+		for _topic in "${EFFECTIVE_TOPICS[@]}"; do
+			[[ "$_topic" == "$KAFKA_SOURCE_TOPIC" ]] && _source_topic_seen=true
+		done
+		unset _topic
+	fi
+	[[ "$_source_topic_seen" == true ]] || EFFECTIVE_TOPICS+=("$KAFKA_SOURCE_TOPIC")
+fi
+unset _source_topic_seen
 
 # ---------------------------------------------------------------------------
 # Resource-name collision guard
@@ -1569,7 +1600,15 @@ emit kafka_topic "$KAFKA_TOPIC" "$([[ -n "$KAFKA_TOPIC_OVERRIDE" ]] && echo cli 
 emit kafka_consumer_group "$KAFKA_CONSUMER_GROUP" "$([[ -n "$KAFKA_CONSUMER_GROUP_OVERRIDE" ]] && echo cli || echo derived)"
 emit kafka_source_topic "$KAFKA_SOURCE_TOPIC" "$([[ -n "$KAFKA_SOURCE_TOPIC_OVERRIDE" ]] && echo cli || echo derived)"
 emit replicas "${REPLICAS_OVERRIDE:-<per-env defaults>}" "$([[ -n "$REPLICAS_OVERRIDE" ]] && echo cli || echo default)"
-emit pdb_enabled "$PDB_ENABLED" "$([[ "$DISABLE_PDB" == 1 ]] && echo cli || echo default)"
+if [[ "$DISABLE_PDB_CLI" == 1 ]]; then
+	_pdb_src="cli"
+elif [[ "$PDB_ENABLED" == false && "$WORKLOAD_DEPLOYMENT" == true && "$REPLICAS_OVERRIDE" == "1" ]]; then
+	_pdb_src="derived"
+else
+	_pdb_src="default"
+fi
+emit pdb_enabled "$PDB_ENABLED" "$_pdb_src"
+unset _pdb_src
 emit service_account "${SERVICE_ACCOUNT:-<none>}" "$([[ -n "$SERVICE_ACCOUNT" ]] && echo cli || echo default)"
 echo
 
@@ -1637,19 +1676,24 @@ fi
 echo
 
 echo "== Kafka topic next step =="
-if [[ "$KAFKA_PUBLISH" != true && "$KAFKA_SOURCE" != true ]]; then
+if [[ "${#EFFECTIVE_TOPICS[@]}" -eq 0 ]]; then
 	echo "Kafka is disabled for this service; no topic needs to be created."
-elif [[ "$TOPIC_EXISTS" == true ]]; then
-	echo "Topic '$KAFKA_TOPIC' already appears in the local manifests; review partitioning/retention before reuse."
-elif [[ -n "$KAFKA_BROKER" ]]; then
-	cat <<EOF
-Topic '$KAFKA_TOPIC' was not found in the local manifests. The broker may not
+else
+	for _topic in "${EFFECTIVE_TOPICS[@]}"; do
+		if kafka_topic_exists "$_topic"; then
+			echo "Topic '$_topic' already appears in the local manifests; review partitioning/retention before reuse."
+		elif [[ -n "$KAFKA_BROKER" ]]; then
+			cat <<EOF
+Topic '$_topic' was not found in the local manifests. The broker may not
 auto-create topics; create it explicitly, for example:
   kafka-topics --bootstrap-server $KAFKA_BROKER --create \\
-    --topic $KAFKA_TOPIC --partitions 3 --replication-factor 1
+    --topic $_topic --partitions 3 --replication-factor 1
 EOF
-else
-	echo "No Kafka broker detected; set --kafka-broker before creating the topic '$KAFKA_TOPIC'."
+		else
+			echo "No Kafka broker detected; set --kafka-broker before creating the topic '$_topic'."
+		fi
+	done
+	unset _topic
 fi
 echo
 

@@ -51,12 +51,17 @@ wrapper variables in the last column:
 | `--service-account <name>` | `SERVICE_ACCOUNT` | Render a ServiceAccount and bind the workload pod template to it |
 
 `--replicas` and `--disable-pdb` are Deployment-only; the wrapper warns and
-ignores them for Knative workloads. `--kafka-topic`,
+ignores them for Knative workloads. `--replicas 1` automatically disables the
+PodDisruptionBudget (a single replica cannot satisfy `minAvailable: 1`), with a
+warning, unless `--disable-pdb` was already passed. `--kafka-topic`,
 `--kafka-consumer-group`, and `--kafka-source-topic` let added services target
-an existing topic and consumer group without editing the generated manifests.
-`--service-account` renders `deploy/base/serviceaccount.yaml` and uses a
-HelmRelease post-renderer patch to set `serviceAccountName` on the Knative
-Service or Deployment pod template.
+an existing topic and consumer group without editing the generated manifests;
+the dry-run next-step guidance checks each effective topic (deduped) using the
+sanitized `kafka.sources` key. `--service-account` renders
+`deploy/base/serviceaccount.yaml` and uses a HelmRelease post-renderer patch to
+set `serviceAccountName` on the Knative Service or Deployment pod template. A
+Knative source's generated DLQ name is truncated to the chart's 63-character
+limit so the post-renderer patch still targets the right Service.
 
 Example:
 
@@ -149,7 +154,7 @@ the service template directly on a minimal project, pass
 | `workload_strategy_type` | ignored | `RollingUpdate` (default) or `Recreate` (single-replica rollouts) |
 | `workload_pdb_enabled` | ignored | PDB for multi-replica envs; dev (1 replica) auto-disables it |
 | `replicas` | not applicable (uses `scaling`) | overrides all environment replica counts |
-| `pdb_enabled` | not rendered | toggles the PodDisruptionBudget |
+| `pdb_enabled` | not rendered | toggles the PodDisruptionBudget (auto-off when `replicas` is `1`) |
 | `service_account` | ServiceAccount + pod template binding | ServiceAccount + pod template binding |
 | `kafka_publish` | supported | supported |
 | `kafka_source` | supported (KafkaSource) | not supported (forced off) |
