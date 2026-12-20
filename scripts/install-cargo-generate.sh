@@ -123,7 +123,7 @@ release_target() {
 	esac
 }
 
-# SHA-256 digests of the cargo-generate v0.25.1 release tarballs. Update these
+# SHA-256 digests of the pinned cargo-generate release tarballs. Update these
 # together with CARGO_GENERATE_VERSION in scripts/cargo-generate-version.sh.
 release_sha256() {
 	case "$1" in
@@ -201,8 +201,9 @@ if [[ "$current" == "$VERSION" ]]; then
 	exit 0
 fi
 
-status=0
+status=1
 if target="$(release_target 2>/dev/null)" && expected_sha="$(release_sha256 "$target")"; then
+	status=0
 	echo "→ Installing cargo-generate $VERSION ($target release binary)..."
 	install_from_release "$target" "$expected_sha" || status=$?
 fi

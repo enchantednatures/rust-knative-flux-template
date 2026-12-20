@@ -121,4 +121,49 @@ else
 	fail "installer should succeed when the pinned version is already available: $output"
 fi
 
+# Simulate a platform without a prebuilt release asset (uname -> Linux armv7l)
+# and verify the installer uses the exact-version cargo install fallback.
+FALLBACK_BIN="$TMP/fallback-bin"
+mkdir -p "$FALLBACK_BIN"
+cat >"$FALLBACK_BIN/uname" <<'SH'
+#!/usr/bin/env bash
+case "${1:-}" in
+  -s) echo Linux ;;
+  -m) echo armv7l ;;
+  *) echo Linux ;;
+esac
+SH
+cat >"$FALLBACK_BIN/cargo" <<'SH'
+#!/usr/bin/env bash
+if [[ "${1:-}" == "install" ]]; then
+  echo "cargo install invoked: $*" >> "${FAKE_CARGO_INSTALL_LOG:?}"
+  : > "${FAKE_CARGO_INSTALL_STATE:?}"
+  exit 0
+fi
+if [[ "${1:-}" == "generate" && "${2:-}" == "--version" ]]; then
+  if [[ -f "${FAKE_CARGO_INSTALL_STATE:?}" ]]; then
+    echo "cargo-generate ${FAKE_CARGO_GENERATE_VERSION:?}"
+    exit 0
+  fi
+  exit 1
+fi
+exit 1
+SH
+chmod +x "$FALLBACK_BIN/cargo" "$FALLBACK_BIN/uname"
+FALLBACK_LOG="$TMP/cargo-install-fallback.log"
+FALLBACK_STATE="$TMP/cargo-install-fallback.state"
+if output="$(FAKE_CARGO_GENERATE_VERSION="$CARGO_GENERATE_VERSION" \
+	FAKE_CARGO_INSTALL_STATE="$FALLBACK_STATE" \
+	FAKE_CARGO_INSTALL_LOG="$FALLBACK_LOG" \
+	CARGO_HOME="$TMP/cargo-home-fallback" PATH="$FALLBACK_BIN:$ORIG_PATH" \
+	bash "$SCRIPT_DIR/install-cargo-generate.sh" 2>&1)"; then
+	[[ -f "$FALLBACK_LOG" ]] ||
+		fail "installer skipped the cargo install fallback on an unsupported platform"
+	grep -q "cargo install invoked: install --locked --force --version =$CARGO_GENERATE_VERSION cargo-generate" "$FALLBACK_LOG" ||
+		fail "installer fallback used unexpected arguments: $(cat "$FALLBACK_LOG")"
+	pass "installer falls back to exact-version cargo install on unsupported platforms"
+else
+	fail "installer should fall back to cargo install when no release asset exists: $output"
+fi
+
 echo "✓ cargo-generate tooling tests passed"

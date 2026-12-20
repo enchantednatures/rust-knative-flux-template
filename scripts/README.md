@@ -88,7 +88,8 @@ Template-only companions (not shipped):
   `cargo-generate.toml`, `service-template/cargo-generate.toml`, docs, or
   workflows.
 - `test-cargo-generate-tooling.sh` — offline tests for the preflight,
-  bootstrap no-op, and generation wrapper.
+  bootstrap no-op, unsupported-platform cargo install fallback, and generation
+  wrapper.
 - `generate-project.sh` — preflights the CLI and forwards to `cargo generate`.
 
 #### `setup-github-runners.sh`

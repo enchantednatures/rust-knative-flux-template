@@ -22,7 +22,7 @@
 #   KEEP_WORKDIR=1   Keep the fixture directory after the run
 #   TEMPLATE_PATH    Template root under test (default: this repository)
 #
-# Requires: bash, git, cargo-generate >= 0.23, python3, yq v4 (service part),
+# Requires: bash, git, cargo-generate >= 0.23.14, python3, yq v4 (service part),
 # rustfmt (the post-generation hook formats the generated project).
 
 set -euo pipefail

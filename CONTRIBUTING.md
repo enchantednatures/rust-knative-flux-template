@@ -114,8 +114,12 @@ fails CI when the config, docs, or workflows drift from it. When bumping:
    for the same version (the installer verifies every download).
 3. Keep `[template] cargo_generate_version` in `cargo-generate.toml` and
    `service-template/cargo-generate.toml` at the central minimum.
-4. Update the documented versions in `README.md.liquid`,
-   `CONTRIBUTING.md`, and `docs/UPGRADING.md`.
+4. Update the documented versions in `README.md.liquid`, `CONTRIBUTING.md`,
+   `docs/UPGRADING.md`, `docs/DEVELOPMENT.md`, `docs/SERVICE_TEMPLATE.md`,
+   `docs/TEMPLATE_GUIDE.md`, and `scripts/README.md`, plus the `Requires:`
+   headers in `scripts/update-from-template.sh`,
+   `scripts/test-template-values.sh`, `scripts/test-service-renders.sh`, and
+   the minimum note in `post-generate.rhai`.
 5. Run `scripts/check-cargo-generate-pin.sh` and
    `scripts/test-cargo-generate-tooling.sh`.
 

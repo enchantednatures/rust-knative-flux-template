@@ -96,6 +96,8 @@ for rel in (
         fail(f"{rel} must source scripts/cargo-generate-version.sh")
     if re.search(r"^[ \t]*CARGO_GENERATE_(?:MIN_)?VERSION=[\"']", text, re.M):
         fail(f"{rel} must not hardcode a cargo-generate version")
+    if re.search(r"\b\d+\.\d+\.\d+\b", text):
+        fail(f"{rel} must not hardcode a cargo-generate version")
 
 if version and minimum:
     docs = {
@@ -116,8 +118,37 @@ if version and minimum:
             minimum,
             "make bootstrap-cargo-generate",
         ),
+        "docs/DEVELOPMENT.md": (
+            version,
+            minimum,
+            "make bootstrap-cargo-generate",
+        ),
+        "docs/SERVICE_TEMPLATE.md": (
+            version,
+            minimum,
+            "make bootstrap-cargo-generate",
+        ),
+        "docs/TEMPLATE_GUIDE.md": (
+            version,
+            minimum,
+            "scripts/install-cargo-generate.sh",
+        ),
+        "scripts/README.md": (
+            version,
+            minimum,
+            "install-cargo-generate.sh",
+            "check-cargo-generate-version.sh",
+        ),
     }
-    for rel, required in docs.items():
+    requirement = f"cargo-generate >= {minimum}"
+    doc_requirements = {
+        **docs,
+        "post-generate.rhai": (requirement,),
+        "scripts/update-from-template.sh": (requirement,),
+        "scripts/test-template-values.sh": (requirement,),
+        "scripts/test-service-renders.sh": (requirement,),
+    }
+    for rel, required in doc_requirements.items():
         path = root / rel
         if not path.is_file():
             fail(f"{rel} is missing")
@@ -126,6 +157,29 @@ if version and minimum:
         for literal in required:
             if literal not in text:
                 fail(f"{rel} is missing {literal!r} from the cargo-generate docs")
+        # Catch stale version literals on lines describing the CLI, and any
+        # cargo-generate requirement that does not match the central minimum.
+        for lineno, line in enumerate(text.splitlines(), 1):
+            if not re.search(
+                r"cargo-generate|cargo generate|pinned|minimum|CLI|install",
+                line,
+                re.I,
+            ):
+                continue
+            for token in re.findall(r"\b\d+\.\d+\.\d+\b", line):
+                if token not in (version, minimum):
+                    fail(
+                        f"{rel}:{lineno} hardcodes cargo-generate version "
+                        f"{token!r}; expected {version!r} or {minimum!r}"
+                    )
+        for match in re.finditer(
+            r"cargo-generate\s*>=\s*v?(\d+(?:\.\d+){1,2})", text
+        ):
+            if match.group(1) != minimum:
+                fail(
+                    f"{rel} requirement {match.group(0)!r} does not match "
+                    f"the central minimum >={minimum}"
+                )
 
     install_text = (root / "scripts" / "install-cargo-generate.sh").read_text(
         encoding="utf-8"
