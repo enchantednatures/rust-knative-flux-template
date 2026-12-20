@@ -19,11 +19,11 @@ rustup show
 ./scripts/install-cargo-generate.sh
 
 # Generate a project from a committed preset (non-interactive)
-./scripts/generate-from-preset.sh minimal preset-scratch
+./scripts/generate-from-preset.sh lean scratch
 
 # Or generate a project with every feature enabled and build it
 ./scripts/generate-project.sh --path . --name scratch \
-  --values-file ci/template-values-full.toml --allow-commands
+  --values-file ci/template-values-full.toml --silent --allow-commands
 cd scratch && cargo fmt --all -- --check && cargo clippy --all-targets --all-features -- -D warnings && cargo test
 ```
 
@@ -42,13 +42,18 @@ format and migration note for the old flag spelling.
 
 ## Generation presets
 
-The template ships tested presets for common architectures:
+The template ships tested values presets for common architectures:
 
-| Preset | Workload | Includes |
-|--------|----------|----------|
-| `minimal` | Knative | No optional infrastructure features |
-| `knative-kafka` | Knative | Kafka publishing + Kafka event source (external broker by default) |
-| `deployment-kafka` | Deployment | Kafka publishing, Deployment rollout/PDB/Service settings, no Knative-only resources |
+| Preset | Values file | Workload | Includes |
+|--------|-------------|----------|----------|
+| `lean` | root `template-values.toml` | Knative | Default profile, no optional infrastructure features |
+| `knative-kafka` | `presets/knative-kafka.toml` | Knative | Kafka publishing + Kafka event source (external broker by default) |
+| `deployment-kafka` | `presets/deployment-kafka.toml` | Deployment | Kafka publishing, Deployment rollout/PDB/Service settings, no Knative-only resources |
+
+`minimal` is reserved for the scaffolding-minimal generation profile
+(`generation_profile = "minimal"`, `template-values-minimal.toml`), which is
+separate from the default-profile lean preset. All presets declare
+`generation_profile = "default"` so every preset uses the default generation profile.
 
 `cargo-generate` has no native preset/profile flag, so the thin wrapper maps a
 preset name to the pinned values-file flag and overrides `project_name` with the
@@ -56,24 +61,31 @@ requested name:
 
 ```bash
 ./scripts/generate-from-preset.sh --list
-./scripts/generate-from-preset.sh minimal my-service
+./scripts/generate-from-preset.sh lean my-service
 ./scripts/generate-from-preset.sh knative-kafka events-api
 ./scripts/generate-from-preset.sh deployment-kafka worker-api --destination /tmp/out
 ```
+
+Preset names must be plain lowercase identifiers (for example `../...` is
+rejected). The wrapper runs through `scripts/generate-project.sh`, which
+preflights `cargo-generate` via `scripts/check-cargo-generate-version.sh`.
 
 The equivalent direct invocation is:
 
 ```bash
 cargo generate --path . --name my-service \
-  --values-file presets/minimal.toml --silent --allow-commands
+  --values-file template-values.toml --silent --allow-commands
 ```
 
 Presets are template-authoring inputs (excluded from generated projects). Keep
 them in sync when changing prompts: `scripts/check-template-values.sh` validates
-every preset's keys, types, choices, active conditional placeholders, and
-conditions against `cargo-generate.toml`. `scripts/test-presets.sh` renders every
-preset silently and asserts the expected feature files are present and
-Knative-only resources are absent from Deployment presets; CI runs both.
+`template-values*.toml`, `ci/template-values*.toml`, and `presets/*.toml` against
+`cargo-generate.toml` (real condition parser, known keys, types, choices,
+regexes, active conditionals) and can validate one file with
+`--values <file>`. `scripts/test-presets.sh` renders every preset silently,
+runs `cargo check --workspace`, asserts the expected feature files, and proves
+Deployment suppression with a derived values file that turns Knative-only
+features on; CI runs both.
 
 Detailed project-level workflow: [`docs/CONTRIBUTING.md`](./docs/CONTRIBUTING.md).
 Local environment: [`docs/DEVELOPMENT.md`](./docs/DEVELOPMENT.md).
@@ -91,8 +103,8 @@ Every pull request runs:
 | Workflow / job | What it proves |
 |-----------------|----------------|
 | `Template Generate & Validate` | 12 generation scenarios format, lint, build; the all-features project also builds in release mode, builds a Docker image, renders the chart/overlays, and runs the live-infra integration suites |
-| `Generation inputs guard` | The snapshot placeholder list/version constants and every `presets/*.toml` stay in sync with `cargo-generate.toml` |
-| `Preset render` | Every committed preset generates silently and its feature/workload file surface matches the preset (Deployment presets contain no Knative-only resources) |
+| `Generation inputs guard` | The snapshot placeholder list/version constants and every checked-in values file (`template-values*.toml`, `ci/template-values*.toml`, `presets/*.toml`) stay in sync with `cargo-generate.toml` |
+| `Preset render` | Every committed preset generates silently, passes `cargo check`, and matches its feature/workload surface (including forced Knative-flag suppression in Deployment) |
 | `Naming Convention Tests` | kebab-case, snake_case, and single-word project names normalize correctly across Cargo, the chart, Knative, and Docker |
 | `E2E Tests` | Live Kind + Knative deployment per scenario (S3, Flagger, Postgres, cron, GHA runner) |
 
@@ -128,9 +140,10 @@ cargo test --all-features
 5. Assert both the "on" and "off" shapes in the workflow steps.
 6. Run `scripts/check-template-values.sh --fix` so the generation-inputs snapshot
    in `post-generate.rhai` lists the new placeholder (CI fails otherwise).
-7. Update `presets/*.toml` when the new placeholder is top-level or active in a
-   preset; `scripts/check-template-values.sh` fails on drift and
-   `scripts/test-presets.sh` renders each preset.
+7. Update the checked-in values files (`template-values.toml`,
+   `ci/template-values-full.toml`, and `presets/*.toml`) when the new
+   placeholder is top-level or active; `scripts/check-template-values.sh` fails
+   on drift and `scripts/test-presets.sh` renders each preset.
 
 ## Changing generation inputs
 

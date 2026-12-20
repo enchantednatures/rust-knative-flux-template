@@ -562,6 +562,7 @@ jobs:
             scripts/test-cargo-generate-tooling.sh \
             scripts/generate-project.sh \
             scripts/generate-from-preset.sh \
+            scripts/generate-project.sh \
             scripts/test-presets.sh \
             generated \
             .github/workflows/dev-setup-validation.yaml \
@@ -2304,7 +2305,7 @@ jobs:
   preset-render:
     name: "Preset render"
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -2314,13 +2315,21 @@ jobs:
         with:
           components: rustfmt
 
+      - name: Install system dependencies for Kafka
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential pkg-config libssl-dev cmake \
+            libsasl2-dev libcurl4-openssl-dev libzstd-dev zlib1g-dev
+        shell: bash
+
       - name: Install pinned cargo-generate
         run: |
           ./scripts/install-cargo-generate.sh
           ./scripts/check-cargo-generate-version.sh
         shell: bash
 
-      - name: Render every preset and assert its feature surface
+      - name: Render every preset, cargo check, and assert its feature surface
         run: bash scripts/test-presets.sh
         shell: bash
 

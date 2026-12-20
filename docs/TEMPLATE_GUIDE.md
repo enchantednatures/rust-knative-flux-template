@@ -284,21 +284,28 @@ template/
 
 ## 📦 Generation Presets
 
-`presets/` contains tested, non-interactive starting points:
+The template ships tested, non-interactive values presets:
 
-| Preset | Workload | Features |
-|--------|----------|----------|
-| `presets/minimal.toml` | Knative | No optional infrastructure features |
-| `presets/knative-kafka.toml` | Knative | Kafka publishing + event source (external broker by default) |
-| `presets/deployment-kafka.toml` | Deployment | Kafka publishing, Deployment rollout/PDB/Service, no Knative-only artifacts |
+| Preset | Values file | Workload | Features |
+|--------|-------------|----------|----------|
+| `lean` | root `template-values.toml` | Knative | Default profile, no optional infrastructure features |
+| `knative-kafka` | `presets/knative-kafka.toml` | Knative | Kafka publishing + event source (external broker by default) |
+| `deployment-kafka` | `presets/deployment-kafka.toml` | Deployment | Kafka publishing, Deployment rollout/PDB/Service, no Knative-only artifacts |
+
+The separate `minimal` generation profile (`generation_profile = "minimal"`,
+`template-values-minimal.toml`) strips optional scaffolding; it is distinct from
+the default-profile lean preset. Presets include `generation_profile = "default"`
+so they remain valid when that placeholder is available.
 
 `cargo-generate` does not have a native preset/profile flag, so the thin wrapper
-maps a preset name to `--values-file`, overrides `project_name` with
-the requested project name, and runs silently:
+maps a preset name to its values file, rejects path-like names, overrides
+`project_name` with the requested project name through the central
+`scripts/generate-project.sh` preflight, and runs silently:
 
 ```bash
+./scripts/install-cargo-generate.sh
 ./scripts/generate-from-preset.sh --list
-./scripts/generate-from-preset.sh minimal my-service
+./scripts/generate-from-preset.sh lean my-service
 ./scripts/generate-from-preset.sh knative-kafka events-api
 ./scripts/generate-from-preset.sh deployment-kafka worker-api
 ```
@@ -307,14 +314,16 @@ Equivalent direct invocation:
 
 ```bash
 cargo generate --path . --name my-service \
-  --values-file presets/minimal.toml --silent --allow-commands
+  --values-file template-values.toml --silent --allow-commands
 ```
 
 Presets are excluded from generated projects. `scripts/check-template-values.sh`
-validates them against `cargo-generate.toml` (known keys, types/choices, required
-active conditionals, inactive conditionals), and `scripts/test-presets.sh`
-renders every preset in CI with feature-file and Deployment/Knative-only
-assertions.
+validates `template-values*.toml`, `ci/template-values*.toml`, and
+`presets/*.toml` against `cargo-generate.toml` using a real condition parser
+(known keys, types, choices, regexes, active conditionals) and supports
+`--values <file>`. `scripts/test-presets.sh` renders every preset in CI, runs
+`cargo check --workspace`, asserts feature-file presence, and proves Deployment
+suppression with a derived values file that turns Knative-only flags on.
 
 ---
 

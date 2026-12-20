@@ -114,21 +114,23 @@ recorded release as the base, the target ref as theirs) and three-way merges the
 result into the checkout. Preview by default; `--apply` writes it. Driven by the
 `make template-update` target. Template-only companion scripts (not shipped):
 
-- `check-template-values.sh` — CI guard: the hook's placeholder list and the
-  version constants match `cargo-generate.toml`; checked-in presets supply every
-  active placeholder with valid types/choices/regexes; checked-in values files
-  use the TOML `[values]` format and no active docs/workflows/scripts use the
-  legacy values-file flag; every `presets/*.toml` uses known/valid placeholders
-  and active conditionals; `--values <file>` checks one values file; `--fix`
-  regenerates the hook list/version.
-- `test-template-values.sh` — end-to-end test for the snapshot and update flow.
-- `test-presets.sh` — renders every committed preset with `--silent` and
-  asserts its feature/workload file surface (and no Knative-only resources in
-  Deployment presets).
-- `generate-from-preset.sh` — thin wrapper that maps a preset name to
-  `presets/<name>.toml`, overrides `project_name`, and runs
-  `cargo generate --silent --allow-commands`. See `CONTRIBUTING.md` and
-  `docs/TEMPLATE_GUIDE.md` for usage.
+- `check-template-values.sh` — Template-only CI guard: the hook's placeholder
+  list and version constants match `cargo-generate.toml`; checked-in values files
+  (`template-values*.toml`, `ci/template-values*.toml`, `presets/*.toml`) use the
+  TOML `[values]` format, known placeholders, and valid types/choices/regexes,
+  with every active conditional placeholder present, and no active
+  docs/workflows/scripts use the legacy values-file flag. `--values <file>`
+  validates one values file; `--fix` rewrites the hook list/version. Requires
+  Python 3.11+ (or the `tomli` package).
+- `test-template-values.sh` — end-to-end test for the snapshot, validation, and
+  update flow.
+- `generate-from-preset.sh` — thin wrapper mapping `lean` to the root
+  `template-values.toml` and other names to `presets/<name>.toml`; validates the
+  preset name, overrides `project_name`, and runs through `generate-project.sh`.
+- `test-presets.sh` — renders the lean values file and every preset with
+  `--silent`, runs `cargo check --workspace`, asserts the feature/workload file
+  surface, proves Deployment suppression with Knative-only flags forced on, and
+  smoke-tests the wrapper's `--list`, path rejection, and name override.
 
 ### Development Scripts
 

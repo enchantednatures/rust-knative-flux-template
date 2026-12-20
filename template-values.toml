@@ -1,7 +1,7 @@
 # Non-interactive generation example: a lean project with every optional
-# feature disabled (the same shape as answering "no" to every feature prompt).
+# feature disabled (the default generation profile, no infrastructure features).
 #
-#   cargo generate --path . --name my-service --values-file template-values.toml
+#   cargo generate --path . --name my-service --values-file template-values.toml --silent --allow-commands
 #
 # Standardized invocation: `--values-file` with TOML `[values]` format, as
 # documented in docs/GENERATION.md.
