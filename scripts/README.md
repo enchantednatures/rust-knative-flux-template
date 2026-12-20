@@ -12,6 +12,7 @@ scripts/
 ├── install-gh.sh                 # Install the GitHub CLI when the runner lacks it
 ├── test-opencode-command.sh      # Checks for the OpenCode template wrapper
 ├── update-from-template.sh       # Re-render + three-way merge template changes
+├── check-manifest-warnings.sh    # Fail on Cargo unused-dependency warnings
 ├── validate-postgres-manifests.sh # Validate CloudNativePG manifests
 └── dev/                          # Local Kind lifecycle
     ├── setup-kind.sh             # Create the Kind cluster + local registry
@@ -116,6 +117,14 @@ Port-forwards every service for local access:
 - RustFS console: http://localhost:9001
 
 ### Validation
+
+#### `check-manifest-warnings.sh`
+Runs `cargo check --workspace --all-targets` and fails when Cargo reports unused
+dependencies (normal, workspace, build, or dev). Extra arguments are forwarded,
+so CI runs it once with default features and once with `--all-features`. It
+first self-tests against a temporary crate with a known-unused local path
+dependency, ensuring a Cargo toolchain that does not emit the lint fails loudly
+instead of making the gate a no-op.
 
 #### `validate-postgres-manifests.sh`
 Validates the CloudNativePG manifests (Cluster, ObjectStore, ScheduledBackup)

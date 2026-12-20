@@ -61,7 +61,9 @@ jobs:
         run: cargo fmt --all -- --check
 
       - name: Check manifest warnings
-        run: bash scripts/check-manifest-warnings.sh
+        run: |
+          bash scripts/check-manifest-warnings.sh
+          bash scripts/check-manifest-warnings.sh --all-features
 
       - name: Run Clippy
         run: cargo clippy --workspace --all-targets --all-features -- -D warnings
