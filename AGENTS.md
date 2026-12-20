@@ -1250,7 +1250,7 @@ GitHub event (workflow_dispatch / pull_request / /oc comment)
   or RBAC objects. Documented the value and its interaction with existing or
   generated ServiceAccounts across DEPLOYMENT, LONG_RUNNING_WORKLOADS, SECURITY,
   and SERVICE_TEMPLATE_CONTRACT, and added CI render assertions for both
-  workload types.
+  workload types plus invalid-name/falsy rejection and the unset default.
 - manage-namespace-overlay-option: Added the `manage_namespace` generation
   prompt (default `true`). With `false`, `deploy/overlays/{dev,staging,prod}/namespace.yaml`
   is conditionally ignored and the overlay resource reference is dropped, so no

@@ -193,7 +193,9 @@ Marker contract (in each service HelmRelease):
   workload pod template. It defaults to empty (no field rendered, so the default
   ServiceAccount is used) and the chart does not create ServiceAccount/RBAC
   objects. Use this value instead of a HelmRelease `postRenderers` patch when a
-  generated ServiceAccount is attached to an added service.
+  generated ServiceAccount is attached to an added service. This is a local
+  wrapper-chart extension; the pinned ksvc 2.0.0 values schema has no
+  service-level field and Helm does not enforce library-dependency schemas.
 - `flagger.enabled` is Knative-only; the chart fails closed for a Deployment.
 - `kafka.sources.*.sink` must reference a Knative service; the chart fails
   closed for a Deployment sink.

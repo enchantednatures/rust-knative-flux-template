@@ -987,6 +987,31 @@ jobs:
           yq eval '.spec.values' deploy/base/helmrelease.yaml > "$VALUES_FILE"
           helm template "$PROJECT_NAME" deploy/chart -f "$VALUES_FILE" -n default > "$RENDERED"
 
+          # Invalid names and non-string values (including falsy ones) are rejected.
+          assert_sa_rejected() {
+            local description="$1" rhs="$2" err
+            yq eval -i ".spec.values.services.app.serviceAccountName = ${rhs}" \
+              deploy/base/helmrelease.yaml
+            yq eval '.spec.values' deploy/base/helmrelease.yaml > "$VALUES_FILE"
+            if err=$(helm template "$PROJECT_NAME" deploy/chart -f "$VALUES_FILE" -n default 2>&1 >/dev/null); then
+              echo "FAIL: $description was accepted (expected rejection)"
+              exit 1
+            fi
+            grep -q 'serviceAccountName' <<<"$err" \
+              || { echo "FAIL: $description failed for an unexpected reason: $err"; exit 1; }
+            echo "PASS: $description rejected"
+            yq eval -i 'del(.spec.values.services.app.serviceAccountName)' \
+              deploy/base/helmrelease.yaml
+          }
+          assert_sa_rejected "empty label in serviceAccountName" '"a..b"'
+          assert_sa_rejected "leading hyphen in serviceAccountName label" '"a.-b"'
+          assert_sa_rejected "trailing hyphen in serviceAccountName label" '"a-.b"'
+          assert_sa_rejected "overlong serviceAccountName label" '"abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghij12"'
+          assert_sa_rejected "falsy non-string serviceAccountName (false)" 'false'
+          assert_sa_rejected "falsy non-string serviceAccountName (empty list)" '[]'
+          yq eval '.spec.values' deploy/base/helmrelease.yaml > "$VALUES_FILE"
+          helm template "$PROJECT_NAME" deploy/chart -f "$VALUES_FILE" -n default > "$RENDERED"
+
           # Annotations are a pass-through map: add one and re-render.
           yq eval -i \
             '.spec.values.ingress.annotations["nginx.ingress.kubernetes.io/proxy-read-timeout"] = "3600"' \
@@ -2065,6 +2090,31 @@ jobs:
             || { echo "FAIL: DLQ Service ServiceAccount is '$DLQ_SA', expected unset"; exit 1; }
           yq eval -i 'del(.spec.values.services.app.serviceAccountName)' \
             deploy/base/helmrelease.yaml
+          yq eval '.spec.values' deploy/base/helmrelease.yaml > "$VALUES_FILE"
+          helm template test-app-full deploy/chart -f "$VALUES_FILE" -n default > "$RENDERED"
+
+          # Invalid names and non-string values (including falsy ones) are rejected.
+          assert_sa_rejected() {
+            local description="$1" rhs="$2" err
+            yq eval -i ".spec.values.services.app.serviceAccountName = ${rhs}" \
+              deploy/base/helmrelease.yaml
+            yq eval '.spec.values' deploy/base/helmrelease.yaml > "$VALUES_FILE"
+            if err=$(helm template test-app-full deploy/chart -f "$VALUES_FILE" -n default 2>&1 >/dev/null); then
+              echo "FAIL: $description was accepted (expected rejection)"
+              exit 1
+            fi
+            grep -q 'serviceAccountName' <<<"$err" \
+              || { echo "FAIL: $description failed for an unexpected reason: $err"; exit 1; }
+            echo "PASS: $description rejected"
+            yq eval -i 'del(.spec.values.services.app.serviceAccountName)' \
+              deploy/base/helmrelease.yaml
+          }
+          assert_sa_rejected "empty label in serviceAccountName" '"a..b"'
+          assert_sa_rejected "leading hyphen in serviceAccountName label" '"a.-b"'
+          assert_sa_rejected "trailing hyphen in serviceAccountName label" '"a-.b"'
+          assert_sa_rejected "overlong serviceAccountName label" '"abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghij12"'
+          assert_sa_rejected "falsy non-string serviceAccountName (false)" 'false'
+          assert_sa_rejected "falsy non-string serviceAccountName (empty list)" '[]'
           yq eval '.spec.values' deploy/base/helmrelease.yaml > "$VALUES_FILE"
           helm template test-app-full deploy/chart -f "$VALUES_FILE" -n default > "$RENDERED"
 

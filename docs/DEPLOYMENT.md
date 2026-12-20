@@ -257,7 +257,7 @@ To run the workload under an existing Kubernetes ServiceAccount, set
 ```yaml
 services:
   app:
-    serviceAccountName: "{{ project_name }}-sa"
+    serviceAccountName: "{{ project_name | replace: "_", "-" }}-sa"
 ```
 
 This works for both Knative Service and Deployment workloads; the local wrapper

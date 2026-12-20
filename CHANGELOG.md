@@ -76,7 +76,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   not create ServiceAccount/RBAC resources; users can reference an existing or
   generated account without a HelmRelease post-renderer patch. Docs cover the
   Knative, Deployment, security, and per-service deploy contract. CI render
-  tests assert both workload types and the unset default.
+  tests assert both workload types, the unset default, and invalid/falsy
+  rejection.
 
 - `manage_namespace` generation option (default `true`). When `false`,
   `deploy/overlays/{dev,staging,prod}/namespace.yaml` is omitted and the
