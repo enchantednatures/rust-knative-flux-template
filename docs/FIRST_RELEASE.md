@@ -18,34 +18,91 @@ Flux is the only deployer; CI never applies manifests.
   `{{ image_registry }}` is writable by GitHub Actions (the generated workflows
   log in with `GITHUB_TOKEN`; configure registry credentials in the workflows
   for other registries).
+- Local tools: `kubectl`, the Flux CLI, `kustomize` (used by `make bootstrap`),
+  and `gh`/`docker buildx` if you follow the verification commands below.
+  Private repositories also need `yq` and `ssh-keyscan` (openssh-client) for
+  `make git-auth`.
 - A cluster with `kubectl`, the Flux CLI, and Flux controllers installed. The
-  kubeconfig used by `make bootstrap`/`make deploy` is `$KUBECONFIG`, falling
-  back to `CLUSTER_KUBECONFIG` (default `~/.kube/config`).
+  kubeconfig used by `make bootstrap`/`make deploy`/`make git-auth` is
+  `$KUBECONFIG`, falling back to `CLUSTER_KUBECONFIG` (default `~/.kube/config`).
+- A `{{ project_name | replace: "_", "-" }}-secrets` Secret in
+  `{{ target_namespace }}` containing the key `redis-url`, pointing at a Redis
+  instance reachable from the cluster. The base HelmRelease always references
+  it (the local Kind `dev` flow substitutes an in-cluster Redis URL instead).
+  Create the namespace (unless it already exists) and the Secret before
+  bootstrapping:
+
+  ```bash
+  kubectl create namespace {{ target_namespace }} --dry-run=client -o yaml | kubectl apply -f -
+  kubectl -n {{ target_namespace }} create secret generic {{ project_name | replace: "_", "-" }}-secrets \
+    --from-literal=redis-url='redis://<redis-host>:6379'
+  ```
 {% if workload_type == "Knative" %}
 - Knative Serving installed in the cluster.
 {% endif %}
 {% if feature_postgres %}
 - A Ceph RGW bucket provisioner (Rook CRDs plus the
-  `{{ ceph_bucket_storage_class }}` StorageClass) and a `sops-age` Secret in
-  `flux-system` for the Flux Kustomization's SOPS decryption. Flux installs the
-  CloudNativePG operator from `deploy/infrastructure/cnpg-operator`.
+  `{{ ceph_bucket_storage_class }}` StorageClass), a StorageClass
+  `{{ postgres_storage_class }}` for the PostgreSQL PVCs, and a `sops-age`
+  Secret in `flux-system` for the Flux Kustomization's SOPS decryption. Flux
+  installs the CloudNativePG operator from `deploy/infrastructure/cnpg-operator`.
 {% endif %}
 {% if feature_s3 %}{% unless feature_postgres %}
 - A Ceph RGW bucket provisioner (Rook CRDs plus the
   `{{ ceph_bucket_storage_class }}` StorageClass).
 {% endunless %}{% endif %}
-{% if event_source_kafka and kafka_managed_cluster %}
-- The {{ kafka_managed_provider }} operator for the chart-managed Kafka cluster.
+{% if event_source_kafka and workload_type == "Knative" %}
+- Knative Eventing and the Knative Kafka controller (`KafkaSource`, and the
+  Kafka `Broker`/`Trigger` when managed) installed in the cluster.
+{% if kafka_managed_cluster %}
+- The {{ kafka_managed_provider }} operator for the chart-managed Kafka cluster,
+  and a StorageClass `{{ kafka_storage_class }}` for its broker PVCs (empty
+  means the cluster default).
+{% else %}
+- An external Kafka broker reachable at the configured bootstrap servers
+  (`{{ kafka_bootstrap_servers_staging }}` for staging,
+  `{{ kafka_bootstrap_servers_prod }}` for prod).
+{% endif %}
+{% endif %}
+{% if feature_s3 and event_source_kafka and kafka_managed_cluster and workload_type == "Knative" %}
+{% if feature_bucket_notifications %}
+- Rook Ceph with a `CephObjectStore` named `{{ ceph_object_store_name }}` in
+  namespace `{{ ceph_object_store_namespace }}`, plus the Rook
+  `CephBucketTopic`/`CephBucketNotification` CRDs.
+{% endif %}
+{% endif %}
+{% if feature_cron and workload_type == "Knative" %}
+- Knative Eventing (the `PingSource` CRD and `pingsource-mt-adapter`).
 {% endif %}
 {% if feature_flagger and workload_type == "Knative" %}
 - Prometheus reachable from the cluster at the configured canary gate URLs.
+  Flux installs the Flagger operator and loadtester from
+  `deploy/flux/flagger-kustomization.yaml` as part of the `staging`/`prod`
+  bootstrap.
 {% endif %}
 {% if feature_gha_runner %}
-- The Actions Runner Controller and `github-auth-secret` in
-  `actions-runner-system`.
+- The Actions Runner Controller, `github-auth-secret` in
+  `actions-runner-system`, a StorageClass `{{ gha_runner_storage_class }}` for
+  the runner work volume, and the PriorityClass
+  `{{ gha_runner_priority_class }}`.
+- **Bootstrap the runner before the first CI run, or CI jobs will queue.**
+  Generated workflows use `runs-on: {{ project_name | replace: "_", "-" }}-runner`,
+  but that scale set is only applied by `deploy/flux/config/<env>` during the
+  Step 5 bootstrap. Before pushing for the first time, either apply the runner
+  Kustomization directly:
+
+  ```bash
+  KUBECONFIG=/path/to/kubeconfig kubectl apply --server-side -f deploy/flux/git-repository.yaml
+  KUBECONFIG=/path/to/kubeconfig kubectl apply -f deploy/flux/gha-runner-kustomization.yaml
+  ```
+
+  and wait for the runner scale set to register, or temporarily set `runs-on:
+  ubuntu-latest` in `.github/workflows/ci.yaml` and `release.yaml` for the first
+  push/tag and restore it after Step 5.
 {% endif %}
 {% if git_auth_secret != "" %}
-- Private repository: run `make git-auth` once per cluster to create the
+- Private repository: run
+  `KUBECONFIG=/path/to/kubeconfig make git-auth` once per cluster to create the
   `flux-system` deploy-key Secret before bootstrapping.
 {% endif %}
 {% if image_pull_secret != "" %}
@@ -57,37 +114,40 @@ Flux is the only deployer; CI never applies manifests.
 
 | Service | Image repository | Built by | Tags pushed |
 |---|---|---|---|
-| First service (`{{ project_name | replace: "_", "-" }}`) | `{{ image_registry }}/{{ github_org }}/{{ project_name | replace: "_", "-" }}` | CI on push to `{{ default_branch }}` (`CI/CD Pipeline` -> `Build & Push`) and on `v*` tags (`Release` -> `Build Release Image ({{ project_name | replace: "_", "-" }})`) | CI: `latest`, `{{ default_branch }}`, `sha-<7>`, `ts-<timestamp>`; Release: `<version>` (`0.1.0`), `<major>.<minor>`, `<major>`, `release`, `sha-<7>` |
-| Added service `<slug>` (`services/<slug>`) | `{{ image_registry }}/{{ github_org }}/{{ project_name | replace: "_", "-" }}-<slug>` | Release only (`Release` -> `Discover Services` then `Build Release Image (<slug>)`) | Release: `<version>` (`0.1.0`), `<major>.<minor>`, `<major>`, `release`, `sha-<7>` |
+| First service (`{{ project_name | replace: "_", "-" }}`) | `{{ image_registry }}/{{ github_org }}/{{ project_name | replace: "_", "-" }}` | CI on push to `{{ default_branch }}` (`CI/CD Pipeline` -> `Build & Push`) and on `v*` tags (`Release` -> `Build Release Image ({{ project_name | replace: "_", "-" }})`) | CI: `latest`, `{{ default_branch }}`, `sha-<7>`, `ts-<timestamp>`; Release: `<version>` (`0.1.0`), `<major>.<minor>`, `<major>`, `release`, `sha-<7>`, `ts-<timestamp>` |
+| Added service `<slug>` (`services/<slug>`) | `{{ image_registry }}/{{ github_org }}/{{ project_name | replace: "_", "-" }}-<slug>` | Release only (`Release` -> `Discover Services` then `Build Release Image (<slug>)`) | Release: `<version>` (`0.1.0`), `<major>.<minor>`, `<major>`, `release`, `sha-<7>`, `ts-<timestamp>` |
 
 Key details:
 
 - `.github/workflows/ci.yaml` (`CI/CD Pipeline`) triggers on pushes to
-  `{{ default_branch }}` and on pull requests. Its `Build & Push` job is skipped
-  for pull requests and builds **only the first service**. It never builds
-  `services/<slug>` images.
+  `{{ default_branch }}`, on pull requests targeting `{{ default_branch }}`, and
+  only marks `latest` on `{{ default_branch }}`. Its `Build & Push` job is
+  skipped for pull requests and builds **only the first service**. It never
+  builds `services/<slug>` images.
 - `.github/workflows/release.yaml` (`Release`) triggers only on `v*` tags. It
   discovers every workspace service with `scripts/list-services.sh` and builds
   one image per service in a matrix. Added-service images therefore do not exist
   until the first `v*` tag is pushed.
 - The Release workflow pushes `release`, the version without the leading `v`
-  (`v0.1.0` becomes `0.1.0`), and `sha-<7>`. It does **not** push `latest`.
-  Only CI pushes `latest`, and only for the first service on
+  (`v0.1.0` becomes `0.1.0`), `sha-<7>`, and `ts-<timestamp>`. It does **not**
+  push `latest`. Only CI pushes `latest`, and only for the first service on
   `{{ default_branch }}`.
-- `CI/CD Pipeline` publishes the first-service image under
-  `{{ image_registry }}/{% raw %}${{ github.repository }}{% endraw %}` (the
-  workflow's `REGISTRY`/`IMAGE_NAME` env), while Flux expects
-  `{{ image_registry }}/{{ github_org }}/{{ project_name | replace: "_", "-" }}`.
-  Keep the GitHub repository named `{{ project_name | replace: "_", "-" }}`
-  (this project was generated with `github_repo={{ github_repo }}`), or update
-  `IMAGE_NAME` in `.github/workflows/ci.yaml` and the HelmRelease/ImageRepository
-  image repositories to match.
+- CI publishes the first-service image under
+  `{{ image_registry }}/{{ github_org }}/{{ project_name | replace: "_", "-" }}`
+  (the workflow's `REGISTRY` and `IMAGE_NAME` env), matching the Release
+  workflow, the HelmRelease, and the `ImageRepository` even when the GitHub
+  repository is named `{{ github_repo }}`. If you change the organization or
+  project slug after generation, update `IMAGE_NAME` in
+  `.github/workflows/ci.yaml`, `GITHUB_ORG` in the Release discovery env, and
+  the image repositories in the HelmRelease and `ImageRepository`.
 
 {% if enable_image_updates %}
 This project has `enable_image_updates=true`. Flux ships
 `deploy/flux/image-repository.yaml`, `deploy/flux/image-policy.yaml`, and
 `deploy/flux/image-update-automation.yaml`. The ImagePolicy selects the newest
-`sha-<7>` tag, and `ImageUpdateAutomation` commits the selected tag back to
+`ts-<timestamp>` tag (fixed-width UTC timestamps sort chronologically with
+`alphabetical: order: desc`; `sha-<7>` tags are kept for traceability, not
+ordering), and `ImageUpdateAutomation` commits the selected tag back to
 `{{ default_branch }}`. Each added service also needs its
 ImageRepository/ImagePolicy pair registered in
 `deploy/flux/config/<env>/kustomization.yaml`; `make add-service` does this
@@ -125,7 +185,8 @@ docker buildx imagetools inspect \
 ```
 
 The same commit is also tagged `sha-<short-7>` (for example
-`sha-a1b2c3d`), matching `git rev-parse --short=7 HEAD`.
+`sha-a1b2c3d`), matching `git rev-parse --short=7 HEAD`, and
+`ts-<YYYYMMDDHHmmss>` for image automation.
 
 ## Step 3: Tag the first release and verify all service images
 
@@ -156,8 +217,8 @@ docker buildx imagetools inspect \
   {{ image_registry }}/{{ github_org }}/{{ project_name | replace: "_", "-" }}-<slug>:release
 ```
 
-Expect the same tags on each image: `0.1.0`, `0.1`, `0`, `release`, and
-`sha-<7>`. Do not wait for `:latest` on an added-service image.
+Expect the same tags on each image: `0.1.0`, `0.1`, `0`, `release`, `sha-<7>`,
+and `ts-<timestamp>`. Do not wait for `:latest` on an added-service image.
 
 ## Step 4: Make sure the HelmRelease tag exists
 
@@ -168,9 +229,9 @@ Before Flux reconciles:
   deployment (required if your cluster rejects `:latest`).
 - **Added services:**
 {% if enable_image_updates %}
-  Flux reads the `sha-<7>` tags published by Release through the service's
-  `ImageRepository`/`ImagePolicy`, and `ImageUpdateAutomation` rewrites the
-  HelmRelease marker to a pinned tag. If you need pods running before that
+  Flux reads the newest `ts-<timestamp>` tag published by Release through the
+  service's `ImageRepository`/ImagePolicy, and `ImageUpdateAutomation` rewrites
+  the HelmRelease marker to a matching tag. If you need pods running before that
   commit lands, pin the tag to `release` or `0.1.0` first. Ensure
   `{{ default_branch }}` is not branch-protected against the Flux automation
   commit and that the ImageRepository can read the registry package.
@@ -185,7 +246,7 @@ Before Flux reconciles:
   ```
 
   Commit and push the change. Alternatively, enable image updates and let Flux
-  select the `sha-<7>` tag.
+  select the newest `ts-<timestamp>` tag.
 {% endif %}
 
 ## Step 5: Bootstrap Flux
@@ -197,7 +258,7 @@ cluster, patch its image repository/tag first.
 
 ```bash
 # Private repositories only (when git_auth_secret was configured)
-make git-auth
+KUBECONFIG=/path/to/kubeconfig make git-auth
 
 # First run: apply the GitRepository + Kustomizations (and operators)
 KUBECONFIG=/path/to/kubeconfig make bootstrap staging
@@ -208,15 +269,20 @@ KUBECONFIG=/path/to/kubeconfig make deploy staging
 
 `make bootstrap <env>` applies `deploy/flux/git-repository.yaml` and renders
 `deploy/flux/config/<env>`; Flux then reconciles `deploy/overlays/<env>`.
+Staging and prod include the cluster-wide Flagger operator (`flagger`
+Kustomization) when `feature_flagger` is enabled, plus the CNPG and runner
+operators when those features are enabled.
 
 ## Step 6: Verify the deployment
 
 ```bash
+ENV=staging  # or prod
+
 # Flux source and reconciliation
 kubectl -n flux-system get gitrepository {{ project_name | replace: "_", "-" }}
 flux -n flux-system get kustomizations --watch
 flux -n flux-system reconcile source git {{ project_name | replace: "_", "-" }}
-flux -n flux-system reconcile kustomization {{ project_name | replace: "_", "-" }}-staging
+flux -n flux-system reconcile kustomization {{ project_name | replace: "_", "-" }}-${ENV}
 
 # HelmRelease and workload (added services are HelmReleases named <slug>)
 kubectl -n {{ target_namespace }} get helmrelease {{ project_name | replace: "_", "-" }} --watch
@@ -243,28 +309,52 @@ see `docs/DEPLOYMENT.md` for the RBAC and secret setup.
 
 ## Common failure modes
 
+- **Pods stuck in `CreateContainerConfigError`**: the
+  `{{ project_name | replace: "_", "-" }}-secrets` Secret (or its `redis-url`
+  key) is missing in `{{ target_namespace }}`, or the namespace itself does not
+  exist yet. Create both as shown in Prerequisites; the `dev` overlay used by
+  `make local-up` is the only environment that uses an in-cluster Redis literal
+  instead of this Secret.
 - **Added service stuck in `ImagePullBackOff` / `manifest unknown`**: its image
   is only built by the `Release` workflow on a `v*` tag, and Release never
   pushes `:latest`. Check the `Build Release Image (<slug>)` matrix job, then
   pin the service tag to `release`/`0.1.0` or enable image updates and let Flux
-  pin `sha-<7>`.
+  pin the newest `ts-<timestamp>` tag.
 - **First-service pull fails after a green CI run**: the GitHub repository path
-  differs from the project slug (`github_repo` vs `project_name`), the image is
-  private without `image_pull_secret`, or the `Build & Push` job was skipped
-  because the run was a pull request.
+  differs from the generation inputs (`github_org`/`project_name`), the image is
+  private without `image_pull_secret`, the `Build & Push` job was skipped
+  because the run was a pull request, or the branch pushed is not
+  `{{ default_branch }}` (CI only triggers there).
 - **`GitRepository` cannot clone**: private repository without `make git-auth` /
   the configured `git_auth_secret`, or `deploy/flux/git-repository.yaml` points
   at a different branch than `{{ default_branch }}`.
 - **Flux Kustomization or HelmRelease not ready**: a cluster prerequisite is
-  missing (Ceph RGW bucket provisioner or StorageClass, managed Kafka operator,
-  Prometheus for Flagger, ARC controller, `sops-age` Secret, or the namespace's
-  image pull Secret). Check
+  missing (Ceph RGW bucket provisioner and bucket StorageClass, PostgreSQL,
+  Kafka, or runner StorageClasses, managed Kafka operator, external Kafka
+  broker, Knative Eventing/Kafka controller, Redis Secret, Prometheus for
+  Flagger, ARC controller and runner PriorityClass, `sops-age` Secret, or the
+  namespace's image pull Secret). Check
   `kubectl -n {{ target_namespace }} describe helmrelease <name>` and the
   source/kustomize controller logs in `flux-system`.
-- **Image automation did not update a tag**: no `release` or `sha-<7>` tag was
-  pushed yet (a PR run does not publish), `ImageRepository` cannot read the
-  package, or branch protection blocks `ImageUpdateAutomation`'s push. The
-  automation runs on a 5-minute interval and commits to `{{ default_branch }}`.
+{% if feature_gha_runner %}
+- **CI or Release jobs stay queued**: the `{{ project_name | replace: "_", "-" }}-runner`
+  scale set does not exist yet (it is applied by the Flux bootstrap in Step 5),
+  or the ARC controller/`github-auth-secret` is missing. Apply
+  `deploy/flux/gha-runner-kustomization.yaml` first or use `ubuntu-latest`
+  temporarily as described in Prerequisites.
+{% endif %}
+{% if feature_flagger and workload_type == "Knative" %}
+- **Canary analysis fails / Flagger rolls back**: Prometheus is unreachable
+  from `flagger-system` or does not scrape the Kourier gateway, or the
+  `flagger` Kustomization/pods are not ready. See `docs/FLAGGER.md`.
+{% endif %}
+{% if enable_image_updates %}
+- **Image automation did not update a tag**: no `ts-<timestamp>`, `release`, or
+  `sha-<7>` tag was pushed yet (a PR run does not publish), `ImageRepository`
+  cannot read the package, or branch protection blocks `ImageUpdateAutomation`'s
+  push. The automation runs on a 5-minute interval and commits to
+  `{{ default_branch }}`.
+{% endif %}
 - **`dev` overlay cannot pull images**: it is patched to
   `kind-registry-dev:5000/...:dev` for local Kind. Use `staging`/`prod` for
   registry images or patch the overlay.

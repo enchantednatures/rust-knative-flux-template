@@ -128,7 +128,9 @@ strictly (no fallback).
 
 Flagger is a cluster-wide controller. Install it **once per cluster** using the provided
 FluxCD Kustomization — not per application or namespace. The chart floor is **1.41.0**:
-earlier releases predate the Knative provider.
+earlier releases predate the Knative provider. `make bootstrap <env>` includes this
+Kustomization automatically for `staging` and `prod` (and Knative `dev`), or apply it
+manually:
 
 ```bash
 # Apply the Flagger operator Kustomization to your flux-system

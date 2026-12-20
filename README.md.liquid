@@ -161,14 +161,16 @@ make bootstrap dev
 make deploy staging
 ```
 
-`make deploy` is a no-op after the first bootstrap in terms of cluster state: it
-commits the working tree, pushes, and annotates the Flux Kustomization to
-reconcile. `FLUX_KUBECONFIG` (or `KUBECONFIG`) selects the target cluster.
+`make deploy` commits the working tree, pushes, and re-applies the Flux
+GitRepository and Kustomizations for the environment (the same apply as
+`make bootstrap <env>`, a no-op after the first run). `KUBECONFIG` selects the
+target cluster; if unset, `CLUSTER_KUBECONFIG` is used (default
+`~/.kube/config`).
 
 For private repositories, create the Flux SSH deploy-key Secret once:
 
 ```bash
-make git-auth
+KUBECONFIG=/path/to/kubeconfig make git-auth
 ```
 
 Every overlay targets `{{ target_namespace }}` through kustomize's `namespace:`

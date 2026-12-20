@@ -189,6 +189,8 @@ jobs:
             type=semver,pattern={% raw %}{{major}}{% endraw %}
             # Release tag for ImagePolicy
             type=raw,value=release
+            # Timestamp tag for ImagePolicy (fixed-width, lexicographically sortable)
+            type=raw,value=ts-{% raw %}{{date 'YYYYMMDDHHmmss'}}{% endraw %}
             # Git SHA for traceability
             type=sha,prefix=sha-,format=short
 

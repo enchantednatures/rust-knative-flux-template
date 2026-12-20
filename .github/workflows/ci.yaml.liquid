@@ -2,13 +2,13 @@ name: CI/CD Pipeline
 
 on:
   push:
-    branches: [main]
+    branches: [{{ default_branch }}]
   pull_request:
-    branches: [main]
+    branches: [{{ default_branch }}]
 
 env:
   REGISTRY: {{ image_registry }}
-  IMAGE_NAME: {% raw %}${{ github.repository }}{% endraw %}
+  IMAGE_NAME: {{ github_org }}/{{ project_name | replace: "_", "-" }}
   CARGO_TERM_COLOR: always
 
 jobs:
@@ -279,8 +279,8 @@ jobs:
             # SemVer tags (v1.0.0 -> 1.0.0, latest)
             type=semver,pattern={% raw %}{{version}}{% endraw %}
             type=semver,pattern={% raw %}{{major}}.{{minor}}{% endraw %}
-            # Latest for main branch
-            type=raw,value=latest,enable={% raw %}${{ github.ref == 'refs/heads/main' }}{% endraw %}
+            # Latest for the default branch
+            type=raw,value=latest,enable={% raw %}${{ github.ref == 'refs/heads/{% endraw %}{{ default_branch }}{% raw %}' }}{% endraw %}
 
       - name: Build and push
         id: build-push

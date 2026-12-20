@@ -709,7 +709,26 @@ jobs:
             echo "FAIL: root service slug is '$discovered_slug' (expected 'example-app-${{ env.SCENARIO }}')"
             exit 1
           }
+          grep -Fq 'IMAGE_NAME: enchantednatures/example-app-${{ env.SCENARIO }}' .github/workflows/ci.yaml \
+            || { echo "FAIL: ci.yaml IMAGE_NAME does not match the org/project image path"; exit 1; }
+          grep -Fq 'ts-' .github/workflows/release.yaml \
+            || { echo "FAIL: release.yaml does not push the timestamp tag used by ImagePolicy"; exit 1; }
           echo "✓ generated CI parses and exactly the root service is discovered"
+        shell: bash
+
+      - name: Validate image policy selects the newest timestamp tag
+        if: matrix.enable_image_updates == 'true'
+        run: |
+          set -euo pipefail
+          cd "$GENERATED_DIR"
+
+          grep -Fq "pattern: '^ts-[0-9]{14}$'" deploy/flux/image-policy.yaml \
+            || { echo "FAIL: image-policy.yaml does not filter ts-<timestamp> tags"; exit 1; }
+          grep -Fq 'order: desc' deploy/flux/image-policy.yaml \
+            || { echo "FAIL: image-policy.yaml does not select the newest image"; exit 1; }
+          grep -Fq 'ts-' .github/workflows/ci.yaml \
+            || { echo "FAIL: ci.yaml does not push the timestamp tag used by ImagePolicy"; exit 1; }
+          echo "✓ image policy selects the newest timestamp tag"
         shell: bash
 
       - name: Check service-core feature matrix
@@ -1021,6 +1040,11 @@ jobs:
             || { echo "FAIL: loadtester HelmRelease missing from operator kustomization"; exit 1; }
           grep -Fq 'metricsServer: http://prometheus.observability.svc.cluster.local:9090' /tmp/operator-flagger.yaml \
             || { echo "FAIL: operator metricsServer not templated"; exit 1; }
+
+          for env in staging prod; do
+            grep -Fq 'flagger-kustomization.yaml' "deploy/flux/config/${env}/kustomization.yaml" \
+              || { echo "FAIL: flagger Kustomization not wired in ${env} flux config"; exit 1; }
+          done
 
           echo "Flagger per-env metric gate validation passed"
         shell: bash

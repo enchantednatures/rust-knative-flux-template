@@ -326,10 +326,10 @@ After generating and pushing the repository:
 
 ```bash
 # Private repositories: create the flux-system SSH deploy-key Secret once
-make git-auth
+KUBECONFIG=/path/to/kubeconfig make git-auth
 
 # Commit the working tree, push, and (re)apply the Flux bootstrap for an env
-make deploy dev
+KUBECONFIG=/path/to/kubeconfig make deploy dev
 ```
 
 `make deploy <env>` (env: dev, staging, prod) commits any pending changes, pushes, then applies the GitRepository + Kustomizations for that environment — the apply is a no-op after the first run, so day-to-day it is "commit + push + reconcile". Flux then reconciles `deploy/overlays/<env>`.
@@ -465,10 +465,10 @@ spec:
 
 **Image Policy Options:**
 
-1. **SHA-based (Continuous Deployment)**: Automatically deploy every commit to main
-   - Pattern: `sha-[a-f0-9]{7}`
+1. **Timestamp-based (Continuous Deployment)**: Automatically deploy every commit on the default branch
+   - Pattern: `ts-[0-9]{14}` (`alphabetical: order: desc`)
    - Use case: Dev/staging environments
-   - Pros: Immediate feedback, automated
+   - Pros: Immediate feedback, automated, chronologically sortable
    - Cons: May deploy broken builds
 
 2. **Release tag (Stable Deployment)**: Deploy only when you create a release
@@ -949,7 +949,8 @@ kubectl logs -n knative-serving deployment/autoscaler
 
 ### Continuous Integration (CI)
 
-The CI workflow runs on every push to main and on pull requests:
+The CI workflow runs on every push to `{{ default_branch }}` and on pull
+requests targeting it:
 
 ```yaml
 # .github/workflows/ci.yaml
@@ -957,9 +958,9 @@ name: CI/CD Pipeline
 
 on:
   push:
-    branches: [main]
+    branches: [{{ default_branch }}]
   pull_request:
-    branches: [main]
+    branches: [{{ default_branch }}]
 
 jobs:
   lint:
@@ -988,8 +989,8 @@ jobs:
         with:
           push: true
           tags: |
-            {% raw %}${{ env.REGISTRY }}/${{ github.repository }}:sha-${{ github.sha }}{% endraw %}
-            {% raw %}${{ env.REGISTRY }}/${{ github.repository }}:latest{% endraw %}
+            {% raw %}${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:sha-${{ github.sha }}{% endraw %}
+            {% raw %}${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest{% endraw %}
 ```
 
 ### Release Workflow
@@ -1025,8 +1026,9 @@ jobs:
         with:
           push: true
           tags: |
-            {% raw %}${{ env.REGISTRY }}/${{ github.repository }}:${{ github.ref_name }}{% endraw %}
-            {% raw %}${{ env.REGISTRY }}/${{ github.repository }}:release{% endraw %}
+            {{ image_registry }}/{{ github_org }}/{{ project_name | replace: "_", "-" }}:{% raw %}${{ github.ref_name }}{% endraw %}
+            {{ image_registry }}/{{ github_org }}/{{ project_name | replace: "_", "-" }}:release
+            {{ image_registry }}/{{ github_org }}/{{ project_name | replace: "_", "-" }}:ts-{% raw %}{{date 'YYYYMMDDHHmmss'}}{% endraw %}
           build-args: |
             RUST_BASE_IMAGE_TAG=release
 ```

@@ -220,7 +220,7 @@ jobs:
 
           while :; do
             {% if enable_image_updates %}
-            # Nudge image automation so a new sha-* tag is picked up without
+            # Nudge image automation so a new ts-* tag is picked up without
             # waiting for its 5m interval. Best effort: the automation may
             # legitimately live in an infrastructure repo instead.
             flux reconcile image update "${IMAGE_UPDATE_AUTOMATION}" -n flux-system --timeout=120s >/dev/null 2>&1 || true
