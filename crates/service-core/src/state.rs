@@ -2,6 +2,7 @@ use metrics_exporter_prometheus::PrometheusHandle;
 #[cfg(feature = "s3")]
 use opendal::Operator;
 {% if feature_redis %}
+#[cfg(feature = "redis")]
 use redis::aio::MultiplexedConnection;
 {% endif %}
 #[cfg(any(feature = "kafka", feature = "postgres"))]
@@ -15,6 +16,7 @@ use crate::kafka::KafkaPublisher;
 #[derive(Clone)]
 pub struct AppState {
     {% if feature_redis %}
+    #[cfg(feature = "redis")]
     /// Redis multiplexed connection - supports Clone and handles concurrency internally
     /// No need for Arc<RwLock<>> - MultiplexedConnection is already designed for this
     pub redis: MultiplexedConnection,
@@ -40,6 +42,7 @@ pub struct AppState {
 /// compiles an app whose own feature set omits some service-core features.
 pub struct AppStateBuilder {
     {% if feature_redis %}
+    #[cfg(feature = "redis")]
     redis: MultiplexedConnection,
     {% endif %}
     #[cfg(feature = "s3")]
@@ -84,6 +87,7 @@ impl AppStateBuilder {
 
         Ok(AppState {
             {% if feature_redis %}
+            #[cfg(feature = "redis")]
             redis: self.redis,
             {% endif %}
             #[cfg(feature = "s3")]
@@ -101,12 +105,14 @@ impl AppState {
     /// Start a feature-stable [`AppStateBuilder`].
     pub fn builder(
         {% if feature_redis %}
+        #[cfg(feature = "redis")]
         redis: MultiplexedConnection,
         {% endif %}
         metrics_handle: PrometheusHandle,
     ) -> AppStateBuilder {
         AppStateBuilder {
             {% if feature_redis %}
+            #[cfg(feature = "redis")]
             redis,
             {% endif %}
             #[cfg(feature = "s3")]
@@ -123,8 +129,7 @@ impl AppState {
     ///
     /// The parameter list grows only with the crate features that are enabled:
     /// {% if feature_redis %}`redis` adds the multiplexed connection, {% endif %}`s3` the storage operator,
-    /// `kafka` the optional publisher, and `postgres` the optional pool.
-    {% if feature_redis %}
+    /// `kafka` the optional publisher, and `postgres` the optional pool.{% if feature_redis %}
     ///
     /// # Example
     /// ```ignore
@@ -139,10 +144,10 @@ impl AppState {
     ///     let state = AppState::new(conn, metrics_handle);
     ///     Ok(())
     /// }
-    /// ```
-    {% endif %}
+    /// ```{% endif %}
     pub fn new(
         {% if feature_redis %}
+        #[cfg(feature = "redis")]
         redis: MultiplexedConnection,
         {% endif %}
         #[cfg(feature = "s3")] storage: Operator,
@@ -152,6 +157,7 @@ impl AppState {
     ) -> Self {
         Self {
             {% if feature_redis %}
+            #[cfg(feature = "redis")]
             redis,
             {% endif %}
             #[cfg(feature = "s3")]

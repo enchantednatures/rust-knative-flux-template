@@ -166,7 +166,7 @@ db_name = "$V_DB"
 project_slug = "$V_PROJECT"
 image_registry = "$IMAGE_REGISTRY"
 github_org = "$GITHUB_ORG"
-include_redis = true
+include_redis = $V_REDIS_BOOL
 include_postgres = $V_PG_BOOL
 include_s3 = $V_S3_BOOL
 kafka_publish = $V_PUB_BOOL
@@ -393,6 +393,7 @@ def main():
     parser.add_argument("--registry", required=True)
     parser.add_argument("--org", required=True)
     parser.add_argument("--db-name", required=True)
+    parser.add_argument("--redis", type=int, default=1)
     parser.add_argument("--postgres", type=int, default=0)
     parser.add_argument("--s3", type=int, default=0)
     parser.add_argument("--kafka-publish", type=int, default=0)
@@ -847,7 +848,9 @@ def main():
         check(f"{prefix} telemetry service name", telemetry == expected_telemetry, telemetry)
 
         redis_env = container_env.get("APP__REDIS__URL") or {}
-        if env == "dev":
+        if not args.redis:
+            check(f"{prefix} no Redis env", "APP__REDIS__URL" not in container_env)
+        elif env == "dev":
             check(
                 f"{prefix} dev Redis literal",
                 str(redis_env.get("value", "")).startswith("redis://redis."),
@@ -900,6 +903,23 @@ def main():
             check("image marker exact", marker in base_text, marker)
     else:
         check("no flux dir without image updates", not os.path.isdir(os.path.join(args.svc_dir, "deploy/flux")))
+
+    # ── Service feature wiring ────────────────────────────────────────────
+    service_manifest = os.path.join(args.svc_dir, "Cargo.toml")
+    manifest_text = open(service_manifest, encoding="utf-8").read() if os.path.isfile(service_manifest) else ""
+    expected_redis = f"redis feature enabled={bool(args.redis)}"
+    check(
+        f"{'service enables' if args.redis else 'service omits'} service-core redis feature",
+        ('"redis"' in manifest_text) == bool(args.redis),
+        expected_redis,
+    )
+    service_config = os.path.join(args.svc_dir, "config/default.toml")
+    config_text = open(service_config, encoding="utf-8").read() if os.path.isfile(service_config) else ""
+    check(
+        f"{'service config has' if args.redis else 'service config omits'} [redis] table",
+        ("[redis]" in config_text) == bool(args.redis),
+        expected_redis,
+    )
 
     # ── No unrendered Liquid in the generated service tree ────────────────
     leftovers = []
@@ -957,6 +977,7 @@ run_verifier() {
 		--registry "$IMAGE_REGISTRY" \
 		--org "$GITHUB_ORG" \
 		--db-name "$V_DB" \
+		--redis "$V_REDIS" \
 		--postgres "$V_PG" \
 		--s3 "$V_S3" \
 		--kafka-publish "$V_PUB" \
@@ -997,6 +1018,7 @@ run_verifier() {
 run_variant() {
 	VARIANTS=$((VARIANTS + 1))
 	SVC_NAME="${V_SVC_SLUG//_/-}"
+	V_REDIS_BOOL="$(bool "$V_REDIS")"
 	V_PG_BOOL="$(bool "$V_PG")"
 	V_S3_BOOL="$(bool "$V_S3")"
 	V_PUB_BOOL="$(bool "$V_PUB")"
@@ -1025,7 +1047,7 @@ run_variant() {
 	run_verifier "$render_dir" "$platform_dir"
 }
 
-# v <name> <platform> <svc-dir> <svc-slug> <project> <db> <pg> <s3> <pub> <src> <deploy> <flagger> <img> <pdb> [strategy]
+# v <name> <platform> <svc-dir> <svc-slug> <project> <db> <pg> <s3> <pub> <src> <deploy> <flagger> <img> <pdb> [redis] [strategy]
 v() {
 	V_NAME="$1"
 	V_PLATFORM="$2"
@@ -1041,7 +1063,8 @@ v() {
 	V_FLAGGER="${12}"
 	V_IMG="${13}"
 	V_PDB="${14}"
-	V_STRATEGY="${15:-RollingUpdate}"
+	V_REDIS="${15:-1}"
+	V_STRATEGY="${16:-RollingUpdate}"
 	run_variant
 }
 
@@ -1082,7 +1105,7 @@ v knative-flagger "$FULL_PLATFORM" svc-knative-canary svc-knative-canary test-ap
 # Deployment x optional infrastructure, including PDB on/off and Recreate.
 v deploy-pdb-on "$FULL_PLATFORM" svc-deploy-pdb svc-deploy-pdb test-app-full svc_deploy_pdb 0 0 0 0 1 0 0 on
 v deploy-pdb-off "$FULL_PLATFORM" svc-deploy-nopdb svc-deploy-nopdb test-app-full svc_deploy_nopdb 0 0 0 0 1 0 0 off
-v deploy-recreate "$FULL_PLATFORM" svc-deploy-recreate svc-deploy-recreate test-app-full svc_deploy_recreate 0 0 0 0 1 0 0 off Recreate
+v deploy-recreate "$FULL_PLATFORM" svc-deploy-recreate svc-deploy-recreate test-app-full svc_deploy_recreate 0 0 0 0 1 0 0 off 1 Recreate
 v deploy-postgres "$FULL_PLATFORM" svc-deploy-pg svc-deploy-pg test-app-full svc_deploy_pg 1 0 0 0 1 0 0 on
 v deploy-s3 "$FULL_PLATFORM" svc-deploy-s3 svc-deploy-s3 test-app-full svc_deploy_s3 0 1 0 0 1 0 0 on
 v deploy-kafka-publish "$FULL_PLATFORM" svc-deploy-pub svc-deploy-pub test-app-full svc_deploy_pub 0 0 1 0 1 0 0 on
@@ -1098,6 +1121,9 @@ v snake-case "$FULL_PLATFORM" orders-api orders_api test-app-full orders_api 1 0
 
 # Image-update resources.
 v image-updates "$FULL_PLATFORM" svc-image-updates svc-image-updates test-app-full svc_image_updates 1 0 0 0 0 0 1 off
+
+# Redis-enabled platform, service opting out of Redis reuse.
+v no-redis "$FULL_PLATFORM" svc-no-redis svc-no-redis test-app-full svc_no_redis 0 0 0 0 0 0 0 off 0
 
 # ── Negative check: the wrapper forces kafka_source off for Deployment ────
 add_service_out="$(

@@ -200,7 +200,8 @@ async fn readiness_dependency_checks_are_nested() {
     {% else %}
     assert!(
         spans.iter().all(|span| !span.name.contains("ping")),
-        "stateless readiness must not create dependency ping spans"
+        "stateless readiness must not create dependency ping spans (readiness span: {})",
+        handler.name
     );
     {% endif %}
 }

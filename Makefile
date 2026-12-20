@@ -47,6 +47,9 @@ endif
 ifneq ($(strip $(PDB)),)
 ADD_SERVICE_ARGS += $(call add_bool_flag,$(PDB),--enable-pdb,--disable-pdb)
 endif
+ifneq ($(strip $(REDIS)),)
+ADD_SERVICE_ARGS += $(call add_bool_flag,$(REDIS),--redis,--no-redis)
+endif
 ifneq ($(strip $(POSTGRES)),)
 ADD_SERVICE_ARGS += $(call add_bool_flag,$(POSTGRES),--postgres,--no-postgres)
 endif
@@ -275,7 +278,7 @@ dev-send-event: ## Send a test CloudEvent to the service
 add-service: ## Add a service (usage: make add-service NAME=<slug> [WORKLOAD=knative|deployment] ...)
 	@if [ -z '$(NAME)' ]; then \
 		echo "${RED}Error: NAME is required${NC}"; \
-		echo "Usage: make add-service NAME=<slug> [WORKLOAD=knative|deployment] [WORKLOAD_STRATEGY=RollingUpdate|Recreate] [PDB=1|0] [POSTGRES=1|0] [S3=1|0] [KAFKA_PUBLISH=1|0] [KAFKA_SOURCE=1|0] [ENABLE_FLAGGER=1|0] [KAFKA_BROKER_URL=host:port] [DRY_RUN=1] [FORCE=1] [ARGS='...']"; \
+		echo "Usage: make add-service NAME=<slug> [WORKLOAD=knative|deployment] [WORKLOAD_STRATEGY=RollingUpdate|Recreate] [PDB=1|0] [REDIS=1|0] [POSTGRES=1|0] [S3=1|0] [KAFKA_PUBLISH=1|0] [KAFKA_SOURCE=1|0] [ENABLE_FLAGGER=1|0] [KAFKA_BROKER_URL=host:port] [DRY_RUN=1] [FORCE=1] [ARGS='...']"; \
 		exit 2; \
 	fi
 	@if [ ! -f scripts/add-service.sh ]; then \

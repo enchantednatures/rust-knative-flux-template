@@ -96,16 +96,16 @@ Central application state shared across all handlers:
 
 ```rust
 pub struct AppState {
-    pub redis: MultiplexedConnection,
-    {% if feature_s3 %}pub storage: Operator,
-    {% endif %}
+    {% if feature_redis %}pub redis: MultiplexedConnection,
+    {% endif %}{% if feature_s3 %}pub storage: Operator,
+    {% endif %}pub metrics_handle: PrometheusHandle,
 }
 ```
 
 This allows:
-- Shared Redis connection pool
-- {% if feature_s3 %}Shared S3/OpenDAL operator{% endif %}
-- Dependency injection via `State` extractor
+{% if feature_redis %}- Shared Redis connection pool
+{% endif %}{% if feature_s3 %}- Shared S3/OpenDAL operator
+{% endif %}- Dependency injection via `State` extractor
 - Easy testing with mock state
 
 **Location**: `src/state.rs`

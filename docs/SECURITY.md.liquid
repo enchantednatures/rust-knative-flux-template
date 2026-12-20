@@ -340,20 +340,24 @@ spec:
     ports:
     - protocol: TCP
       port: 8080
+{% if feature_redis or feature_s3 %}
   egress:
-  {% if feature_redis %}  - to:
-    - namespaceSelector:
-        matchLabels:
-          kubernetes.io/metadata.name: {{ project_name }}
-    ports:
-    - protocol: TCP
-      port: 6379  # Redis
-  {% endif %}{% if feature_s3 %}
+{% if feature_redis %}
     - to:
-      - namespaceSelector: {}
-    ports:
-    - protocol: TCP
-      port: 443  # S3 over HTTPS
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ project_name }}
+      ports:
+        - protocol: TCP
+          port: 6379  # Redis
+{% endif %}
+{% if feature_s3 %}
+    - to:
+        - namespaceSelector: {}
+      ports:
+        - protocol: TCP
+          port: 443  # S3 over HTTPS
+{% endif %}
 {% endif %}
 ```
 

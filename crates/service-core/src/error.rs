@@ -12,6 +12,7 @@ use validator::ValidationErrors;
 #[derive(Error, Debug, Clone)]
 pub enum AppError {
     {% if feature_redis %}
+    #[cfg(feature = "redis")]
     #[error("Redis error: {0}")]
     Redis(String),
     {% endif %}
@@ -50,6 +51,7 @@ impl From<figment::Error> for AppError {
 }
 
 {% if feature_redis %}
+#[cfg(feature = "redis")]
 impl From<redis::RedisError> for AppError {
     fn from(err: redis::RedisError) -> Self {
         AppError::Redis(err.to_string())
@@ -81,6 +83,7 @@ impl IntoResponse for AppError {
     fn into_response(self) -> Response {
         let (status, error_message, details) = match &self {
             {% if feature_redis %}
+            #[cfg(feature = "redis")]
             AppError::Redis(e) => {
                 tracing::error!(error = %e, error_type = "redis", "Redis error");
                 (

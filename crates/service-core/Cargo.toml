@@ -51,7 +51,7 @@ metrics-exporter-prometheus = { workspace = true }
 
 {% if feature_redis %}
 # Redis (no pool - multiplexed connection)
-redis = { workspace = true }
+redis = { workspace = true, optional = true }
 {% endif %}
 
 # UUID generation (for request IDs, event IDs)

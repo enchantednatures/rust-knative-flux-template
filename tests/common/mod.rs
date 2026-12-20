@@ -30,10 +30,8 @@ pub fn redis_url() -> String {
 
 {% if feature_redis %}
 /// Create a test AppState with a Redis connection.
-/// For integration tests, use a real Redis instance (e.g., via docker-compose or testcontainers).
-{% else %}
-/// Create a stateless test AppState.
-{% endif %}
+/// For integration tests, use a real Redis instance (e.g., via docker-compose or testcontainers).{% else %}
+/// Create a stateless test AppState.{% endif %}
 pub async fn create_test_state() -> AppState {
     {% if feature_redis %}
     let client = redis::Client::open(redis_url()).expect("Failed to create Redis client");

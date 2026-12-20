@@ -62,32 +62,35 @@ pub async fn liveness() -> Json<HealthResponse> {
         (status = 503, description = "Service unavailable", body = HealthResponse)
     )
 )]
-#[instrument(name = "health.readiness", level = "debug", skip(state))]
+#[instrument(name = "health.readiness", level = "debug", skip(_state))]
 pub async fn readiness(
-    State(state): State<AppState>,
+    State(_state): State<AppState>,
 ) -> Result<Json<HealthResponse>, (StatusCode, Json<HealthResponse>)> {
     {% if feature_redis %}
-    // Clone the multiplexed connection (cheap operation)
-    let mut conn = state.redis.clone();
-
-    let redis_span = tracing::debug_span!(
-        "redis.ping",
-        otel.kind = "client",
-        db.system.name = "redis",
-        db.operation.name = "PING"
-    );
-    if let Err(e) = redis::cmd("PING")
-        .query_async::<_, String>(&mut conn)
-        .instrument(redis_span)
-        .await
+    #[cfg(feature = "redis")]
     {
-        tracing::error!(error = %e, "Redis health check failed");
-        return Err((
-            StatusCode::SERVICE_UNAVAILABLE,
-            Json(HealthResponse {
-                status: format!("redis unavailable: {}", e),
-            }),
-        ));
+        // Clone the multiplexed connection (cheap operation)
+        let mut conn = _state.redis.clone();
+
+        let redis_span = tracing::debug_span!(
+            "redis.ping",
+            otel.kind = "client",
+            db.system.name = "redis",
+            db.operation.name = "PING"
+        );
+        if let Err(e) = redis::cmd("PING")
+            .query_async::<_, String>(&mut conn)
+            .instrument(redis_span)
+            .await
+        {
+            tracing::error!(error = %e, "Redis health check failed");
+            return Err((
+                StatusCode::SERVICE_UNAVAILABLE,
+                Json(HealthResponse {
+                    status: format!("redis unavailable: {}", e),
+                }),
+            ));
+        }
     }
     {% endif %}
 
@@ -96,7 +99,7 @@ pub async fn readiness(
         // A lazy pool may hide an unreachable database until first use; probe it
         // here, bounded to 2s so a hung database cannot stall the probe past the
         // kubelet's own timeout.
-        if let Some(pool) = &state.postgres {
+        if let Some(pool) = &_state.postgres {
             let ping = sqlx::query_scalar::<_, i32>("SELECT 1").fetch_one(pool.as_ref());
             let postgres_span = tracing::debug_span!(
                 "postgres.ping",
@@ -142,7 +145,7 @@ pub async fn readiness(
             messaging.system = "kafka",
             messaging.operation.type = "metadata"
         );
-        if let Some(publisher) = &state.kafka_publisher
+        if let Some(publisher) = &_state.kafka_publisher
             && let Err(e) = publisher.health_check().instrument(kafka_span).await
         {
             tracing::error!(error = %e, "Kafka health check failed");

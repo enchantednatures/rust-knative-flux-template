@@ -8,6 +8,7 @@
 
 use opentelemetry_sdk::trace::SdkTracerProvider;
 {% if feature_redis %}
+#[cfg(feature = "redis")]
 use redis::aio::MultiplexedConnection;
 {% endif %}
 {% if feature_redis %}
@@ -18,7 +19,9 @@ use redis::aio::MultiplexedConnection;
 use tracing::instrument;
 
 {% if feature_redis %}
-use crate::config::{Config, RedisConfig, TelemetryConfig};
+use crate::config::{Config, TelemetryConfig};
+#[cfg(feature = "redis")]
+use crate::config::RedisConfig;
 {% else %}
 use crate::config::{Config, TelemetryConfig};
 {% endif %}
@@ -107,6 +110,7 @@ pub fn init_metrics(
 
 {% if feature_redis %}
 /// Connect to Redis (when the `redis` feature is enabled).
+#[cfg(feature = "redis")]
 #[instrument(name = "startup.redis", skip(config))]
 pub async fn init_redis(config: &RedisConfig) -> anyhow::Result<MultiplexedConnection> {
     // Deliberately do not log the URL: it may contain a password in production.
@@ -312,6 +316,7 @@ pub async fn initialize(
     let metrics_handle = init_metrics(service_name)?;
 
     {% if feature_redis %}
+    #[cfg(feature = "redis")]
     let redis = init_redis(&config.redis).await?;
     {% endif %}
 
@@ -326,6 +331,7 @@ pub async fn initialize(
 
     let state = AppState::new(
         {% if feature_redis %}
+        #[cfg(feature = "redis")]
         redis,
         {% endif %}
         #[cfg(feature = "s3")]
