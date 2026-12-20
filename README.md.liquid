@@ -614,9 +614,10 @@ upstream changes are both preserved; conflicts are left in the files with
 `<<<<<<<` markers for you to resolve. Requires `cargo-generate >= 0.23.14`
 (pinned tested version: 0.25.1; install it with `make bootstrap-cargo-generate`
 if needed). `make template-update` runs the version preflight before rendering,
-and `make check-cargo-generate` reports the installed version. See
-`docs/UPGRADING.md` for the full flow and limits. and uses the standard `--values-file` flag with TOML `[values]` files
-(see `docs/GENERATION.md`). See `docs/UPGRADING.md` for the full flow and limits.
+and `make check-cargo-generate` reports the installed version. It uses the
+standard `--values-file` flag with TOML `[values]` files (see
+`docs/GENERATION.md`). See `docs/UPGRADING.md` for the full flow and limits.
+
 > **Note on explicit overlay namespaces:** template updates remove the old
 > global `namespace:` transformer from `deploy/overlays/*/kustomization.yaml`.
 > App-scoped resources declare `metadata.namespace` explicitly, and

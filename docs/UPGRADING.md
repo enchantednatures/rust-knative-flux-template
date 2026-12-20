@@ -30,15 +30,14 @@ The template version is declared in `cargo-generate.toml`:
 ```toml
 [template]
 version = "1.0.0"                # template release (this repo)
-cargo_generate_version = ">=0.23.14"   # minimum cargo-generate CLI (CI pins 0.25.1)
+cargo_generate_version = ">=0.23.14"   # minimum cargo-generate CLI
 ```
 
 `version` is template metadata (cargo-generate ignores unknown keys), and is
 bumped with each tagged release. `cargo_generate_version` is the minimum CLI
 version the config schema requires. The CLI flag and values-file format are
 standardized in [docs/GENERATION.md](GENERATION.md): use `--values-file` with a
-TOML `[values]` table, and install the pinned `0.25.1` CLI for reproducible
-generation.
+TOML `[values]` table.
 
 The template CI pins and tests cargo-generate 0.25.1 (minimum 0.23.14). The
 single source of truth is `scripts/cargo-generate-version.sh`. Generated

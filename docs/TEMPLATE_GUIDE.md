@@ -373,8 +373,8 @@ cargo generate --path ./rust-knative-flux-template --name test-service
 ```
 
 Non-interactive runs use `--values-file` with a TOML `[values]` table; see
-[docs/GENERATION.md](GENERATION.md) for the pinned/minimum versions, migration
-note, and values-file format.
+[docs/GENERATION.md](GENERATION.md) for the minimum CLI version, migration note,
+and values-file format.
 
 ### 2. Verify Generated Code Compiles
 
@@ -434,7 +434,7 @@ Without `--allow-commands` in a non-interactive environment, cargo-generate deni
 
 ### cargo-generate v0.23.x Hook Lifecycle Notes
 
-Hooks behavior changed across cargo-generate versions. Verified against the supported range (required `>=0.23.14` in `cargo-generate.toml`; CI pins `0.25.1`; array placeholders in conditionals need 0.23.14+). See [docs/GENERATION.md](GENERATION.md) for the CLI version and values-file contract:
+Hooks behavior changed across cargo-generate versions. Verified against the supported range (required `>=0.23.14` in `cargo-generate.toml`; array placeholders in conditionals need 0.23.14+). See [docs/GENERATION.md](GENERATION.md) for the values-file contract:
 
 - **Hook scripts must NOT be listed in `[template] ignore`.** cargo-generate deletes ignored files *before* post hooks run, so an ignored hook script fails with "file not found" and aborts generation. Hook files are excluded from template rendering and removed from the generated output automatically — ignoring them is unnecessary (and harmful).
 - Post hooks run **after** Liquid expansion and **before** the output is copied to the destination directory, with the working directory set to the expanded project. Commands see fully-substituted file names and real project structure.

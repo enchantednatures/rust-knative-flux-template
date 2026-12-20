@@ -1,5 +1,4 @@
-# All-features non-interactive values file. Standard invocation (pinned CLI:
-# 0.25.1, minimum: 0.23.14):
+# All-features non-interactive values file. Standard invocation:
 #
 #   cargo generate --path . --name test-app-full \
 #     --values-file ci/template-values-full.toml --silent --allow-commands

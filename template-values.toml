@@ -3,8 +3,8 @@
 #
 #   cargo generate --path . --name my-service --values-file template-values.toml
 #
-# Standardized invocation (pinned CLI: 0.25.1, minimum: 0.23.14): `--values-file`
-# with TOML `[values]` format, as documented in docs/GENERATION.md.
+# Standardized invocation: `--values-file` with TOML `[values]` format, as
+# documented in docs/GENERATION.md.
 # Every placeholder is provided explicitly, so cargo-generate never prompts and
 # the command works in a non-interactive shell. For the stripped-down minimal
 # profile see `template-values-minimal.toml`; for an all-features example see

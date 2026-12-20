@@ -17,7 +17,7 @@
 # itself, so service generation never needs `--allow-commands`.
 
 [template]
-# Minimum supported CLI; CI pins and tests 0.25.1 (see docs/GENERATION.md).
+# Minimum supported CLI (see docs/GENERATION.md).
 cargo_generate_version = ">=0.23.14"
 # Template release (metadata only; bumped with the root cargo-generate.toml).
 # Recorded in each service snapshot as the merge base for template updates.

@@ -38,8 +38,8 @@
 #   TEMPLATE_REF            Template ref (root and services)
 #   SERVICE_TEMPLATE_REF    Service template ref (services only)
 #
-# Requires: bash, git, cargo-generate >= 0.23.14 (pinned: 0.25.1). Uses the
-# standard `--values-file` flag and TOML [values] format (docs/GENERATION.md).
+# Requires: bash, git, cargo-generate >= 0.23.14. Uses the standard
+# `--values-file` flag and TOML [values] format (docs/GENERATION.md).
 #
 # Exit status: 0 when the merge completed (conflicts are reported, not fatal),
 # 1 on setup or render failures, 2 on usage errors.
