@@ -747,18 +747,19 @@ jobs:
           DEV_URL="prometheus.observability.svc.cluster.local:9090"
 
           # Validate the flagger surface exactly as the overlay applies it:
-          # component + namespace transformer + the MetricTemplate address
-          # patch extracted verbatim from the generated overlay file. (The
-          # previous empty-string services."" limitation no longer applies —
-          # the HelmRelease now uses a named `services.app` key.)
+          # component (whose resources carry the explicit app namespace) + the
+          # MetricTemplate address patch extracted verbatim from the generated
+          # overlay file. No temporary global namespace transformer here —
+          # generated overlays avoid it too. (The previous empty-string
+          # services."" limitation no longer applies — the HelmRelease now
+          # uses a named `services.app` key.)
           validate_env() {
-            local overlay="$1" kust_ns="$2" outfile="$3"
+            local overlay="$1" outfile="$2"
             local tmp="deploy/overlays/.tmp-flagger-validation"
             rm -rf "$tmp" && mkdir -p "$tmp"
             {
               echo "apiVersion: kustomize.config.k8s.io/v1beta1"
               echo "kind: Kustomization"
-              echo "namespace: $kust_ns"
               echo "components:"
               echo "  - ../../components/flagger"
               echo "patches:"
@@ -768,8 +769,8 @@ jobs:
             rm -rf "$tmp"
           }
 
-          validate_env deploy/overlays/staging/kustomization.yaml staging /tmp/staging-flagger.yaml
-          validate_env deploy/overlays/prod/kustomization.yaml production /tmp/prod-flagger.yaml
+          validate_env deploy/overlays/staging/kustomization.yaml /tmp/staging-flagger.yaml
+          validate_env deploy/overlays/prod/kustomization.yaml /tmp/prod-flagger.yaml
 
           assert_env() {
             local env_name="$1" file="$2" mine="$3" other="$4"

@@ -516,6 +516,13 @@ upstream changes are both preserved; conflicts are left in the files with
 `<<<<<<<` markers for you to resolve. Requires `cargo-generate >= 0.23.14`. See
 `docs/UPGRADING.md` for the full flow and limits.
 
+> **Note on explicit overlay namespaces:** template updates remove the old
+> global `namespace:` transformer from `deploy/overlays/*/kustomization.yaml`.
+> App-scoped resources declare `metadata.namespace` explicitly, and
+> cross-namespace resources keep their own namespace. If you added namespaced
+> resources that relied on the removed transformer, add `metadata.namespace`
+> to them as described in `docs/UPGRADING.md`.
+
 ## Observability
 
 - **Traces**: OTLP → Jaeger, B3 headers propagated through {% if workload_type == "Knative" %}Knative and {% endif %}Kafka.
