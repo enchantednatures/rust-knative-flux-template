@@ -59,10 +59,11 @@ EOF
 	echo 'fn main() {}' >"$SELF_TEST_DIR/app/src/main.rs"
 
 	local self_log="$SELF_TEST_DIR/check.log"
-	if ! (
-		cd "$SELF_TEST_DIR/app" &&
-			CARGO_TERM_COLOR=never cargo check --workspace --all-targets >"$self_log" 2>&1
-	); then
+	# Run from the project root with --manifest-path so rustup selects the
+	# same pinned toolchain (rust-toolchain.toml) that checks this project.
+	if ! CARGO_TERM_COLOR=never cargo check \
+		--manifest-path "$SELF_TEST_DIR/app/Cargo.toml" \
+		--workspace --all-targets >"$self_log" 2>&1; then
 		echo "error: manifest lint self-test failed to compile the fixture" >&2
 		cat "$self_log" >&2
 		exit 1
