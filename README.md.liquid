@@ -70,7 +70,9 @@ A production-ready Rust microservice for {% if workload_type == "Deployment" %}l
 | kind | 0.20+ | `make local-up` |
 | kubectl | 1.28+ | local cluster, deployments |
 | helm | 3.14+ | chart rendering |
-{% if feature_kyverno_guardrails %}| Kyverno | 1.16+ (1.17+ for `policies.kyverno.io/v1`) | scaling guardrails |{% endif %}
+{%- if feature_kyverno_guardrails %}
+| Kyverno | 1.16+ (1.17+ for `policies.kyverno.io/v1`) | scaling guardrails |
+{%- endif %}
 | kustomize | 5.4+ | overlay rendering |
 | Flux CLI | 2.3+ | `make bootstrap` / `make deploy` (real clusters) |
 | cargo-generate | 0.23.14+ | `make template-update` (template upgrades) |

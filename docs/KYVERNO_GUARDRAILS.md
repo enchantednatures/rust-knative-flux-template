@@ -45,8 +45,8 @@ kubectl get crd namespacedvalidatingpolicies.policies.kyverno.io \
 The generated values are visible without a cluster:
 
 ```bash
-yq 'select(.kind == "HelmRelease") | .spec.values.kyverno' \
-  deploy/overlays/dev
+kubectl kustomize deploy/overlays/dev \
+  | yq 'select(.kind == "HelmRelease") | .spec.values.kyverno'
 ```
 
 `deploy/chart` depends on `ksvc`; if your cluster's Kyverno only serves the
@@ -94,11 +94,22 @@ ready:
 
 ```bash
 kubectl get namespacedvalidatingpolicies -n <namespace>
-kubectl wait --for=condition=Ready \
-  namespacedvalidatingpolicy/<project>-scaling-knative -n <namespace> --timeout=3m
+
+# NamespacedValidatingPolicy exposes readiness at status.conditionStatus.ready
+# (there is no status.conditions), so poll it instead of `kubectl wait`.
+ready=""
+for _ in $(seq 1 90); do
+  ready=$(kubectl get namespacedvalidatingpolicy/<project>-scaling-knative \
+    -n <namespace> -o jsonpath='{.status.conditionStatus.ready}' 2>/dev/null || true)
+  [ "$ready" = "true" ] && break
+  sleep 2
+done
+[ "$ready" = "true" ] || { echo "policy not ready"; exit 1; }
 ```
 
-An invalid Knative scale range is rejected:
+An invalid Knative scale value is rejected. Knative accepts `max-scale: "0"`
+(unlimited), but the policy requires `max-scale >= 1` when the annotation is
+set, so the denial comes from Kyverno rather than Knative:
 
 ```bash
 kubectl apply -n <namespace> -f - <<'EOF'
@@ -106,16 +117,17 @@ apiVersion: serving.knative.dev/v1
 kind: Service
 metadata:
   name: guardrail-invalid
-  annotations:
-    autoscaling.knative.dev/min-scale: "5"
-    autoscaling.knative.dev/max-scale: "2"
 spec:
   template:
+    metadata:
+      annotations:
+        autoscaling.knative.dev/min-scale: "0"
+        autoscaling.knative.dev/max-scale: "0"
     spec:
       containers:
         - image: ghcr.io/example/guardrail
 EOF
-# Error from server: ... min-scale must be <= max-scale
+# Error from server: ... max-scale annotation must be an integer >= 1
 ```
 
 A valid range is admitted:
@@ -126,11 +138,12 @@ apiVersion: serving.knative.dev/v1
 kind: Service
 metadata:
   name: guardrail-valid
-  annotations:
-    autoscaling.knative.dev/min-scale: "0"
-    autoscaling.knative.dev/max-scale: "3"
 spec:
   template:
+    metadata:
+      annotations:
+        autoscaling.knative.dev/min-scale: "0"
+        autoscaling.knative.dev/max-scale: "3"
     spec:
       containers:
         - image: ghcr.io/example/guardrail
