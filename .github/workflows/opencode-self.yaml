@@ -104,6 +104,8 @@ jobs:
     env:
       OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
       GH_TOKEN: ${{ secrets.OPENCODE_GITHUB_TOKEN }}
+      OPENCODE_GIT_NAME: "Hunter Casten"
+      OPENCODE_GIT_EMAIL: "huntercasten@icloud.com"
       OPENCODE_TEMPLATE: ${{ inputs.template }}
       OPENCODE_TARGET: ${{ inputs.target }}
       OPENCODE_MODEL_INPUT: ${{ inputs.model || vars.OPENCODE_MODEL }}
@@ -209,6 +211,8 @@ jobs:
     env:
       OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
       GH_TOKEN: ${{ secrets.OPENCODE_GITHUB_TOKEN }}
+      OPENCODE_GIT_NAME: "Hunter Casten"
+      OPENCODE_GIT_EMAIL: "huntercasten@icloud.com"
       OPENCODE_MODEL_INPUT: ${{ vars.OPENCODE_MODEL }}
       OPENCODE_REQUIRE_PR: "false"
     steps:

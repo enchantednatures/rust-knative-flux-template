@@ -102,6 +102,16 @@ Protect the default branch with a pull-request requirement and status checks.
 The templates forbid pushing to the default branch, but branch protection is
 the hard guard.
 
+### Commit identity
+
+Write jobs and `/oc` runs commit as the owner of `OPENCODE_GITHUB_TOKEN` by
+default (the token owner's name and GitHub noreply address, resolved with
+`GET /user`), so commits are attributed to that account rather than an
+unrelated GitHub user. Override the identity with the `OPENCODE_GIT_NAME` and
+`OPENCODE_GIT_EMAIL` repository variables, or with environment variables of the
+same names on a manual run. Read-only review jobs do not commit; if `/user` is
+unavailable they fall back to the repository owner identity.
+
 ## Model
 
 The default is `opencode-go/deepseek-v4.1-flash`, rendered from the

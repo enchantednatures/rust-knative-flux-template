@@ -58,8 +58,30 @@ runs:
         set -euo pipefail
         : "${GH_TOKEN:?GH_TOKEN is not set}"
 
-        git config --global user.name "${OPENCODE_GIT_NAME:-opencode}"
-        git config --global user.email "${OPENCODE_GIT_EMAIL:-opencode@users.noreply.github.com}"
+        git_name="${OPENCODE_GIT_NAME:-}"
+        git_email="${OPENCODE_GIT_EMAIL:-}"
+
+        # Prefer the authenticated token owner's GitHub identity (for example a
+        # collaborator's fine-grained PAT), so commits are attributed to a real
+        # account instead of an unrelated GitHub user. Read-only review jobs
+        # cannot call /user; they never commit, so the repository owner is a
+        # safe fallback there.
+        if [ -z "$git_name" ] || [ -z "$git_email" ]; then
+          if gh_user="$(gh api user --jq '.login' 2>/dev/null)"; then
+            if [ -z "$git_name" ]; then
+              git_name="$(gh api user --jq '.name // .login' 2>/dev/null || printf '%s' "$gh_user")"
+            fi
+            if [ -z "$git_email" ]; then
+              git_email="$(gh api user --jq '"\(.id)+\(.login)@users.noreply.github.com"' 2>/dev/null || true)"
+            fi
+          fi
+        fi
+
+        git_name="${git_name:-${{ github.repository_owner }}}"
+        git_email="${git_email:-${{ github.repository_owner }}@users.noreply.github.com}"
+
+        git config --global user.name "$git_name"
+        git config --global user.email "$git_email"
         git config --global --add safe.directory "$GITHUB_WORKSPACE"
         gh auth setup-git
 

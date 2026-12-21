@@ -119,6 +119,8 @@ jobs:
     env:
       OPENCODE_API_KEY: {% raw %}${{ secrets.OPENCODE_API_KEY }}{% endraw %}
       GH_TOKEN: {% raw %}${{ secrets.OPENCODE_GITHUB_TOKEN }}{% endraw %}
+      OPENCODE_GIT_NAME: {% raw %}${{ vars.OPENCODE_GIT_NAME }}{% endraw %}
+      OPENCODE_GIT_EMAIL: {% raw %}${{ vars.OPENCODE_GIT_EMAIL }}{% endraw %}
       OPENCODE_TEMPLATE: {% raw %}${{ inputs.template }}{% endraw %}
       OPENCODE_TARGET: {% raw %}${{ inputs.target }}{% endraw %}
       OPENCODE_MODEL_INPUT: {% raw %}${{ inputs.model || vars.OPENCODE_MODEL }}{% endraw %}
@@ -226,6 +228,8 @@ jobs:
     env:
       OPENCODE_API_KEY: {% raw %}${{ secrets.OPENCODE_API_KEY }}{% endraw %}
       GH_TOKEN: {% raw %}${{ secrets.OPENCODE_GITHUB_TOKEN }}{% endraw %}
+      OPENCODE_GIT_NAME: {% raw %}${{ vars.OPENCODE_GIT_NAME }}{% endraw %}
+      OPENCODE_GIT_EMAIL: {% raw %}${{ vars.OPENCODE_GIT_EMAIL }}{% endraw %}
       OPENCODE_MODEL_INPUT: {% raw %}${{ vars.OPENCODE_MODEL }}{% endraw %}
       OPENCODE_REQUIRE_PR: "false"
     steps:
