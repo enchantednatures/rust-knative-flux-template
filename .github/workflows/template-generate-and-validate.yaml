@@ -159,6 +159,10 @@ jobs:
         # optional `kafka` feature, so `--all-features` compiles rdkafka even
         # when the scenario disables feature_kafka.
         run: |
+          # Drop third-party Microsoft/azure apt repos shipped on ubuntu-latest:
+          # they can return 403 and fail apt-get update; only Ubuntu packages
+          # are needed here.
+          sudo rm -f /etc/apt/sources.list.d/*microsoft* /etc/apt/sources.list.d/*azure*
           sudo apt-get update
           sudo apt-get install -y \
             build-essential pkg-config libssl-dev cmake \
@@ -1057,6 +1061,10 @@ jobs:
 
       - name: Install system dependencies for Kafka
         run: |
+          # Drop third-party Microsoft/azure apt repos shipped on ubuntu-latest:
+          # they can return 403 and fail apt-get update; only Ubuntu packages
+          # are needed here.
+          sudo rm -f /etc/apt/sources.list.d/*microsoft* /etc/apt/sources.list.d/*azure*
           sudo apt-get update
           sudo apt-get install -y libsasl2-dev libcurl4-openssl-dev pkg-config
         shell: bash
@@ -1731,6 +1739,10 @@ jobs:
 
       - name: Install system dependencies (librdkafka toolchain)
         run: |
+          # Drop third-party Microsoft/azure apt repos shipped on ubuntu-latest:
+          # they can return 403 and fail apt-get update; only Ubuntu packages
+          # are needed here.
+          sudo rm -f /etc/apt/sources.list.d/*microsoft* /etc/apt/sources.list.d/*azure*
           sudo apt-get update
           sudo apt-get install -y \
             build-essential pkg-config libssl-dev cmake \
@@ -2180,6 +2192,10 @@ jobs:
 
       - name: Install system dependencies (librdkafka toolchain)
         run: |
+          # Drop third-party Microsoft/azure apt repos shipped on ubuntu-latest:
+          # they can return 403 and fail apt-get update; only Ubuntu packages
+          # are needed here.
+          sudo rm -f /etc/apt/sources.list.d/*microsoft* /etc/apt/sources.list.d/*azure*
           sudo apt-get update
           sudo apt-get install -y \
             build-essential pkg-config libssl-dev cmake \
