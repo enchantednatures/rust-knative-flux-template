@@ -91,8 +91,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Opt-in ServiceAccount/RBAC generation for added services. `make add-service
-  --enable-service-account` (or `scripts/add-service.sh --enable-service-account`)
-  writes a service-scoped `<service>-sa` ServiceAccount plus a minimal namespaced
+  NAME=<slug> ENABLE_SERVICE_ACCOUNT=1` (or
+  `scripts/add-service.sh --name <slug> --enable-service-account`) writes a
+  service-scoped `<service>-sa` ServiceAccount plus a minimal namespaced
   Role/RoleBinding; `--service-account-cluster-wide` explicitly opts into
   ClusterRole/ClusterRoleBinding, and the API group/resources/verbs are
   configurable. The generated HelmRelease attaches the ServiceAccount to the

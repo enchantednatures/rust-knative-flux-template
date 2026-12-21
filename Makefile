@@ -72,13 +72,13 @@ ifneq ($(strip $(SERVICE_ACCOUNT_CLUSTER_WIDE)),)
 ADD_SERVICE_ARGS += $(call add_bool_flag,$(SERVICE_ACCOUNT_CLUSTER_WIDE),--service-account-cluster-wide,--no-service-account-cluster-wide)
 endif
 ifneq ($(strip $(SERVICE_ACCOUNT_API_GROUP)),)
-ADD_SERVICE_ARGS += --service-account-api-group $(strip $(SERVICE_ACCOUNT_API_GROUP))
+ADD_SERVICE_ARGS += --service-account-api-group '$(strip $(SERVICE_ACCOUNT_API_GROUP))'
 endif
 ifneq ($(strip $(SERVICE_ACCOUNT_RESOURCES)),)
-ADD_SERVICE_ARGS += --service-account-resources $(strip $(SERVICE_ACCOUNT_RESOURCES))
+ADD_SERVICE_ARGS += --service-account-resources '$(strip $(SERVICE_ACCOUNT_RESOURCES))'
 endif
 ifneq ($(strip $(SERVICE_ACCOUNT_VERBS)),)
-ADD_SERVICE_ARGS += --service-account-verbs $(strip $(SERVICE_ACCOUNT_VERBS))
+ADD_SERVICE_ARGS += --service-account-verbs '$(strip $(SERVICE_ACCOUNT_VERBS))'
 endif
 ifneq ($(strip $(KAFKA_BROKER_URL)),)
 ADD_SERVICE_ARGS += --kafka-broker-url $(strip $(KAFKA_BROKER_URL))
