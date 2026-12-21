@@ -1043,33 +1043,73 @@ fi
 # ---------------------------------------------------------------------------
 
 declare -A PLANNED_NAMES=()
+declare -A PLANNED_SCOPES=()
 declare -A COLLISION_SEEN=()
 COLLISION_LINES=()
 
 planned_add() {
-	local name="$1" description="$2"
+	local name="$1" description="$2" scope="${3:-app}"
 	[[ -n "$name" ]] || return 0
 	if [[ -z "${PLANNED_NAMES[$name]+x}" ]]; then
 		PLANNED_NAMES["$name"]="$description"
 	fi
+	local scopes="${PLANNED_SCOPES[$name]:-}"
+	case ",$scopes," in
+		*",$scope,"*) ;;
+		*) PLANNED_SCOPES["$name"]="${scopes:+$scopes,}$scope" ;;
+	esac
+}
+
+# Match the chart's `trunc 63 | trimSuffix "-"` resource-name limit.
+chart_truncate() {
+	local value="$1"
+	if (( ${#value} > 63 )); then
+		value="${value:0:63}"
+		value="${value%-}"
+	fi
+	printf '%s' "$value"
+}
+
+# Match `ksvc.kafkaTopicName` (lowercase, underscores to dashes, then trunc).
+chart_topic_name() {
+	local value="${1,,}"
+	value="${value//_/-}"
+	chart_truncate "$value"
 }
 
 # Names the service template or the chart-owned resources derive from the slug.
-# Chart resources are prefixed with fullnameOverride (= the slug).
-planned_add "$SLUG" "workload/HelmRelease/Database resources"
+# Chart resources are prefixed with fullnameOverride (= the slug) and truncated
+# to 63 characters by the pinned ksvc chart. Scope app resources to the app
+# target namespaces so names reused by observability/infra namespaces do not
+# cause false positives; namespace-less base manifests may be transformed into
+# any target namespace and are always considered.
+planned_add "$SLUG" "workload/HelmRelease/Database resources" app
 if [[ "$IMAGE_UPDATES" == true ]]; then
-	planned_add "${PROJECT_SLUG}-${SLUG}" "Flux ImageRepository/ImagePolicy"
-	planned_add "${PROJECT_SLUG}-${SLUG}-release" "Flux release ImagePolicy"
+	planned_add "${PROJECT_SLUG}-${SLUG}" "Flux ImageRepository/ImagePolicy" flux
+	planned_add "${PROJECT_SLUG}-${SLUG}-release" "Flux release ImagePolicy" flux
 fi
 if [[ "$KAFKA_PUBLISH" == true || "$KAFKA_SOURCE" == true ]]; then
-	planned_add "$KAFKA_TOPIC" "Kafka topic"
+	planned_add "$(chart_topic_name "$KAFKA_TOPIC")" "Kafka topic" app
 fi
 if [[ "$KAFKA_SOURCE" == true && "$WORKLOAD_DEPLOYMENT" != true ]]; then
-	planned_add "${SLUG}-${KAFKA_TOPIC}-kafka-source" "KafkaSource"
-	planned_add "${SLUG}-${KAFKA_TOPIC}-dlq" "KafkaSource DLQ Service"
-	planned_add "${SLUG}-${KAFKA_TOPIC}-trigger" "Kafka Trigger"
-	planned_add "${SLUG}-${KAFKA_TOPIC}-trigger-dlq" "Kafka Trigger DLQ Service"
+	planned_add "$(chart_truncate "${SLUG}-${KAFKA_TOPIC}-kafka-source")" "KafkaSource" app
+	planned_add "$(chart_truncate "${SLUG}-${KAFKA_TOPIC}-dlq")" "KafkaSource DLQ Service" app
+	planned_add "$(chart_truncate "${SLUG}-${KAFKA_TOPIC}-trigger")" "Kafka Trigger" app
+	planned_add "$(chart_truncate "${SLUG}-${KAFKA_TOPIC}-trigger-dlq")" "Kafka Trigger DLQ Service" app
 fi
+
+planned_scope_matches() {
+	local name="$1" ns="$2" scopes=",${PLANNED_SCOPES[$name]:-app},"
+	# Namespace-less base manifests can be transformed into any target namespace.
+	[[ -z "$ns" ]] && return 0
+	if [[ "$scopes" == *",app,"* ]]; then
+		[[ "$ns" == "$NS_DEV" || "$ns" == "$NS_STAGING" || "$ns" == "$NS_PROD" ]] && return 0
+	fi
+	if [[ "$scopes" == *",flux,"* ]]; then
+		[[ "$ns" == "flux-system" ]] && return 0
+	fi
+	return 1
+}
 
 add_collision() {
 	local key="$1" line="$2"
@@ -1083,19 +1123,27 @@ if (( TARGET_DIR_NONEMPTY == 1 )); then
 fi
 
 # Collect YAML manifests from the generated project's deploy trees. Skip the
-# Helm chart sources/templates (not plain Kubernetes manifests) and example
-# files. Parse errors on unrelated/encrypted files are ignored.
+# Helm chart sources/templates (not plain Kubernetes manifests), example files,
+# and SOPS-encrypted manifests (which cannot be parsed without the key).
+# Unparseable manifests are skipped with a warning rather than silently.
 scan_manifest_file() {
 	local file="$1"
 	local rel="${file#"$ROOT"/}"
-	local api kind ns name line
-	while IFS=$'\t' read -r api kind ns name; do
+	local parsed api kind ns name line err_file
+	err_file="$(mktemp "${TMPDIR:-/tmp}/add-service-scan.XXXXXX")"
+	if ! parsed="$(yq e -r 'select(.kind != null and (.metadata.name? // "") != "") | [.apiVersion, .kind, (.metadata.namespace // ""), .metadata.name] | join("|")' "$file" 2>"$err_file")"; then
+		warn "unable to parse manifest ${rel}; skipping collision check for it: $(tr '\n' ' ' < "$err_file")"
+		rm -f "$err_file"
+		return 0
+	fi
+	rm -f "$err_file"
+	while IFS='|' read -r api kind ns name; do
 		[[ -n "$name" ]] || continue
-		if [[ -n "${PLANNED_NAMES[$name]+x}" ]]; then
+		if [[ -n "${PLANNED_NAMES[$name]+x}" ]] && planned_scope_matches "$name" "$ns"; then
 			line="$rel: ${kind} ${ns:+${ns}/}${name} (collides with new ${PLANNED_NAMES[$name]})"
 			add_collision "$file|$api|$kind|$ns|$name" "$line"
 		fi
-	done < <(yq e -r 'select(.kind != null and (.metadata.name? // "") != "") | [.apiVersion, .kind, (.metadata.namespace // ""), .metadata.name] | @tsv' "$file" 2>/dev/null || true)
+	done <<<"$parsed"
 }
 
 COLLISION_SCAN_ROOTS=("$ROOT/deploy")
