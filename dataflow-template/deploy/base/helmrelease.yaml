@@ -1,0 +1,196 @@
+{% assign service_name = service_slug | replace: "_", "-" %}
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: {{ service_name }}
+spec:
+  interval: 10m
+  chart:
+    spec:
+      chart: ./deploy/chart
+      sourceRef:
+        kind: GitRepository
+        name: {{ project_slug }}
+        namespace: flux-system
+      reconcileStrategy: Revision
+  {% if kafka_source and workload_deployment == false %}
+  postRenderers:
+    - kustomize:
+        patches:
+          - target:
+              kind: Service
+              name: "{{ service_name }}-{{ kafka_topic }}-dlq"
+            patch: |-
+              - op: replace
+                path: /spec/template/spec/containers/0/env
+                value: []
+  {% endif %}
+  values:
+    global:
+      fullnameOverride: "{{ service_name }}"
+      labels:
+        app.kubernetes.io/part-of: "{{ project_slug }}"
+
+    services:
+      app:
+        nameOverride: ""
+        image:
+          repository: "{{ image_registry }}/{{ github_org }}/{{ project_slug }}-{{ service_name }}"
+          tag: "latest"  # {"$imagepolicy": "flux-system:{{ project_slug }}-{{ service_name }}:tag"}
+        {% if workload_deployment %}
+        workload:
+          type: Deployment
+          replicas: 1
+          strategy:
+            maxUnavailable: 0
+            maxSurge: 1
+          terminationGracePeriodSeconds: 60
+        service:
+          type: ClusterIP
+          port: 80
+          sessionAffinity: None
+        podDisruptionBudget:
+          enabled: false
+          minAvailable: 0
+        {% else %}
+        workload:
+          type: Knative
+        # In-memory Timely state is per pod. Keep at least one pod warm and do
+        # not scale out beyond the Kafka partition count; v1 defaults to one.
+        scaling:
+          minScale: {{ knative_min_scale }}
+          maxScale: {{ knative_max_scale }}
+          target: 100
+          containerConcurrency: 100
+          timeoutSeconds: 300
+        {% endif %}
+        port: 8080
+        resources:
+          requests:
+            cpu: "250m"
+            memory: "256Mi"
+          limits:
+            cpu: "1000m"
+            memory: "1Gi"
+        probes:
+          liveness:
+            path: /health/live
+            port: 8080
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 2
+            failureThreshold: 3
+          readiness:
+            path: /health/ready
+            port: 8080
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 2
+        securityContext:
+          runAsNonRoot: true
+          runAsUser: 10001
+          readOnlyRootFilesystem: true
+          allowPrivilegeEscalation: false
+          seccompProfile:
+            type: RuntimeDefault
+          capabilities:
+            drop:
+              - ALL
+        env:
+          - name: APP_ENV
+            value: "production"
+          - name: APP__SERVER__PORT
+            value: "8080"
+          - name: APP__REDIS__URL
+            valueFrom:
+              secretKeyRef:
+                name: "{{ project_slug }}-secrets"
+                key: redis-url
+          {% if include_s3 %}
+          - name: AWS_ACCESS_KEY_ID
+            valueFrom:
+              secretKeyRef:
+                name: "{{ project_slug }}-app-data"
+                key: AWS_ACCESS_KEY_ID
+          - name: AWS_SECRET_ACCESS_KEY
+            valueFrom:
+              secretKeyRef:
+                name: "{{ project_slug }}-app-data"
+                key: AWS_SECRET_ACCESS_KEY
+          - name: BUCKET_HOST
+            valueFrom:
+              configMapKeyRef:
+                name: "{{ project_slug }}-app-data"
+                key: BUCKET_HOST
+          - name: BUCKET_PORT
+            valueFrom:
+              configMapKeyRef:
+                name: "{{ project_slug }}-app-data"
+                key: BUCKET_PORT
+          - name: APP__S3__ENDPOINT
+            value: "http://$(BUCKET_HOST):$(BUCKET_PORT)"
+          - name: APP__S3__BUCKET
+            valueFrom:
+              configMapKeyRef:
+                name: "{{ project_slug }}-app-data"
+                key: BUCKET_NAME
+          - name: APP__S3__REGION
+            value: "us-east-1"
+          {% endif %}
+          - name: APP__TELEMETRY__OTLP_ENDPOINT
+            value: "{{ otel_endpoint }}"
+          - name: APP__TELEMETRY__SERVICE_NAME
+            value: "{{ service_name }}"
+          - name: APP__KAFKA__BROKER_URL
+            value: "{{ kafka_bootstrap_servers }}"
+          - name: APP__KAFKA__TOPIC
+            value: "{{ kafka_topic }}"
+          - name: APP__KAFKA__CONSUMER_GROUP
+            value: "{{ kafka_consumer_group }}"
+          - name: APP__KAFKA__AUTO_OFFSET_RESET
+            value: "earliest"
+          - name: APP__TIMELY__WORKER_THREADS
+            value: "{{ timely_workers }}"
+          {% if lakehouse %}
+          - name: APP__LAKEHOUSE__REST_URI
+            value: "{{ gravitino_uri }}"
+          - name: APP__LAKEHOUSE__WAREHOUSE
+            value: "{{ lakehouse_warehouse }}"
+          - name: APP__LAKEHOUSE__CATALOG_NAME
+            value: "gravitino"
+          # Query execution is disabled by default; enable explicitly per env.
+          - name: APP__LAKEHOUSE__QUERY_ENABLED
+            value: "false"
+          {% endif %}
+    {% if kafka_source and workload_deployment == false %}
+    kafka:
+      sources:
+        {{ kafka_topic }}:
+          topic: "{{ kafka_topic }}"
+          consumerGroup: "{{ kafka_consumer_group }}"
+          bootstrapServers:
+            - "{{ kafka_bootstrap_servers }}"
+          consumers: 1
+          initialOffset: earliest
+          sink: "app"
+          delivery:
+            retry: 5
+            backoffPolicy: exponential
+            backoffDelay: "PT1S"
+          dlq:
+            enabled: true
+            image:
+              repository: "gcr.io/knative-releases/knative.dev/eventing/cmd/event_display"
+              tag: "latest"
+            scaling:
+              minScale: 0
+              maxScale: 2
+            resources:
+              requests:
+                cpu: "50m"
+                memory: "32Mi"
+              limits:
+                cpu: "200m"
+                memory: "128Mi"
+    {% endif %}

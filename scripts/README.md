@@ -7,6 +7,8 @@ Utility scripts for local development, bootstrapping, and manifest validation.
 ```
 scripts/
 ├── bootstrap-git-auth.sh         # Create the Flux SSH deploy-key Secret
+├── add-service.sh                # Generate a thin service sub-template member
+├── add-dataflow-service.sh       # Generate a Timely Dataflow service member
 ├── setup-github-runners.sh       # Register the ARC runner scale set secrets
 ├── opencode-command.sh           # Expand an OpenCode CI command template
 ├── install-gh.sh                 # Install the GitHub CLI when the runner lacks it
@@ -115,6 +117,26 @@ Port-forwards every service for local access:
 - Jaeger: http://localhost:16686
 - Prometheus: http://localhost:9090
 - RustFS console: http://localhost:9001
+
+### Service generation
+
+#### `add-service.sh`
+
+Detects the generated project's manifests and renders `service-template` into
+`services/<slug>`, appending the workspace member, registering dev/staging/prod
+overlays (and optional Flux image resources), and writing
+`services/<slug>/.cargo-generate/values.toml`. Supports `--dry-run`,
+`--probe-cluster`, and `--force`.
+
+#### `add-dataflow-service.sh`
+
+Companion generator for Timely Dataflow Kafka stream-processing services. It
+delegates to `add-service.sh --template dataflow-template` so detection,
+validation, overlay registration, and snapshot logic are shared. It supports
+direct `rdkafka` or Knative `KafkaSource` ingestion, Knative or Deployment
+workloads (with `minScale >= 1` for stateful Knative workers), and an optional
+`--lakehouse` path (DataFusion + Iceberg REST/Gravitino + OpenDAL, query
+endpoint disabled by default). See [docs/DATAFLOW_SERVICE.md](../docs/DATAFLOW_SERVICE.md).
 
 ### Validation
 

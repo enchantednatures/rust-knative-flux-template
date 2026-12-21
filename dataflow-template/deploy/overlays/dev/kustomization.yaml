@@ -1,0 +1,119 @@
+{% assign service_name = service_slug | replace: "_", "-" %}
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: {{ target_namespace_dev }}
+
+resources:
+  - ../../base
+
+patches:
+  - target:
+      kind: HelmRelease
+      name: {{ service_name }}
+    patch: |-
+      - op: replace
+        path: /spec/values/services/app/image
+        value:
+          repository: "kind-registry-dev:5000/{{ project_slug }}-{{ service_name }}"
+          tag: "dev"
+      {% if workload_deployment %}
+      - op: replace
+        path: /spec/values/services/app/workload/replicas
+        value: 1
+      {% else %}
+      - op: replace
+        path: /spec/values/services/app/scaling
+        value:
+          minScale: {{ knative_min_scale }}
+          maxScale: {{ knative_max_scale }}
+          target: 100
+          containerConcurrency: 100
+          timeoutSeconds: 300
+      {% endif %}
+      - op: replace
+        path: /spec/values/services/app/resources
+        value:
+          requests:
+            cpu: "250m"
+            memory: "256Mi"
+          limits:
+            cpu: "1000m"
+            memory: "1Gi"
+      - op: replace
+        path: /spec/values/services/app/env
+        value:
+          - name: APP_ENV
+            value: "development"
+          - name: APP__SERVER__PORT
+            value: "8080"
+          - name: APP__REDIS__URL
+            value: "{{ redis_url }}"
+          {% if include_s3 %}
+          - name: AWS_ACCESS_KEY_ID
+            valueFrom:
+              secretKeyRef:
+                name: "{{ project_slug }}-app-data"
+                key: AWS_ACCESS_KEY_ID
+          - name: AWS_SECRET_ACCESS_KEY
+            valueFrom:
+              secretKeyRef:
+                name: "{{ project_slug }}-app-data"
+                key: AWS_SECRET_ACCESS_KEY
+          - name: BUCKET_HOST
+            valueFrom:
+              configMapKeyRef:
+                name: "{{ project_slug }}-app-data"
+                key: BUCKET_HOST
+          - name: BUCKET_PORT
+            valueFrom:
+              configMapKeyRef:
+                name: "{{ project_slug }}-app-data"
+                key: BUCKET_PORT
+          - name: APP__S3__ENDPOINT
+            value: "http://$(BUCKET_HOST):$(BUCKET_PORT)"
+          - name: APP__S3__BUCKET
+            valueFrom:
+              configMapKeyRef:
+                name: "{{ project_slug }}-app-data"
+                key: BUCKET_NAME
+          - name: APP__S3__REGION
+            value: "us-east-1"
+          {% endif %}
+          - name: APP__TELEMETRY__OTLP_ENDPOINT
+            value: "{{ otel_endpoint }}"
+          - name: APP__TELEMETRY__SERVICE_NAME
+            value: "{{ service_name }}-dev"
+          - name: APP__TELEMETRY__LOG_LEVEL
+            value: "debug"
+          - name: RUST_LOG
+            value: "debug,hyper=info,tower=info"
+          - name: APP__KAFKA__BROKER_URL
+            value: "{{ kafka_bootstrap_servers }}"
+          - name: APP__KAFKA__TOPIC
+            value: "{{ kafka_topic }}"
+          - name: APP__KAFKA__CONSUMER_GROUP
+            value: "{{ kafka_consumer_group }}"
+          - name: APP__KAFKA__AUTO_OFFSET_RESET
+            value: "earliest"
+          - name: APP__TIMELY__WORKER_THREADS
+            value: "{{ timely_workers }}"
+          {% if lakehouse %}
+          - name: APP__LAKEHOUSE__REST_URI
+            value: "{{ gravitino_uri }}"
+          - name: APP__LAKEHOUSE__WAREHOUSE
+            value: "{{ lakehouse_warehouse }}"
+          - name: APP__LAKEHOUSE__CATALOG_NAME
+            value: "gravitino"
+          - name: APP__LAKEHOUSE__QUERY_ENABLED
+            value: "false"
+          {% endif %}
+      {% if kafka_source and workload_deployment == false %}
+      - op: replace
+        path: /spec/values/kafka/sources/{{ kafka_topic }}/bootstrapServers
+        value:
+          - "{{ kafka_bootstrap_servers }}"
+      - op: replace
+        path: /spec/values/kafka/sources/{{ kafka_topic }}/initialOffset
+        value: earliest
+      {% endif %}

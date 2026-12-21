@@ -8,10 +8,12 @@ ignore = [
   ".sisyphus",
   # The add-service sub-template and its tests are template-authoring only.
   "service-template",
+  "dataflow-template",
   "tests/add-service",
   "tests/e2e",
   "scripts/test-service-renders.sh",
   "scripts/test-namespace-isolation.sh",
+  "scripts/test-dataflow-service-renders.sh",
   # OpenCode command templates ship when feature_opencode_ci is enabled; the
   # speckit authoring commands and local tooling stay in the template only.
   ".opencode/command",

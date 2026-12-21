@@ -327,6 +327,30 @@ add-service: ## Add a service (usage: make add-service NAME=<slug> [WORKLOAD=kna
 	fi
 	./scripts/add-service.sh --name '$(ADD_SERVICE_SLUG)' $(ADD_SERVICE_ARGS) $(ARGS)
 
+# Adds services/<slug> as a Timely Dataflow service via scripts/add-dataflow-service.sh.
+.PHONY: add-dataflow-service
+add-dataflow-service: ## Add a Timely Dataflow service (usage: make add-dataflow-service NAME=<slug> [WORKLOAD=knative|deployment] ...)
+	@if [ -z '$(NAME)' ]; then \
+		echo "${RED}Error: NAME is required${NC}"; \
+		echo "Usage: make add-dataflow-service NAME=<slug> [WORKLOAD=knative|deployment] [KAFKA_CONSUMER=direct|knative-source] [KAFKA_TOPIC=name] [KAFKA_CONSUMER_GROUP=name] [TIMELY_WORKERS=1] [LAKEHOUSE=1|0] [GRAVITINO_URI=url] [S3=1|0] [KAFKA_BROKER_URL=host:port] [DRY_RUN=1] [ARGS='...']"; \
+		exit 2; \
+	fi
+	@if [ ! -f scripts/add-dataflow-service.sh ]; then \
+		echo "${RED}✗ scripts/add-dataflow-service.sh not found${NC}"; \
+		exit 1; \
+	fi
+	./scripts/add-dataflow-service.sh --name '$(ADD_SERVICE_SLUG)' $(ADD_SERVICE_ARGS) \
+		$(if $(strip $(KAFKA_CONSUMER)),--kafka-consumer '$(strip $(KAFKA_CONSUMER))',) \
+		$(if $(strip $(KAFKA_TOPIC)),--kafka-topic '$(strip $(KAFKA_TOPIC))',) \
+		$(if $(strip $(KAFKA_CONSUMER_GROUP)),--kafka-consumer-group '$(strip $(KAFKA_CONSUMER_GROUP))',) \
+		$(if $(strip $(TIMELY_WORKERS)),--timely-workers '$(strip $(TIMELY_WORKERS))',) \
+		$(if $(strip $(KNATIVE_MIN_SCALE)),--knative-min-scale '$(strip $(KNATIVE_MIN_SCALE))',) \
+		$(if $(strip $(KNATIVE_MAX_SCALE)),--knative-max-scale '$(strip $(KNATIVE_MAX_SCALE))',) \
+		$(if $(strip $(LAKEHOUSE)),$(call add_bool_flag,$(LAKEHOUSE),--lakehouse,--no-lakehouse),) \
+		$(if $(strip $(GRAVITINO_URI)),--gravitino-uri '$(strip $(GRAVITINO_URI))',) \
+		$(if $(strip $(LAKEHOUSE_WAREHOUSE)),--lakehouse-warehouse '$(strip $(LAKEHOUSE_WAREHOUSE))',) \
+		$(ARGS)
+
 # ============================================================================
 # Template Update Commands
 # ============================================================================

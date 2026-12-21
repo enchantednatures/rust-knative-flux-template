@@ -686,6 +686,19 @@ in the service snapshot and survive `make template-update`. See
 See [docs/SERVICE_TEMPLATE.md](docs/SERVICE_TEMPLATE.md) for the full invocation
 contract, template values, workload/feature matrix, and limitations.
 
+### Timely Dataflow services
+
+For Kafka-driven Timely Dataflow stream processors with an optional
+DataFusion/Iceberg REST/OpenDAL lakehouse path, use the companion generator:
+
+```bash
+make add-dataflow-service NAME=orders-stream --workload knative --kafka-consumer direct
+```
+
+It shares workspace/overlay/snapshot registration with `make add-service` and
+renders `dataflow-template/`. See [docs/DATAFLOW_SERVICE.md](docs/DATAFLOW_SERVICE.md)
+for ingestion modes, scaling/state contracts, and lakehouse query safety.
+
 ## Contributing
 
 See [docs/CONTRIBUTING.md](./docs/CONTRIBUTING.md) for the development

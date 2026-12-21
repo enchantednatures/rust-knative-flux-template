@@ -72,6 +72,13 @@ make add-service NAME=tofu-approvals KAFKA_SOURCE=1 \
   ARGS='--kafka-source-topic tofu-events --kafka-consumer-group approvals-consumers'
 ```
 
+For Timely Dataflow stream-processing services (Kafka ingestion, dedicated
+Timely worker threads, optional DataFusion/Iceberg/OpenDAL lakehouse), use the
+companion generator `make add-dataflow-service NAME=<slug>` /
+`scripts/add-dataflow-service.sh`. It shares detection, registration, and
+snapshot logic with `add-service.sh` and renders `dataflow-template/`; see
+[DATAFLOW_SERVICE.md](DATAFLOW_SERVICE.md).
+
 ## Direct cargo-generate invocation
 
 The service template is the `service-template/` subfolder of the platform template.

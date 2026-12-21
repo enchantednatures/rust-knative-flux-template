@@ -1,0 +1,34 @@
+# Production environment configuration.
+
+[telemetry]
+service_name = "{{ service_slug }}-prod"
+log_level = "info"
+sampler = "parentbased_always_on"
+otlp_endpoint = "{{ otel_endpoint }}"
+
+[kafka]
+broker_url = "{{ kafka_bootstrap_servers_prod }}"
+topic = "{{ kafka_topic }}"
+consumer_group = "{{ kafka_consumer_group }}"
+event_name = "com.example.{{ service_slug | replace: "-", "." }}.event"
+
+[timely]
+worker_threads = {{ timely_workers }}
+queue_capacity = 4096
+batch_size = 128
+idle_tick_ms = 1000
+lateness_ms = 60000
+shutdown_timeout_ms = 10000
+{% if lakehouse %}
+
+[lakehouse]
+rest_uri = "{{ gravitino_uri }}"
+warehouse = "{{ lakehouse_warehouse }}"
+catalog_name = "gravitino"
+query_enabled = false
+query_token = ""
+query_max_rows = 1000
+query_timeout_ms = 10000
+query_concurrency = 2
+memory_limit_bytes = 536870912
+{% endif %}
