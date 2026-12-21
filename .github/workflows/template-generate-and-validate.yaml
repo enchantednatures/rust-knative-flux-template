@@ -713,6 +713,8 @@ jobs:
             || { echo "FAIL: ci.yaml IMAGE_NAME does not match the org/project image path"; exit 1; }
           grep -Fq 'ts-' .github/workflows/release.yaml \
             || { echo "FAIL: release.yaml does not push the timestamp tag used by ImagePolicy"; exit 1; }
+          grep -Fq 'latest=false' .github/workflows/release.yaml \
+            || { echo "FAIL: release.yaml must not publish :latest (CI owns it)"; exit 1; }
           echo "✓ generated CI parses and exactly the root service is discovered"
         shell: bash
 

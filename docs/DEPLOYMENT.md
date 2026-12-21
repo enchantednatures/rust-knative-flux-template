@@ -441,9 +441,11 @@ metadata:
 spec:
   imageRepositoryRef:
     name: {{ project_name }}
+  filterTags:
+    pattern: '^ts-[0-9]{14}$'
   policy:
-    semver:
-      range: ">=1.0.0"
+    alphabetical:
+      order: desc
 
 # Alternative: Use the 'release' tag for stable deployments
 # This tag is automatically applied by the release workflow
@@ -785,7 +787,7 @@ kubectl set traffic {{ project_name }} \
 git revert <commit-hash>
 
 # Push to trigger FluxCD sync
-git push origin main
+git push origin {{ default_branch }}
 
 # Verify new revision deployed
 flux get kustomizations -n {{ project_name }}

@@ -19,6 +19,7 @@ Flux is the only deployer; CI never applies manifests.
   log in with `GITHUB_TOKEN`; configure registry credentials in the workflows
   for other registries).
 - Local tools: `kubectl`, the Flux CLI, `kustomize` (used by `make bootstrap`),
+  `cargo`/Rust toolchain and `python3` (used by `scripts/list-services.sh`),
   and `gh`/`docker buildx` if you follow the verification commands below.
   Private repositories also need `yq` and `ssh-keyscan` (openssh-client) for
   `make git-auth`.
@@ -64,6 +65,18 @@ Flux is the only deployer; CI never applies manifests.
   `{{ kafka_bootstrap_servers_prod }}` for prod).
 {% endif %}
 {% endif %}
+{% if feature_kafka %}
+{% if event_source_kafka and kafka_managed_cluster and workload_type == "Knative" %}{% else %}
+- A Kafka broker reachable from the cluster at `{{ kafka_broker_url }}` (or
+  override `APP__KAFKA__BROKER_URL` in the deployment). Kafka publishing is
+  enabled, so `/health/ready` checks broker connectivity and pods stay
+  not-ready without one.
+{% endif %}
+{% endif %}
+{% if feature_grafana_dashboards and event_source_kafka and kafka_managed_cluster and kafka_managed_provider != "strimzi" and workload_type == "Knative" %}
+- Prometheus Operator CRDs (`ServiceMonitor`/`PodMonitor`) for the
+  dashboard-enabled Redpanda cluster's `monitoring.coreos.com` resources.
+{% endif %}
 {% if feature_s3 and event_source_kafka and kafka_managed_cluster and workload_type == "Knative" %}
 {% if feature_bucket_notifications %}
 - Rook Ceph with a `CephObjectStore` named `{{ ceph_object_store_name }}` in
@@ -81,10 +94,13 @@ Flux is the only deployer; CI never applies manifests.
   bootstrap.
 {% endif %}
 {% if feature_gha_runner %}
-- The Actions Runner Controller, `github-auth-secret` in
-  `actions-runner-system`, a StorageClass `{{ gha_runner_storage_class }}` for
-  the runner work volume, and the PriorityClass
-  `{{ gha_runner_priority_class }}`.
+- The Actions Runner Controller installed cluster-wide and exposed as a Flux
+  Kustomization named `actions-runner-controller` in `flux-system` (the
+  generated runner Kustomization declares `dependsOn: actions-runner-controller`;
+  if you installed the controller another way, create that Kustomization or
+  remove the dependency), `github-auth-secret` in `actions-runner-system`, a
+  StorageClass `{{ gha_runner_storage_class }}` for the runner work volume, and
+  the PriorityClass `{{ gha_runner_priority_class }}`.
 - **Bootstrap the runner before the first CI run, or CI jobs will queue.**
   Generated workflows use `runs-on: {{ project_name | replace: "_", "-" }}-runner`,
   but that scale set is only applied by `deploy/flux/config/<env>` during the
@@ -97,8 +113,9 @@ Flux is the only deployer; CI never applies manifests.
   ```
 
   and wait for the runner scale set to register, or temporarily set `runs-on:
-  ubuntu-latest` in `.github/workflows/ci.yaml` and `release.yaml` for the first
-  push/tag and restore it after Step 5.
+  ubuntu-latest` in the generated workflows that would run before Step 5 (at
+  minimum `.github/workflows/ci.yaml` and `release.yaml`) for the first
+  push/tag and restore them after Step 5.
 {% endif %}
 {% if git_auth_secret != "" %}
 - Private repository: run
@@ -270,8 +287,10 @@ KUBECONFIG=/path/to/kubeconfig make deploy staging
 `make bootstrap <env>` applies `deploy/flux/git-repository.yaml` and renders
 `deploy/flux/config/<env>`; Flux then reconciles `deploy/overlays/<env>`.
 Staging and prod include the cluster-wide Flagger operator (`flagger`
-Kustomization) when `feature_flagger` is enabled, plus the CNPG and runner
-operators when those features are enabled.
+Kustomization) when `feature_flagger` is enabled on a Knative workload, the
+CloudNativePG operator when `feature_postgres` is enabled, and the ARC runner
+scale set when `feature_gha_runner` is enabled (the ARC controller itself is a
+cluster prerequisite).
 
 ## Step 6: Verify the deployment
 
@@ -330,10 +349,10 @@ see `docs/DEPLOYMENT.md` for the RBAC and secret setup.
   at a different branch than `{{ default_branch }}`.
 - **Flux Kustomization or HelmRelease not ready**: a cluster prerequisite is
   missing (Ceph RGW bucket provisioner and bucket StorageClass, PostgreSQL,
-  Kafka, or runner StorageClasses, managed Kafka operator, external Kafka
-  broker, Knative Eventing/Kafka controller, Redis Secret, Prometheus for
-  Flagger, ARC controller and runner PriorityClass, `sops-age` Secret, or the
-  namespace's image pull Secret). Check
+  Kafka, or runner StorageClasses, managed Kafka operator, Kafka broker for
+  event ingestion or publishing, Knative Eventing/Kafka controller, Redis
+  Secret, Prometheus for Flagger, ARC controller and runner PriorityClass,
+  `sops-age` Secret, or the namespace's image pull Secret). Check
   `kubectl -n {{ target_namespace }} describe helmrelease <name>` and the
   source/kustomize controller logs in `flux-system`.
 {% if feature_gha_runner %}
