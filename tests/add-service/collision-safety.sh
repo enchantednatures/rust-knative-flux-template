@@ -223,7 +223,7 @@ assert_refused_collision "refuses derived image-update name collision" "demo-app
 
 # 4. Existing service directory/slug is a collision.
 run_add_service --name payments-api --dry-run
-assert_refused_collision "refuses existing service directory collision" "services/payments-api"
+assert_refused_collision "refuses existing service directory collision" "services/payments-api/:"
 
 # 5. --force proceeds deliberately and warns about pruning.
 run_add_service --name orders-api --dry-run --force

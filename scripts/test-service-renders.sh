@@ -1041,7 +1041,7 @@ apiVersion: v1
 kind: ServiceAccount
 metadata:
   name: legacy-processor
-  namespace: test-app-full-dev
+  namespace: default
 EOF
 
 collision_out="$(
