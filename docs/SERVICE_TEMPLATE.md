@@ -7,7 +7,7 @@ can be a scale-to-zero Knative Service or a plain Kubernetes Deployment.
 The normal path is:
 
 ```bash
-make add-service --name orders-api --workload knative
+make add-service NAME=orders-api WORKLOAD=knative
 ```
 
 `make add-service` is backed by `scripts/add-service.sh`. It detects the
@@ -21,14 +21,19 @@ in the service snapshot):
 
 ```bash
 # Singleton Deployment with Recreate rollouts and no PDB
-make add-service --name orders-api --workload deployment \
+make add-service NAME=orders-api WORKLOAD=deployment \
+  WORKLOAD_STRATEGY=Recreate PDB=0
+
+# Equivalent direct wrapper invocation
+./scripts/add-service.sh --name orders-api --workload deployment \
   --workload-strategy Recreate --disable-pdb
 ```
 
-Equivalent `make` variables are `WORKLOAD_STRATEGY=RollingUpdate|Recreate` and
-`PDB=1|0` (`PDB=0` passes `--disable-pdb`). `--enable-pdb`/`--pdb` restores the
-default; `--no-pdb` is an alias for `--disable-pdb`. Both options are ignored for
-Knative services.
+`make` passes the options as variables (`WORKLOAD_STRATEGY=RollingUpdate|Recreate`
+and `PDB=1|0`; `PDB=0` passes `--disable-pdb`). The script also accepts
+`--workload-strategy Recreate` and `--disable-pdb` directly. `--enable-pdb`/`--pdb`
+restores the default; `--no-pdb` is an alias for `--disable-pdb`. Both options
+are ignored for Knative services.
 
 ## Direct cargo-generate invocation
 

@@ -582,7 +582,7 @@ sub-template that ships in the platform template.
 
 ```bash
 # Recommended: detect existing infrastructure and register the service
-make add-service --name orders-api --workload knative
+make add-service NAME=orders-api WORKLOAD=knative
 ```
 
 Directly with cargo-generate (the subfolder is selected positionally, not through
@@ -598,12 +598,13 @@ cargo generate --git {{ template_repo_url }} service-template \
 ```
 
 The values file must be TOML with a `[values]` table, and the destination must already
-exist. Use `--workload deployment` through `make add-service` for a plain Kubernetes
-Deployment instead of a Knative Service, and add `--workload-strategy Recreate` /
-`--disable-pdb` when needed (`WORKLOAD_STRATEGY` and `PDB=1|0` work as `make`
-variables). KafkaSource consumption and Flagger canaries are Knative-only; added
-services reuse the existing PostgreSQL cluster, S3 bucket claim, Redis, telemetry,
-and Kafka broker rather than re-provisioning them.
+exist. Use `WORKLOAD=deployment` with `make add-service` (or `--workload deployment`
+when calling the wrapper directly) for a plain Kubernetes Deployment instead of a
+Knative Service, and add `WORKLOAD_STRATEGY=Recreate PDB=0`
+(`--workload-strategy Recreate --disable-pdb` for the wrapper) when needed.
+KafkaSource consumption and Flagger canaries are Knative-only; added services reuse
+the existing PostgreSQL cluster, S3 bucket claim, Redis, telemetry, and Kafka broker
+rather than re-provisioning them.
 
 See [docs/SERVICE_TEMPLATE.md](docs/SERVICE_TEMPLATE.md) for the full invocation
 contract, template values, workload/feature matrix, and limitations.

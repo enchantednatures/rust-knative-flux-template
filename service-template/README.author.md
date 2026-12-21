@@ -61,11 +61,11 @@ package. `db_name` must be a PostgreSQL-safe identifier (<= 63 bytes) and must n
 - `workload_strategy_type` selects `RollingUpdate` (default) or `Recreate` for a
   Deployment; Recreate is applied through a HelmRelease postRenderer because the
   pinned ksvc chart hardcodes RollingUpdate. `scripts/add-service.sh` exposes it
-  as `--workload-strategy` (or `make add-service WORKLOAD_STRATEGY=Recreate`).
+  as `--workload-strategy` (or `make add-service NAME=<slug> WORKLOAD_STRATEGY=Recreate`).
 - `workload_pdb_enabled` (default `true`) renders the PodDisruptionBudget for
   multi-replica environments; the single-replica dev overlay disables it.
   `scripts/add-service.sh` exposes it as `--disable-pdb`/`--enable-pdb` (or
-  `make add-service PDB=0|1`).
+  `make add-service NAME=<slug> WORKLOAD=deployment PDB=0|1`).
 - `kafka_source` is **Knative only**. The wrapper rejects it for Deployment mode; the
   conditional ignore block prunes the Knative KafkaSource files when it is false or
   when `workload_deployment = true`.
