@@ -1,9 +1,11 @@
 # Flagger Canary Release Promotion
 
 This project uses [Flagger](https://flagger.app) for automated canary release promotion
-with Knative Serving. When a new image is deployed, Flagger gradually shifts traffic to
-the new revision while evaluating metric gates and running load tests. If any gate
-fails, the rollout is automatically rolled back.
+with Knative Serving. The `ksvc` chart renders the `Canary` from the
+`services.app.flagger` HelmRelease values; the template does not ship a
+standalone `Canary` manifest. When a new image is deployed, Flagger gradually
+shifts traffic to the new revision while evaluating metric gates and running k6
+load-test webhooks. If any gate fails, the rollout is automatically rolled back.
 
 ## Prerequisites
 
@@ -15,7 +17,7 @@ fails, the rollout is automatically rolled back.
    failures — Flagger rolls back and halts rollouts (safe, but no new revision is
    ever promoted).
 
-   The gate address is configured **per environment** at generation time:
+   The custom metric gate address is configured **per environment** at generation time:
 
    | Variable | Used by | Default |
    |----------|---------|---------|
@@ -28,7 +30,8 @@ fails, the rollout is automatically rolled back.
    endpoint — set each environment's real Prometheus URL during generation. To change it
    after generation, edit the `MetricTemplate` address patch in
    `deploy/overlays/{staging,prod}/kustomization.yaml` — that patch is the source of
-   truth; the fallback address in `metric-templates.yaml` is overridden by it.
+   truth; the fallback address in `deploy/components/flagger/metric-templates.yaml` is
+   overridden by it. The dev overlay uses the fallback (dev observability) address.
 
 3. **Prometheus must scrape the Kourier gateway.** Flagger's builtin Knative
    gates query the gateway's Envoy stats, which it exposes under `prometheus.io/*`
@@ -36,22 +39,53 @@ fails, the rollout is automatically rolled back.
    ships an annotation-based scrape job for this; any Prometheus scraping those
    annotations works.
 
+4. **A k6-capable load-tester endpoint when `loadTest.enabled` is true (the
+   default).** The chart renders k6 webhook scripts and derives both webhook
+   URLs from the top-level `flagger.loadTester` values. Point them at your
+   k6 load-tester service (the chart default is
+   `http://k6-loadtester.flagger-system/launch-test`) with the generation-time
+   variables below or the HelmRelease `flagger.loadTester.*` values.
+
+## Generation-Time Flagger Variables
+
+All prompts are conditional on `feature_flagger = true` and apply to Knative
+workloads (ignored for `Deployment`).
+
+| Variable | Chart value | Default | Purpose |
+|----------|-------------|---------|---------|
+| `canary_success_rate_threshold` | `services.app.flagger.metrics.successRateThreshold` | `99` | Min HTTP success rate % |
+| `canary_latency_threshold_ms` | `services.app.flagger.metrics.latencyP99ThresholdMs` | `500` | Max p99 latency (ms) |
+| `flagger_load_tester_namespace` | `flagger.loadTester.namespace` | `flagger-system` | Load-tester Service namespace |
+| `flagger_load_tester_service_name` | `flagger.loadTester.serviceName` | `k6-loadtester` | Load-tester Service name |
+| `flagger_load_tester_scheme` | `flagger.loadTester.scheme` | `http` | `http` or `https` |
+| `flagger_load_tester_port` | `flagger.loadTester.port` | `80` | Load-tester Service port |
+| `flagger_load_tester_path` | `flagger.loadTester.path` | `/launch-test` | k6 launch endpoint path |
+| `flagger_load_test_smoke_path` | `services.app.flagger.loadTest.smokePath` | `/health/live` | Pre-rollout smoke path |
+| `flagger_load_test_path` | `services.app.flagger.loadTest.path` | `/` | Rollout load-test path |
+| `flagger_load_test_smoke_timeout` | `services.app.flagger.loadTest.smokeTimeout` | `1m` | Smoke webhook timeout |
+| `flagger_load_test_timeout` | `services.app.flagger.loadTest.timeout` | `5m` | Load-test webhook timeout |
+
+After generation, edit these values in `deploy/base/helmrelease.yaml`
+(`spec.values.flagger.loadTester.*` and
+`spec.values.services.app.flagger.*`).
+
 ## How It Works
 
 ```
 New image pushed
   → Flux ImageUpdateAutomation updates the image tag in deploy/base/helmrelease.yaml
-  → Flux reconciles → Knative creates new revision
+  → Flux reconciles the HelmRelease → ksvc chart renders the Canary
+  → Knative creates new revision
   → Flagger detects new revision → starts canary analysis
 
   Step 0 — Smoke test (pre-rollout):
-    → hey hits /health/live on the service for 10s
+    → k6 webhook hits the configured smokePath on the canary service for 1m
     → Non-zero exit? → Abort immediately, no traffic shifted
 
   Step 1..N — Load test + metric gates (rollout, every 1 minute):
-    → hey generates traffic (Flagger applies the analysis weights)
+    → k6 webhook generates traffic (Flagger applies the analysis weights)
     → Prometheus gates checked: success rate ≥ {{ canary_success_rate_threshold }}%,
-      p99 latency ≤ {{ canary_latency_threshold_ms }}ms
+      p99 latency ≤ {{ canary_latency_threshold_ms }}ms, custom metric ≥ 0
     → All pass? → Advance traffic by 10% (10% → 20% → ... → 50%)
     → Any fail 5× in a row? → Rollback to previous revision
 
@@ -63,37 +97,46 @@ New image pushed
 No service mesh is required. Flagger uses Knative's native
 `spec.traffic` revision-based traffic splitting.
 
+### Chart-managed Canary and postRenderer
+
+`feature_flagger` writes:
+
+- top-level `flagger.loadTester.{namespace,serviceName,scheme,port,path}` in
+  `deploy/base/helmrelease.yaml`
+- `services.app.flagger.{enabled,analysis,metrics,loadTest}` in
+  `deploy/base/helmrelease.yaml`
+
+The ksvc chart owns the `Canary` object (name `<project>` with
+`targetRef` pointing at the Knative Service) and renders the two builtin
+metric gates plus the k6 smoke/load webhooks. A HelmRelease postRenderer
+appends the project's custom metric gate to the chart-rendered Canary, and the
+`deploy/components/flagger` Kustomize component supplies only the matching
+`MetricTemplate` (`custom-metric`) in the app namespace. The templates are
+namespace-less refs resolved in the Canary's namespace; do not add
+`namespace: flagger-system` or a second Canary.
+
 ## Load Testing
 
-The canary analysis uses [hey](https://github.com/rakyll/hey) — bundled in the
-stock `flagger-loadtester` image — to generate traffic via webhook commands.
-No script ConfigMap is mounted.
+The chart analysis uses k6 scripts embedded in the webhook metadata
+(`k6 run --out json /dev/stdin`). Both webhooks post to the URL derived from
+`flagger.loadTester` (for example
+`http://k6-loadtester.flagger-system/launch-test`). The scripts call the
+service under canary control through the Knative FQDN
+`<service>-canary.<namespace>.svc.<global.clusterDomain>`.
 
-### Webhook commands
+### Webhook configuration
 
-| Webhook | Stage | Command |
-|---------|-------|---------|
-| smoke-test | pre-rollout | `hey -z 10s -q 5 -c 2 http://<service>.<ns>.svc.cluster.local/health/live` |
-| load-test | rollout | `hey -z 1m -q 5 -c 2 http://<service>.<ns>.svc.cluster.local/` |
+| Webhook | Stage | Path | Timeout value | Chart value |
+|---------|-------|------|---------------|-------------|
+| smoke-test | pre-rollout | `{{ flagger_load_test_smoke_path }}` | `{{ flagger_load_test_smoke_timeout }}` | `loadTest.smokePath` / `loadTest.smokeTimeout` |
+| load-test | rollout | `{{ flagger_load_test_path }}` | `{{ flagger_load_test_timeout }}` | `loadTest.path` / `loadTest.timeout` |
 
-### Two-stage webhook workflow
-
-**Stage 1 — `pre-rollout` smoke test:**
-Runs before any traffic is shifted. Verifies the service is reachable over the
-cluster-local FQDN; a failure aborts the entire rollout before any real users
-see the new version.
-
-**Stage 2 — `rollout` load test:**
-Runs on every analysis interval. Traffic goes through the Knative Service Flagger
-controls, so it lands on the canary/primary revisions per the current weights —
-which is what the Kourier gateway Envoy stats (the builtin metric gates) observe.
-If the hey run fails, Flagger counts it as a failed check.
-
-### Customizing the load test
-
-Edit the `cmd` entries in `deploy/components/flagger/canary.yaml` (duration,
-concurrency, rate, paths). To use k6 or another tool, build a custom loadtester
-image — the stock image ships hey, wrk, and ghz, but not k6.
+The default load-test script uses 10 virtual users for `1m`, a 500 ms p95
+threshold, and a 1% error-rate threshold. Override the full script by setting
+`services.app.flagger.loadTest.script` in `deploy/base/helmrelease.yaml`; tune
+`vus`, `duration`, `p95ThresholdMs`, and `errorRateThreshold` in the same block.
+Set `services.app.flagger.loadTest.webhookUrl` to override the derived URL for
+a single service, or set `flagger.loadTester.*` to change it everywhere.
 
 ## Metric Gates
 
@@ -103,26 +146,29 @@ Each 1-minute analysis step must pass all Prometheus metric gates:
 |------|-----------|-------------|
 | HTTP success rate | ≥ {{ canary_success_rate_threshold }}% | Builtin Flagger observer — Kourier gateway Envoy stats |
 | p99 latency | ≤ {{ canary_latency_threshold_ms }}ms | Builtin Flagger observer — Envoy upstream request time |
-| Custom app metric | ≥ 0 | Placeholder — fill in your own KPI |
+| Custom app metric | ≥ 0 | Placeholder `MetricTemplate` (postRenderer gate) |
 
-Thresholds are defined in `deploy/components/flagger/canary.yaml`.
+Thresholds live in `deploy/base/helmrelease.yaml` under
+`services.app.flagger.metrics` (builtins) and the Canary postRenderer
+(`thresholdRange` for the custom gate).
 
 Gates 1-2 use Flagger's **builtin observers** (no `templateRef`): for the Knative
 provider they query Kourier gateway Envoy stats through the operator's metrics
 server (`flagger_operator_metrics_server`). The gateway must be scraped via its
 `prometheus.io/*` annotations — the dev observability stack ships that scrape job.
 
-The custom gate uses a MetricTemplate whose provider address is patched **per
-environment** in `deploy/overlays/{staging,prod}/kustomization.yaml` (JSON6902
-patch targeting `kind: MetricTemplate`), so staging and prod can point at
-different Prometheus instances. See [Prerequisites](#prerequisites).
+The custom gate uses a `MetricTemplate` (`custom-metric`) whose provider
+address is patched **per environment** in
+`deploy/overlays/{staging,prod}/kustomization.yaml` (JSON6902 patch targeting
+`kind: MetricTemplate`), so staging and prod can point at different Prometheus
+instances. See [Prerequisites](#prerequisites).
 
 MetricTemplates declare the **app namespace** explicitly (the overlays do not
-use a global namespace transformer), and the `templateRef` in `canary.yaml`
-intentionally omits `namespace` — Flagger resolves namespace-less templateRefs
-against the Canary's own namespace. Do not re-add `namespace: flagger-system`:
-the templates do not live there, and Flagger resolves explicit namespaces
-strictly (no fallback).
+use a global namespace transformer), and the `templateRef` appended by the
+postRenderer intentionally omits `namespace` — Flagger resolves namespace-less
+templateRefs against the Canary's own namespace. Do not re-add
+`namespace: flagger-system`: the templates do not live there, and Flagger
+resolves explicit namespaces strictly (no fallback).
 
 ## Installing the Flagger Operator
 
@@ -200,21 +246,28 @@ kubectl apply -k deploy/overlays/staging  # or prod
 
 ## Customizing Analysis Parameters
 
-Edit `deploy/components/flagger/canary.yaml`:
+Edit the chart values in `deploy/base/helmrelease.yaml`:
 
 ```yaml
-analysis:
-  interval: 1m          # how often to evaluate metrics and run the load test
-  threshold: 5          # consecutive failures before rollback
-  maxWeight: 50         # max % traffic to canary before promotion
-  stepWeight: 10        # traffic increment per step
-  metrics:
-    - name: request-success-rate
-      thresholdRange:
-        min: 99         # change this to lower the success rate requirement
-    - name: request-duration
-      thresholdRange:
-        max: 500        # change this to adjust the p99 latency limit (ms)
+services:
+  app:
+    flagger:
+      enabled: true
+      analysis:
+        interval: 1m          # how often to evaluate metrics and run the load test
+        threshold: 5          # consecutive failures before rollback
+        maxWeight: 50         # max % traffic to canary before promotion
+        stepWeight: 10        # traffic increment per step
+        progressDeadlineSeconds: 120
+      metrics:
+        successRateThreshold: 99    # lower to relax the success-rate gate
+        latencyP99ThresholdMs: 500  # adjust the p99 latency limit (ms)
+      loadTest:
+        enabled: true
+        smokePath: "/health/live"
+        path: "/"
+        smokeTimeout: "1m"
+        timeout: "5m"
 ```
 
 ## Adding a Custom Metric Gate
@@ -231,37 +284,29 @@ query: |
 The variables `{% raw %}{{ target }}{% endraw %}`, `{% raw %}{{ namespace }}{% endraw %}`, and `{% raw %}{{ interval }}{% endraw %}` are substituted
 by Flagger at runtime. `{% raw %}{{ target }}{% endraw %}` is the Knative service name.
 
-To remove the custom metric gate entirely, delete the third entry from the `metrics:`
-list in `canary.yaml` and delete the `custom-metric` MetricTemplate from
-`metric-templates.yaml`.
+To remove the custom metric gate entirely, delete the `MetricTemplate`
+resource from `deploy/components/flagger/kustomization.yaml` and remove the
+Canary postRenderer block in `deploy/base/helmrelease.yaml` (or remove the
+MetricTemplate reference and edit the postRenderer patch list).
 
 ## Adding Notifications
 
-Uncomment the `notify-promotion` webhook in `canary.yaml` to trigger alerts on
-promotion. Flagger supports Slack, Microsoft Teams, PagerDuty, Discord, and generic
-webhooks. See the [Flagger alerting docs](https://docs.flagger.app/usage/alerting).
+Add a Flagger `notification` webhook by appending a postRenderer patch on the
+chart-rendered Canary (or extend the existing custom-metric postRenderer
+patch list) in `deploy/base/helmrelease.yaml`. Flagger supports Slack, Microsoft
+Teams, PagerDuty, Discord, and generic webhooks. See the
+[Flagger alerting docs](https://docs.flagger.app/usage/alerting).
 
 ## Cross-Namespace Considerations
 
-The `flagger-loadtester` runs in `flagger-system`. The load test targets the
-Knative Service under canary control via its full cluster-local FQDN:
+The generated k6 scripts target the Knative Service under canary control via
+its full cluster-local FQDN:
 
 ```
-<service>.<target_namespace>.svc.cluster.local
+<service>-canary.<target_namespace>.svc.<global.clusterDomain>
 ```
 
-For the Knative provider, Flagger shifts analysis weights on that service, so
-hey traffic reaches the canary/primary revisions per the current weights.
-
-If your staging and production overlays use different namespaces (e.g. `staging` and
-`production`), you'll need to patch the webhook `cmd` per overlay:
-
-```yaml
-# deploy/overlays/staging/canary-patch.yaml
-- op: replace
-  path: /spec/analysis/webhooks/1/metadata/cmd
-  value: "hey -z 1m -q 5 -c 2 http://<service>.<namespace>.svc.cluster.local/"
-```
-
-Alternatively, update the `target_namespace` variable at generation time if you use
-a single namespace across all environments.
+The chart derives this from the release namespace and `global.clusterDomain`
+(default `cluster.local`), so it follows `target_namespace` automatically. The
+load-test webhook URL is derived from `flagger.loadTester.namespace` and
+`flagger.loadTester.serviceName`, independently of the app namespace.

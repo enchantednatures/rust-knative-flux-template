@@ -366,9 +366,17 @@ commands.
 {% if feature_flagger and workload_type == "Knative" %}
 ## Canary Releases
 
-Flagger shifts traffic 10% at a time up to `maxWeight`, gating on HTTP success
-rate, p99 latency, and a custom Prometheus metric. Prometheus must be reachable
-from the cluster running canaries. See `docs/FLAGGER.md`.
+The `ksvc` chart renders a Flagger `Canary` from
+`services.app.flagger` in `deploy/base/helmrelease.yaml`. It shifts traffic
+in `stepWeight` increments up to `maxWeight`, gating on HTTP success rate,
+p99 latency, and a custom Prometheus metric appended by a HelmRelease
+postRenderer; k6 smoke/load webhooks use the `flagger.loadTester.*` URL and
+the `loadTest.{smokePath,path,smokeTimeout,timeout}` settings configured at
+generation time (or edited in the HelmRelease values afterwards). Prometheus
+must be reachable from the cluster running canaries and the load-tester
+endpoint must serve the k6 launch path. The custom `MetricTemplate` lives in
+`deploy/components/flagger/` and is patched per environment by the
+staging/prod overlays. See `docs/FLAGGER.md`.
 {% endif %}
 
 {% if feature_gha_runner %}

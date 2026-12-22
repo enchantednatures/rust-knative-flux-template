@@ -10,6 +10,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Flagger canaries now use the ksvc chart's `services.app.flagger` block
+  instead of a standalone `Canary` manifest, with generate-time prompts for
+  `flagger.loadTester.{namespace,serviceName,scheme,port,path}` and
+  `services.app.flagger.loadTest.{smokePath,path,smokeTimeout,timeout}` in
+  addition to the existing success-rate/p99 thresholds. The custom metric gate
+  is appended to the chart-rendered Canary by a HelmRelease postRenderer and
+  backed by the per-environment-patched `custom-metric` MetricTemplate in
+  `deploy/components/flagger`. `docs/FLAGGER.md`, the generated README, and CI
+  render assertions cover the chart-rendered k6 webhook URLs and timeouts.
 - Deployment workloads can now use a single-replica `Recreate` strategy
   (`workload_strategy_type = "Recreate"`), plus an explicit PDB toggle
   (`workload_pdb_enabled`). The `ksvc` 2.0.0 chart hardcodes RollingUpdate, so

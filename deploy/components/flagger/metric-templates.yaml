@@ -1,12 +1,11 @@
----
-# Custom app-metric gate — the only MetricTemplate in this component.
-# Flagger's builtin request-success-rate / request-duration gates do NOT use
-# templates for the Knative provider: they are resolved by metric name from
-# the operator's metrics server (Kourier gateway Envoy stats).
+# Custom app-metric gate MetricTemplate. The ksvc chart renders the Canary
+# and its builtin success-rate/p99 metric gates; this template backs the
+# third (custom) gate that the HelmRelease postRenderer appends to the Canary.
 #
 # Replace the query below with a PromQL expression that reflects a business KPI
 # or application-level SLO for your service. This template is a placeholder — if
-# you don't need a custom gate, remove the corresponding entry from canary.yaml.
+# you don't need a custom gate, remove this file plus the Canary postRenderer
+# block in deploy/base/helmrelease.yaml.
 #
 # Example use cases:
 #   - Error rate from your own /metrics endpoint
@@ -14,7 +13,8 @@
 #   - Database connection pool saturation
 #   - SLO burn rate from recording rules
 #
-# The query must return a scalar. Flagger compares it to thresholdRange in canary.yaml.
+# The query must return a scalar. Flagger compares it to thresholdRange in the
+# postRenderer's metric entry.
 apiVersion: flagger.app/v1beta1
 kind: MetricTemplate
 metadata:

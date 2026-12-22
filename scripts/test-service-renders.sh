@@ -154,6 +154,15 @@ canary_latency_threshold_ms = "500"
 flagger_prometheus_url_staging = "$PROM_STAGING"
 flagger_prometheus_url_prod = "$PROM_PROD"
 flagger_operator_metrics_server = "$PROM_DEV"
+flagger_load_tester_namespace = "flagger-system"
+flagger_load_tester_service_name = "k6-loadtester"
+flagger_load_tester_scheme = "http"
+flagger_load_tester_port = "80"
+flagger_load_tester_path = "/launch-test"
+flagger_load_test_smoke_path = "/health/live"
+flagger_load_test_path = "/"
+flagger_load_test_smoke_timeout = "1m"
+flagger_load_test_timeout = "5m"
 EOF
 }
 

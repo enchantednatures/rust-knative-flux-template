@@ -27,6 +27,7 @@ spec:
   {% assign has_post_renderers = false %}
   {% if event_source_kafka and workload_type == "Knative" %}{% assign has_post_renderers = true %}{% endif %}
   {% if workload_type == "Deployment" and workload_strategy_type == "Recreate" %}{% assign has_post_renderers = true %}{% endif %}
+  {% if feature_flagger and workload_type == "Knative" %}{% assign has_post_renderers = true %}{% endif %}
   {% if has_post_renderers %}
   postRenderers:
     {% if event_source_kafka and workload_type == "Knative" %}
@@ -96,6 +97,28 @@ spec:
                 value:
                   type: Recreate
     {% endif %}
+    {% if feature_flagger and workload_type == "Knative" %}
+    # The chart renders the Canary with its two builtin gates (success rate +
+    # p99 latency). Append this project's custom Prometheus gate to the
+    # chart-owned Canary; the matching MetricTemplate lives in
+    # deploy/components/flagger and is patched per environment by the
+    # staging/prod overlays (see docs/FLAGGER.md "Metric Gates").
+    - kustomize:
+        patches:
+          - target:
+              kind: Canary
+              name: "{{ project_name | replace: '_', '-' }}"
+            patch: |-
+              - op: add
+                path: /spec/analysis/metrics/-
+                value:
+                  name: "{{ project_name | replace: '_', '-' }}-custom-metric"
+                  templateRef:
+                    name: custom-metric
+                  thresholdRange:
+                    min: 0
+                  interval: 1m
+    {% endif %}
   {% endif %}
   values:
     global:
@@ -124,6 +147,20 @@ spec:
     # object first.
     dragonfly:
       enabled: false
+
+    {% if feature_flagger and workload_type == "Knative" %}
+    # k6 load-tester webhook target. services.app.flagger.loadTest.webhookUrl
+    # is derived from these values unless overridden per service. The chart
+    # generates k6 scripts that call the canary service URL; the custom metric
+    # gate is appended by the postRenderer above.
+    flagger:
+      loadTester:
+        namespace: "{{ flagger_load_tester_namespace }}"
+        serviceName: "{{ flagger_load_tester_service_name }}"
+        scheme: "{{ flagger_load_tester_scheme }}"
+        port: {{ flagger_load_tester_port }}
+        path: "{{ flagger_load_tester_path }}"
+    {% endif %}
 
     # Named the services key `app` (non-empty) because kafka.sources.*.sink must
     # reference a services key and the ksvc chart rejects an empty sink. An empty
@@ -308,6 +345,28 @@ spec:
               items:
                 - key: ca.crt
                   path: ca.crt
+        {% endif %}
+        {% if feature_flagger and workload_type == "Knative" %}
+        # Chart-managed Flagger Canary for this Knative Service. The chart
+        # renders the Canary, its builtin success-rate/p99 gates, and the k6
+        # load-test webhooks using the URLs/paths/timeouts below.
+        flagger:
+          enabled: true
+          analysis:
+            interval: 1m
+            threshold: 5
+            maxWeight: 50
+            stepWeight: 10
+            progressDeadlineSeconds: 120
+          metrics:
+            successRateThreshold: {{ canary_success_rate_threshold }}
+            latencyP99ThresholdMs: {{ canary_latency_threshold_ms }}
+          loadTest:
+            enabled: true
+            smokePath: "{{ flagger_load_test_smoke_path }}"
+            path: "{{ flagger_load_test_path }}"
+            smokeTimeout: "{{ flagger_load_test_smoke_timeout }}"
+            timeout: "{{ flagger_load_test_timeout }}"
         {% endif %}
 
     {% if workload_type == "Deployment" and ingress_enabled %}
