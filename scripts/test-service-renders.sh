@@ -319,7 +319,7 @@ render_variant() {
 		if [[ "$(yq -r 'select(.kind == "HelmRelease") | .spec.postRenderers | length // 0' "$render_dir/$env/overlay.yaml" | head -1)" != "0" ]]; then
 			mkdir -p "$render_dir/$env/postrender"
 			cp "$render_dir/$env/chart.yaml" "$render_dir/$env/postrender/resources.yaml"
-			yq 'select(.kind == "HelmRelease") | {"resources": ["resources.yaml"], "patches": .spec.postRenderers[0].kustomize.patches}' \
+			yq 'select(.kind == "HelmRelease") | {"resources": ["resources.yaml"], "patches": (.spec.postRenderers | map(.kustomize.patches[]) | flatten)}' \
 				"$render_dir/$env/overlay.yaml" >"$render_dir/$env/postrender/kustomization.yaml"
 			if ! kubectl kustomize "$render_dir/$env/postrender" \
 				>"$render_dir/$env/postrendered.yaml" 2>"$render_dir/$env/postrender.err"; then
@@ -701,7 +701,8 @@ def main():
             for renderer in release.get("spec", {}).get("postRenderers") or []:
                 for patch in (renderer.get("kustomize") or {}).get("patches") or []:
                     target = patch.get("target") or {}
-                    if target.get("kind") == "Deployment":
+                    body = patch.get("patch")
+                    if target.get("kind") == "Deployment" and isinstance(body, str) and "/spec/strategy" in body:
                         strategy_patch = patch
             if args.strategy == "Recreate":
                 check(
@@ -1062,7 +1063,7 @@ def main():
             )
             rbac_file = os.path.join(args.svc_dir, "deploy/base/rbac.yaml")
             check(f"{prefix} base rbac manifest exists", os.path.isfile(rbac_file))
-        else:
+        elif not args.service_account:
             check(
                 f"{prefix} no ServiceAccount/RBAC resources",
                 not any(
