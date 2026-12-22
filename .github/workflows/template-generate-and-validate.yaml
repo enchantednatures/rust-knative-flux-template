@@ -2339,6 +2339,13 @@ jobs:
       - name: Install cargo-generate
         run: cargo install cargo-generate --locked
 
+      - name: Render service-template matrix
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y python3-yaml
+          bash scripts/test-service-renders.sh
+        shell: bash
+
       - name: Generate full-stack project
         run: |
           set -euo pipefail

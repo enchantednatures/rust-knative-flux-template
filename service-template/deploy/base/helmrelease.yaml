@@ -22,6 +22,7 @@ spec:
   {% assign has_post_renderers = false %}
   {% if kafka_source and workload_deployment == false %}{% assign has_post_renderers = true %}{% endif %}
   {% if workload_deployment and workload_strategy_type == "Recreate" %}{% assign has_post_renderers = true %}{% endif %}
+  {% if enable_service_account %}{% assign has_post_renderers = true %}{% endif %}
   {% if has_post_renderers %}
   postRenderers:
     {% if kafka_source and workload_deployment == false %}
@@ -53,6 +54,20 @@ spec:
                 path: /spec/strategy
                 value:
                   type: Recreate
+    {% endif %}
+    {% if enable_service_account %}
+    # The pinned ksvc chart has no services.<key>.serviceAccountName value,
+    # so attach the generated ServiceAccount to the chart-rendered workload
+    # via a Flux HelmRelease post-renderer.
+    - kustomize:
+        patches:
+          - target:
+              kind: {% if workload_deployment %}Deployment{% else %}Service{% endif %}
+              name: "{{ service_name }}"
+            patch: |-
+              - op: add
+                path: /spec/template/spec/serviceAccountName
+                value: "{{ service_name }}-sa"
     {% endif %}
   {% endif %}
   values:

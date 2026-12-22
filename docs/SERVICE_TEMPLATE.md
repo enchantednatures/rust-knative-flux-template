@@ -85,6 +85,7 @@ overrides in the wrapper.
 | --- | --- |
 | Identity | `service_slug`, `generation_profile`, `db_name`, `project_slug`, `image_registry`, `github_org` |
 | Features | `include_redis`, `include_postgres`, `include_s3`, `kafka_publish`, `kafka_source`, `workload_deployment`, `workload_strategy_type`, `workload_pdb_enabled`, `enable_flagger`, `enable_image_updates` |
+| ServiceAccount/RBAC | `enable_service_account`, `service_account_cluster_wide`, `service_account_api_group`, `service_account_resources`, `service_account_verbs` |
 | Environments | `target_namespace_dev`, `target_namespace_staging`, `target_namespace_prod` |
 | Reused infrastructure | `pg_cluster`, `pg_app_secret`, `pg_ca_secret`, `pg_pooler_host`, `otel_endpoint` (plus `redis_url` when `include_redis = true`) |
 | Kafka | `kafka_bootstrap_servers`, `kafka_bootstrap_servers_staging`, `kafka_bootstrap_servers_prod`, `kafka_topic`, `kafka_consumer_group` |
@@ -120,6 +121,7 @@ the service template directly on a minimal project, pass
 | `include_postgres` | reuses the shared CNPG cluster via a `Database` CR | same |
 | `include_s3` | reuses `<project>-app-data` Secret/ConfigMap | same |
 | `enable_image_updates` | per-service Flux image resources | same |
+| `enable_service_account` | service-scoped ServiceAccount + Role/RoleBinding (opt-in) | same |
 
 Infrastructure is always reused, never re-provisioned: a new service does not create a
 CNPG Cluster, Pooler, ObjectStore, backup schedule, operator, or object-bucket claim.
@@ -140,9 +142,54 @@ services/<service-slug>/
 ├── migrations/                # only when include_postgres
 ├── tests/
 └── deploy/
-    ├── base/                  # HelmRelease + optional Database CR
+    ├── base/                  # HelmRelease + optional Database/RBAC manifests
     └── overlays/{dev,staging,prod}/
 ```
+
+### ServiceAccount and RBAC
+
+Services that call the Kubernetes API can opt in with
+`--enable-service-account` (or `ENABLE_SERVICE_ACCOUNT=1` with
+`make add-service`). The generated `deploy/base/rbac.yaml` contains:
+
+- a `ServiceAccount` named `<service>-sa`;
+- a namespaced `Role` and `RoleBinding` named `<service>-sa` with one minimal
+  rule (`configmaps` with `get,list,watch` by default);
+- only when `--service-account-cluster-wide` is passed explicitly, a
+  `ClusterRole` and `ClusterRoleBinding` instead of the namespaced pair.
+
+All names are prefixed with the service slug so multiple services can share a
+namespace. The HelmRelease attaches the ServiceAccount to the chart-rendered
+Knative Service or Deployment with a Flux post-renderer (`serviceAccountName`),
+which works with the pinned chart's rendered workload even though the chart
+does not expose a per-service `serviceAccountName` value. Per-environment
+overlays keep binding subjects in the environment's namespace.
+
+Customize the rule with `--service-account-resources configmaps,pods`,
+`--service-account-verbs get,list,watch`, and `--service-account-api-group apps`
+(an empty value selects the core API group). With `make add-service` the
+equivalent wrapper variables are `SERVICE_ACCOUNT_CLUSTER_WIDE`,
+`SERVICE_ACCOUNT_API_GROUP`, `SERVICE_ACCOUNT_RESOURCES`, and
+`SERVICE_ACCOUNT_VERBS`. The option and rule inputs are recorded in
+`services/<service-slug>/.cargo-generate/values.toml`, so template updates
+re-render the same RBAC. When the option is off (the default), no RBAC file or
+workload override is generated.
+
+Namespaced RBAC objects (`ServiceAccount`, `Role`, `RoleBinding`) get explicit
+`metadata.namespace` patches in each per-environment overlay (and binding
+subjects point at that environment's namespace), so the manifests keep their
+namespace even in projects whose overlays do not use a global Kustomize
+`namespace:` transformer.
+
+**Direct cargo-generate invocation** bypasses the `add-service.sh` validation
+and the Liquid template cannot reject values on its own. Before rendering with
+`cargo generate --template-values-file`, enforce the same least-privilege
+constraints: `service_account_api_group` must be empty or a lowercase Kubernetes
+API group; `service_account_resources` and `service_account_verbs` must be
+non-empty comma-separated lowercase names with no `*` wildcards; the slug must
+be at most 60 characters so `<service>-sa` fits the 63-character DNS label
+limit; and `service_account_cluster_wide = true` is only valid together with
+`enable_service_account = true`.
 
 The service keeps its complete deploy subtree next to its crate. The platform's root
 overlays add the new service as a directory resource:
@@ -153,7 +200,8 @@ resources:
 ```
 
 The deploy values contract (HelmRelease shape, env wiring, per-environment patches,
-and Kafka DLQ post-renderer) is defined in `docs/SERVICE_TEMPLATE_CONTRACT.md`.
+Kafka DLQ post-renderer, and optional ServiceAccount/RBAC wiring) is defined in
+`docs/SERVICE_TEMPLATE_CONTRACT.md`.
 
 ## Resource-name Collisions and Pruning
 

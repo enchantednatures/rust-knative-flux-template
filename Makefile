@@ -65,6 +65,21 @@ endif
 ifneq ($(strip $(ENABLE_FLAGGER)),)
 ADD_SERVICE_ARGS += $(call add_bool_flag,$(ENABLE_FLAGGER),--enable-flagger,--no-flagger)
 endif
+ifneq ($(strip $(ENABLE_SERVICE_ACCOUNT)),)
+ADD_SERVICE_ARGS += $(call add_bool_flag,$(ENABLE_SERVICE_ACCOUNT),--enable-service-account,--no-enable-service-account)
+endif
+ifneq ($(strip $(SERVICE_ACCOUNT_CLUSTER_WIDE)),)
+ADD_SERVICE_ARGS += $(call add_bool_flag,$(SERVICE_ACCOUNT_CLUSTER_WIDE),--service-account-cluster-wide,--no-service-account-cluster-wide)
+endif
+ifneq ($(strip $(SERVICE_ACCOUNT_API_GROUP)),)
+ADD_SERVICE_ARGS += --service-account-api-group '$(strip $(SERVICE_ACCOUNT_API_GROUP))'
+endif
+ifneq ($(strip $(SERVICE_ACCOUNT_RESOURCES)),)
+ADD_SERVICE_ARGS += --service-account-resources '$(strip $(SERVICE_ACCOUNT_RESOURCES))'
+endif
+ifneq ($(strip $(SERVICE_ACCOUNT_VERBS)),)
+ADD_SERVICE_ARGS += --service-account-verbs '$(strip $(SERVICE_ACCOUNT_VERBS))'
+endif
 ifneq ($(strip $(KAFKA_BROKER_URL)),)
 ADD_SERVICE_ARGS += --kafka-broker-url $(strip $(KAFKA_BROKER_URL))
 endif
@@ -278,7 +293,7 @@ dev-send-event: ## Send a test CloudEvent to the service
 add-service: ## Add a service (usage: make add-service NAME=<slug> [WORKLOAD=knative|deployment] ...)
 	@if [ -z '$(NAME)' ]; then \
 		echo "${RED}Error: NAME is required${NC}"; \
-		echo "Usage: make add-service NAME=<slug> [WORKLOAD=knative|deployment] [WORKLOAD_STRATEGY=RollingUpdate|Recreate] [PDB=1|0] [REDIS=1|0] [POSTGRES=1|0] [S3=1|0] [KAFKA_PUBLISH=1|0] [KAFKA_SOURCE=1|0] [ENABLE_FLAGGER=1|0] [KAFKA_BROKER_URL=host:port] [DRY_RUN=1] [FORCE=1] [ARGS='...']"; \
+		echo "Usage: make add-service NAME=<slug> [WORKLOAD=knative|deployment] [WORKLOAD_STRATEGY=RollingUpdate|Recreate] [PDB=1|0] [REDIS=1|0] [POSTGRES=1|0] [S3=1|0] [KAFKA_PUBLISH=1|0] [KAFKA_SOURCE=1|0] [ENABLE_FLAGGER=1|0] [ENABLE_SERVICE_ACCOUNT=1|0] [SERVICE_ACCOUNT_CLUSTER_WIDE=1|0] [SERVICE_ACCOUNT_API_GROUP=apps] [SERVICE_ACCOUNT_RESOURCES=configmaps] [SERVICE_ACCOUNT_VERBS=get,list,watch] [KAFKA_BROKER_URL=host:port] [DRY_RUN=1] [FORCE=1] [ARGS='...']"; \
 		exit 2; \
 	fi
 	@if [ ! -f scripts/add-service.sh ]; then \

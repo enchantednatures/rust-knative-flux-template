@@ -90,6 +90,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Opt-in ServiceAccount/RBAC generation for added services. `make add-service
+  NAME=<slug> ENABLE_SERVICE_ACCOUNT=1` (or
+  `scripts/add-service.sh --name <slug> --enable-service-account`) writes a
+  service-scoped `<service>-sa` ServiceAccount plus a minimal namespaced
+  Role/RoleBinding; `--service-account-cluster-wide` explicitly opts into
+  ClusterRole/ClusterRoleBinding, and the API group/resources/verbs are
+  configurable. The generated HelmRelease attaches the ServiceAccount to the
+  chart-rendered Knative Service or Deployment via a post-renderer, and all
+  choices are recorded in the service's `.cargo-generate/values.toml` snapshot.
+  Per-environment overlays patch explicit namespaces on namespaced RBAC objects
+  so they survive overlay shapes without a global namespace transformer, and
+  direct `cargo generate` callers must enforce the documented least-privilege
+  validation. Default output is unchanged when the option is off. See
+  `docs/SERVICE_TEMPLATE.md`.
 - Minimal generation profile (`generation_profile = "minimal"`, preset
   `template-values-minimal.toml`). Minimal projects omit Pact contract tests,
   Criterion benchmarks, property-based tests and demo validation helpers,

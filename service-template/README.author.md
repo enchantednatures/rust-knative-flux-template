@@ -44,6 +44,7 @@ these values from the generated project's local manifests:
 | --- | --- |
 | Identity | `service_slug`, `generation_profile`, `db_name`, `project_slug`, `image_registry`, `github_org` |
 | Features | `include_redis`, `include_postgres`, `include_s3`, `kafka_publish`, `kafka_source`, `workload_deployment`, `workload_strategy_type`, `workload_pdb_enabled`, `enable_flagger`, `enable_image_updates` |
+| ServiceAccount/RBAC | `enable_service_account`, `service_account_cluster_wide`, `service_account_api_group`, `service_account_resources`, `service_account_verbs` |
 | Environments | `target_namespace_dev`, `target_namespace_staging`, `target_namespace_prod` |
 | Reused infrastructure | `pg_cluster`, `pg_app_secret`, `pg_ca_secret`, `pg_pooler_host`, `redis_url`, `otel_endpoint` (Redis fields are used only when `include_redis = true`) |
 | Kafka | `kafka_bootstrap_servers`, `kafka_bootstrap_servers_staging`, `kafka_bootstrap_servers_prod`, `kafka_topic`, `kafka_consumer_group` |
@@ -82,6 +83,19 @@ package. `db_name` must be a PostgreSQL-safe identifier (<= 63 bytes) and must n
   Added services never declare `objectBuckets`.
 - `enable_image_updates` adds per-service Flux image resources; the shared
   `ImageUpdateAutomation` in `deploy/flux/` remains the only automation.
+- `enable_service_account` generates `deploy/base/rbac.yaml` with a
+  service-scoped `ServiceAccount` named `<service>-sa` and a minimal RBAC rule
+  for `service_account_resources` / `service_account_verbs` in
+  `service_account_api_group`. The default is a namespaced `Role`/`RoleBinding`;
+  `service_account_cluster_wide = true` explicitly opts into a
+  `ClusterRole`/`ClusterRoleBinding`. The HelmRelease attaches the
+  ServiceAccount to the chart-rendered workload via a post-renderer because the
+  pinned chart has no per-service `serviceAccountName` value. When the option
+  is off, `rbac.yaml` is pruned and the HelmRelease is unchanged. Direct
+  `cargo generate` callers bypass `scripts/add-service.sh` validation, so they
+  must enforce the same least-privilege rules (non-empty comma-separated
+  lowercase resources/verbs, no `*`, empty or valid lowercase API group, and a
+  slug <= 60 characters) before rendering.
 - `generation_profile = "minimal"` prunes `src/handlers/api.rs` and omits the
   OpenAPI/Swagger route and demo `/hello` handler (the minimal workspace has no
   `utoipa`). The wrapper inherits the profile from the platform snapshot.
@@ -91,9 +105,10 @@ package. `db_name` must be a PostgreSQL-safe identifier (<= 63 bytes) and must n
 ```text
 deploy/
 ├── base/
-│   ├── kustomization.yaml          # HelmRelease + optional Database
-│   ├── helmrelease.yaml            # workload kind, env, PG CA, Kafka, flagger
-│   └── database.yaml.liquid        # include_postgres only
+│   ├── kustomization.yaml          # HelmRelease + optional Database/RBAC
+│   ├── helmrelease.yaml            # workload kind, env, PG CA, Kafka, flagger, SA
+│   ├── database.yaml.liquid        # include_postgres only
+│   └── rbac.yaml.liquid            # enable_service_account only
 ├── overlays/{dev,staging,prod}/
 │   └── kustomization.yaml          # explicit namespace + per-env patches
 └── flux/                           # enable_image_updates only

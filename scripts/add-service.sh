@@ -35,6 +35,18 @@
 #                                 Consume events via a Knative KafkaSource
 #   --enable-flagger / --no-flagger
 #                                 Enable Flagger canary promotion (Knative only)
+#   --enable-service-account / --no-enable-service-account
+#                                 Generate a service-scoped ServiceAccount and
+#                                 minimal Role/RoleBinding
+#   --service-account-cluster-wide / --no-service-account-cluster-wide
+#                                 Use ClusterRole/ClusterRoleBinding instead of
+#                                 Role/RoleBinding (requires --enable-service-account)
+#   --service-account-api-group <group>
+#                                 API group for RBAC rules (empty = core group)
+#   --service-account-resources <csv>
+#                                 Comma-separated RBAC resources (default: configmaps)
+#   --service-account-verbs <csv> Comma-separated RBAC verbs
+#                                 (default: get,list,watch)
 #   --kafka-broker <host:port>    Override the detected broker for all envs
 #                                 (alias: --kafka-broker-url)
 #   --probe-cluster               Probe the current cluster read-only (opt-in)
@@ -75,13 +87,18 @@ S3_SET=""
 KAFKA_PUBLISH_SET=""
 KAFKA_SOURCE_SET=""
 FLAGGER_SET=""
+SERVICE_ACCOUNT_SET=""
+SERVICE_ACCOUNT_CLUSTER_WIDE_SET=""
+SERVICE_ACCOUNT_API_GROUP=""
+SERVICE_ACCOUNT_RESOURCES="configmaps"
+SERVICE_ACCOUNT_VERBS="get,list,watch"
 KAFKA_BROKER_OVERRIDE="${KAFKA_BROKER_URL:-}"
 PROBE_CLUSTER=0
 DRY_RUN=0
 FORCE=0
 
 usage() {
-	sed -n '2,55p' "$0" | sed 's/^# \{0,1\}//'
+	sed -n '2,/^[^#]/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'
 }
 
 need_value() {
@@ -136,6 +153,31 @@ while [[ $# -gt 0 ]]; do
 			FLAGGER_SET=true; shift ;;
 		--no-flagger|--no-enable-flagger)
 			FLAGGER_SET=false; shift ;;
+		--enable-service-account)
+			SERVICE_ACCOUNT_SET=true; shift ;;
+		--no-enable-service-account)
+			SERVICE_ACCOUNT_SET=false; shift ;;
+		--service-account-cluster-wide)
+			SERVICE_ACCOUNT_CLUSTER_WIDE_SET=true; shift ;;
+		--no-service-account-cluster-wide)
+			SERVICE_ACCOUNT_CLUSTER_WIDE_SET=false; shift ;;
+		--service-account-api-group)
+			# An empty value is meaningful: it selects the core API group.
+			if [[ $# -lt 2 ]]; then
+				echo "Error: $1 requires a value (use '' for the core API group)" >&2
+				exit 2
+			fi
+			SERVICE_ACCOUNT_API_GROUP="$2"; shift 2 ;;
+		--service-account-api-group=*)
+			SERVICE_ACCOUNT_API_GROUP="${1#*=}"; shift ;;
+		--service-account-resources)
+			need_value "$1" "${2:-}"; SERVICE_ACCOUNT_RESOURCES="$REPLY"; shift 2 ;;
+		--service-account-resources=*)
+			SERVICE_ACCOUNT_RESOURCES="${1#*=}"; shift ;;
+		--service-account-verbs)
+			need_value "$1" "${2:-}"; SERVICE_ACCOUNT_VERBS="$REPLY"; shift 2 ;;
+		--service-account-verbs=*)
+			SERVICE_ACCOUNT_VERBS="${1#*=}"; shift ;;
 		--kafka-broker|--kafka-broker-url)
 			need_value "$1" "${2:-}"; KAFKA_BROKER_OVERRIDE="$REPLY"; shift 2 ;;
 		--kafka-broker=*|--kafka-broker-url=*)
@@ -1077,6 +1119,10 @@ KAFKA_SOURCE=false
 [[ -n "$KAFKA_SOURCE_SET" ]] && KAFKA_SOURCE="$KAFKA_SOURCE_SET"
 ENABLE_FLAGGER=false
 [[ -n "$FLAGGER_SET" ]] && ENABLE_FLAGGER="$FLAGGER_SET"
+ENABLE_SERVICE_ACCOUNT=false
+[[ -n "$SERVICE_ACCOUNT_SET" ]] && ENABLE_SERVICE_ACCOUNT="$SERVICE_ACCOUNT_SET"
+SERVICE_ACCOUNT_CLUSTER_WIDE=false
+[[ -n "$SERVICE_ACCOUNT_CLUSTER_WIDE_SET" ]] && SERVICE_ACCOUNT_CLUSTER_WIDE="$SERVICE_ACCOUNT_CLUSTER_WIDE_SET"
 
 WORKLOAD_DEPLOYMENT=false
 [[ "$WORKLOAD" == "deployment" ]] && WORKLOAD_DEPLOYMENT=true
@@ -1124,6 +1170,66 @@ if [[ "$ENABLE_FLAGGER" == true && "$FLAGGER_OPERATOR" != true ]]; then
 	echo "Error: --enable-flagger requested but no Flagger operator manifests were detected" >&2
 	echo "Enable feature_flagger in the platform project or pass --no-flagger." >&2
 	exit 1
+fi
+if [[ "$SERVICE_ACCOUNT_CLUSTER_WIDE" == true && "$ENABLE_SERVICE_ACCOUNT" != true ]]; then
+	echo "Error: --service-account-cluster-wide requires --enable-service-account" >&2
+	exit 1
+fi
+
+trim_value() {
+	printf '%s' "$1" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//'
+}
+
+normalize_csv() {
+	local raw="$1" out="" item
+	local -a items=()
+	if [[ -n "$raw" ]]; then
+		IFS=',' read -r -a items <<< "$raw"
+	fi
+	for item in "${items[@]}"; do
+		item="$(trim_value "$item")"
+		[[ -n "$item" ]] || continue
+		out="${out:+$out,}$item"
+	done
+	printf '%s' "$out"
+}
+
+SERVICE_ACCOUNT_API_GROUP="$(trim_value "$SERVICE_ACCOUNT_API_GROUP")"
+SERVICE_ACCOUNT_RESOURCES="$(normalize_csv "$SERVICE_ACCOUNT_RESOURCES")"
+SERVICE_ACCOUNT_VERBS="$(normalize_csv "$SERVICE_ACCOUNT_VERBS")"
+if [[ -n "$SERVICE_ACCOUNT_API_GROUP" && ! "$SERVICE_ACCOUNT_API_GROUP" =~ ^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$ ]]; then
+	echo "Error: --service-account-api-group must be a Kubernetes API group (got '$SERVICE_ACCOUNT_API_GROUP')" >&2
+	exit 1
+fi
+validate_csv_items() {
+	local raw="$1" pattern="$2" label="$3" item
+	local -a items=()
+	if [[ -n "$raw" ]]; then
+		IFS=',' read -r -a items <<< "$raw"
+	fi
+	for item in "${items[@]}"; do
+		[[ -n "$item" ]] || continue
+		if [[ ! "$item" =~ $pattern ]]; then
+			echo "Error: invalid service-account $label '$item' (comma-separated values required)" >&2
+			exit 1
+		fi
+	done
+}
+if [[ "$ENABLE_SERVICE_ACCOUNT" == true ]]; then
+	if [[ -z "$SERVICE_ACCOUNT_RESOURCES" ]]; then
+		echo "Error: --service-account-resources must name at least one resource" >&2
+		exit 1
+	fi
+	if [[ -z "$SERVICE_ACCOUNT_VERBS" ]]; then
+		echo "Error: --service-account-verbs must name at least one verb" >&2
+		exit 1
+	fi
+	validate_csv_items "$SERVICE_ACCOUNT_RESOURCES" '^[a-z0-9]([a-z0-9./-]*[a-z0-9])?$' resource
+	validate_csv_items "$SERVICE_ACCOUNT_VERBS" '^[a-z]+$' verb
+	if (( ${#SLUG} + 3 > 63 )); then
+		echo "Error: service slug '$SLUG' is too long for a service-scoped ServiceAccount name (${#SLUG} + '-sa' exceeds 63)" >&2
+		exit 1
+	fi
 fi
 
 KAFKA_TOPIC="${SLUG}-events"
@@ -1376,6 +1482,11 @@ emit include_s3 "$INCLUDE_S3" "$([[ -n "$S3_SET" ]] && echo cli || echo detected
 emit kafka_publish "$KAFKA_PUBLISH" "$([[ -n "$KAFKA_PUBLISH_SET" ]] && echo cli || echo default)"
 emit kafka_source "$KAFKA_SOURCE" "$([[ -n "$KAFKA_SOURCE_SET" ]] && echo cli || echo default)"
 emit enable_flagger "$ENABLE_FLAGGER" "$([[ -n "$FLAGGER_SET" ]] && echo cli || echo default)"
+emit enable_service_account "$ENABLE_SERVICE_ACCOUNT" "$([[ -n "$SERVICE_ACCOUNT_SET" ]] && echo cli || echo default)"
+emit service_account_cluster_wide "$SERVICE_ACCOUNT_CLUSTER_WIDE" "$([[ -n "$SERVICE_ACCOUNT_CLUSTER_WIDE_SET" ]] && echo cli || echo default)"
+emit service_account_api_group "${SERVICE_ACCOUNT_API_GROUP:-<core>}" "config"
+emit service_account_resources "$SERVICE_ACCOUNT_RESOURCES" "config"
+emit service_account_verbs "$SERVICE_ACCOUNT_VERBS" "config"
 emit enable_image_updates "$IMAGE_UPDATES" "repo"
 emit kafka_topic "$KAFKA_TOPIC" "derived"
 emit kafka_consumer_group "$KAFKA_CONSUMER_GROUP" "derived"
@@ -1514,6 +1625,11 @@ generate_and_register() {
 		printf 'workload_pdb_enabled = %s\n' "$PDB_ENABLED"
 		printf 'enable_flagger = %s\n' "$ENABLE_FLAGGER"
 		printf 'enable_image_updates = %s\n' "$IMAGE_UPDATES"
+		printf 'enable_service_account = %s\n' "$ENABLE_SERVICE_ACCOUNT"
+		printf 'service_account_cluster_wide = %s\n' "$SERVICE_ACCOUNT_CLUSTER_WIDE"
+		toml_str service_account_api_group "$SERVICE_ACCOUNT_API_GROUP"
+		toml_str service_account_resources "$SERVICE_ACCOUNT_RESOURCES"
+		toml_str service_account_verbs "$SERVICE_ACCOUNT_VERBS"
 		toml_str target_namespace_dev "$NS_DEV"
 		toml_str target_namespace_staging "$NS_STAGING"
 		toml_str target_namespace_prod "$NS_PROD"

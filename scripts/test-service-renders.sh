@@ -177,6 +177,11 @@ workload_strategy_type = "$V_STRATEGY"
 workload_pdb_enabled = $V_PDB_BOOL
 enable_flagger = $V_FLAGGER_BOOL
 enable_image_updates = $V_IMG_BOOL
+enable_service_account = $V_SA_BOOL
+service_account_cluster_wide = $V_SA_CLUSTER_BOOL
+service_account_api_group = "$V_SA_API_GROUP"
+service_account_resources = "$V_SA_RESOURCES"
+service_account_verbs = "$V_SA_VERBS"
 target_namespace_dev = "$V_PROJECT-dev"
 target_namespace_staging = "$V_PROJECT-staging"
 target_namespace_prod = "$V_PROJECT-prod"
@@ -324,6 +329,7 @@ write_verifier() {
 """Structural assertions for one service render variant (Task 22)."""
 
 import argparse
+import copy
 import os
 import shutil
 import subprocess
@@ -381,6 +387,59 @@ def nonzero(value):
     return value != 0
 
 
+def set_json_pointer(doc, path, value, op="replace"):
+    parts = [part.replace("~1", "/").replace("~0", "~") for part in path.split("/")[1:]]
+    current = doc
+    for part in parts[:-1]:
+        if isinstance(current, list):
+            current = current[int(part)]
+        else:
+            current = current[part]
+    last = parts[-1]
+    if isinstance(current, list):
+        if op == "add" and last == "-":
+            current.append(value)
+            return
+        index = int(last)
+        if op == "add":
+            current.insert(index, value)
+        elif op == "remove":
+            current.pop(index)
+        else:
+            current[index] = value
+    else:
+        if op == "remove":
+            current.pop(last, None)
+        else:
+            current[last] = value
+
+
+def apply_post_renderers(chart, release):
+    rendered = copy.deepcopy(chart)
+    post_renderers = release.get("spec", {}).get("postRenderers") or []
+    for renderer in post_renderers:
+        patches = ((renderer.get("kustomize") or {}).get("patches") or [])
+        for patch_def in patches:
+            target = patch_def.get("target") or {}
+            body = patch_def.get("patch")
+            if not isinstance(body, str):
+                continue
+            operations = yaml.safe_load(body) or []
+            for doc in rendered:
+                if target.get("kind") and kind_of(doc) != target.get("kind"):
+                    continue
+                if target.get("name") and name_of(doc) != target.get("name"):
+                    continue
+                for operation in operations:
+                    set_json_pointer(
+                        doc,
+                        operation["path"],
+                        operation.get("value"),
+                        operation.get("op", "replace"),
+                    )
+    return rendered
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--name", required=True)
@@ -412,6 +471,11 @@ def main():
     parser.add_argument("--prom-dev", required=True)
     parser.add_argument("--prom-staging", required=True)
     parser.add_argument("--prom-prod", required=True)
+    parser.add_argument("--service-account", type=int, default=0)
+    parser.add_argument("--service-account-cluster-wide", type=int, default=0)
+    parser.add_argument("--service-account-api-group", default="")
+    parser.add_argument("--service-account-resources", default="configmaps")
+    parser.add_argument("--service-account-verbs", default="get,list,watch")
     args = parser.parse_args()
 
     effective_source = bool(args.kafka_source) and args.kind == "knative"
@@ -486,6 +550,8 @@ def main():
             check(f"{prefix} postRenderers apply via kustomize", True)
         except Exception as exc:  # noqa: BLE001 - report the render failure
             check(f"{prefix} postRenderers apply via kustomize", False, repr(exc))
+        raw_chart = chart
+        chart = apply_post_renderers(raw_chart, release)
         values = release.get("spec", {}).get("values", {}) or {}
         app = (values.get("services") or {}).get("app") or {}
         env_entries = app.get("env") or []
@@ -800,17 +866,22 @@ def main():
 
         sources = ((values.get("kafka") or {}).get("sources") or {})
         post_renderers = release.get("spec", {}).get("postRenderers") or []
+        renderer_patches = []
+        for renderer in post_renderers:
+            renderer_patches.extend(((renderer.get("kustomize") or {}).get("patches") or []))
         dlq_target = f"{args.svc}-{args.svc}-events-dlq"
+        dlq_patch = next(
+            (
+                patch
+                for patch in renderer_patches
+                if (patch.get("target") or {}).get("name") == dlq_target
+            ),
+            None,
+        )
         if effective_source:
             check(f"{prefix} kafka.sources values", bool(sources))
-            patch_target = None
-            patch_body = None
-            if post_renderers:
-                patches = ((post_renderers[0].get("kustomize") or {}).get("patches") or [])
-                if patches:
-                    patch_target = (patches[0].get("target") or {}).get("name")
-                    patch_body = patches[0].get("patch")
-            check(f"{prefix} DLQ postRenderer target", patch_target == dlq_target, patch_target)
+            patch_body = (dlq_patch or {}).get("patch")
+            check(f"{prefix} DLQ postRenderer target", dlq_patch is not None, dlq_target)
             check(
                 f"{prefix} DLQ postRenderer strips env",
                 isinstance(patch_body, str)
@@ -826,7 +897,7 @@ def main():
                 check(f"{prefix} KafkaSource DLQ ref", dead_letter.get("name") == dlq_target, dead_letter)
             dlq_services = [
                 doc
-                for doc in chart
+                for doc in raw_chart
                 if kind_of(doc) == "Service" and name_of(doc) == dlq_target
             ]
             if dlq_services:
@@ -841,7 +912,119 @@ def main():
             check(f"{prefix} no kafka.sources values", not sources)
         else:
             check(f"{prefix} no kafka.sources values", not sources)
-            check(f"{prefix} no postRenderers", not post_renderers)
+            if not args.service_account:
+                check(f"{prefix} no postRenderers", not post_renderers)
+
+        # ── ServiceAccount / RBAC ─────────────────────────────────────────
+        sa_name = f"{args.svc}-sa"
+        if args.service_account:
+            sas = [doc for doc in overlay if kind_of(doc) == "ServiceAccount"]
+            check(
+                f"{prefix} ServiceAccount present",
+                len(sas) == 1 and name_of(sas[0]) == sa_name,
+                [name_of(doc) for doc in sas],
+            )
+            if sas:
+                check(
+                    f"{prefix} ServiceAccount namespace",
+                    (sas[0].get("metadata") or {}).get("namespace") == namespaces[env],
+                    (sas[0].get("metadata") or {}).get("namespace"),
+                )
+            expected_resources = [
+                item.strip()
+                for item in args.service_account_resources.split(",")
+                if item.strip()
+            ]
+            expected_verbs = [
+                item.strip()
+                for item in args.service_account_verbs.split(",")
+                if item.strip()
+            ]
+            expected_rules = [([args.service_account_api_group], expected_resources, expected_verbs)]
+            binding_kind = "ClusterRoleBinding" if args.service_account_cluster_wide else "RoleBinding"
+            role_kind = "ClusterRole" if args.service_account_cluster_wide else "Role"
+            roles = [doc for doc in overlay if kind_of(doc) == role_kind]
+            bindings = [doc for doc in overlay if kind_of(doc) == binding_kind]
+            check(
+                f"{prefix} {role_kind} present",
+                len(roles) == 1 and name_of(roles[0]) == sa_name,
+                [name_of(doc) for doc in roles],
+            )
+            check(
+                f"{prefix} {binding_kind} present",
+                len(bindings) == 1 and name_of(bindings[0]) == sa_name,
+                [name_of(doc) for doc in bindings],
+            )
+            if args.service_account_cluster_wide:
+                check(
+                    f"{prefix} no namespaced Role/RoleBinding",
+                    not any(kind_of(doc) in ("Role", "RoleBinding") for doc in overlay),
+                )
+            else:
+                check(
+                    f"{prefix} no ClusterRole/ClusterRoleBinding",
+                    not any(kind_of(doc) in ("ClusterRole", "ClusterRoleBinding") for doc in overlay),
+                )
+                if roles:
+                    check(
+                        f"{prefix} Role namespace",
+                        (roles[0].get("metadata") or {}).get("namespace") == namespaces[env],
+                        (roles[0].get("metadata") or {}).get("namespace"),
+                    )
+            if roles:
+                rules = []
+                for rule in roles[0].get("rules") or []:
+                    rules.append(
+                        (
+                            list(rule.get("apiGroups") or []),
+                            list(rule.get("resources") or []),
+                            list(rule.get("verbs") or []),
+                        )
+                    )
+                check(f"{prefix} RBAC rules scoped", rules == expected_rules, rules)
+            if bindings:
+                role_ref = bindings[0].get("roleRef") or {}
+                check(
+                    f"{prefix} binding roleRef",
+                    role_ref.get("kind") == role_kind and role_ref.get("name") == sa_name,
+                    role_ref,
+                )
+                subjects = bindings[0].get("subjects") or []
+                expected_subject = {
+                    "kind": "ServiceAccount",
+                    "name": sa_name,
+                    "namespace": namespaces[env],
+                }
+                check(
+                    f"{prefix} binding subject",
+                    len(subjects) == 1 and subjects[0] == expected_subject,
+                    subjects,
+                )
+            check(
+                f"{prefix} workload uses ServiceAccount",
+                pod_spec.get("serviceAccountName") == sa_name,
+                pod_spec.get("serviceAccountName"),
+            )
+            rbac_file = os.path.join(args.svc_dir, "deploy/base/rbac.yaml")
+            check(f"{prefix} base rbac manifest exists", os.path.isfile(rbac_file))
+        else:
+            check(
+                f"{prefix} no ServiceAccount/RBAC resources",
+                not any(
+                    kind_of(doc)
+                    in ("ServiceAccount", "Role", "RoleBinding", "ClusterRole", "ClusterRoleBinding")
+                    for doc in overlay
+                ),
+            )
+            check(
+                f"{prefix} workload has no ServiceAccount override",
+                "serviceAccountName" not in pod_spec,
+                pod_spec.get("serviceAccountName"),
+            )
+            check(
+                f"{prefix} base rbac manifest absent",
+                not os.path.exists(os.path.join(args.svc_dir, "deploy/base/rbac.yaml")),
+            )
 
         # ── Per-env env/namespace contract ────────────────────────────────
         telemetry = (container_env.get("APP__TELEMETRY__SERVICE_NAME") or {}).get("value")
@@ -996,6 +1179,11 @@ run_verifier() {
 		--prom-dev "$PROM_DEV" \
 		--prom-staging "$PROM_STAGING" \
 		--prom-prod "$PROM_PROD" \
+		--service-account "$V_SA" \
+		--service-account-cluster-wide "$V_SA_CLUSTER" \
+		--service-account-api-group "$V_SA_API_GROUP" \
+		--service-account-resources "$V_SA_RESOURCES" \
+		--service-account-verbs "$V_SA_VERBS" \
 		2>&1)"; then
 		rc=0
 	else
@@ -1028,6 +1216,8 @@ run_variant() {
 	V_FLAGGER_BOOL="$(bool "$V_FLAGGER")"
 	V_IMG_BOOL="$(bool "$V_IMG")"
 	V_PDB_BOOL="$(if [[ "$V_PDB" == "on" ]]; then printf 'true'; else printf 'false'; fi)"
+	V_SA_BOOL="$(bool "$V_SA")"
+	V_SA_CLUSTER_BOOL="$(bool "$V_SA_CLUSTER")"
 
 	local values="$WORKDIR/values/$V_NAME.toml"
 	local platform_dir="$V_PLATFORM/services/$V_SVC_DIR"
@@ -1066,6 +1256,11 @@ v() {
 	V_PDB="${14}"
 	V_REDIS="${15:-1}"
 	V_STRATEGY="${16:-RollingUpdate}"
+	V_SA="${17:-0}"
+	V_SA_CLUSTER="${18:-0}"
+	V_SA_API_GROUP="${19:-}"
+	V_SA_RESOURCES="${20:-configmaps}"
+	V_SA_VERBS="${21:-get,list,watch}"
 	run_variant
 }
 
@@ -1102,6 +1297,9 @@ v knative-s3 "$FULL_PLATFORM" svc-knative-s3 svc-knative-s3 test-app-full svc_kn
 v knative-kafka-publish "$FULL_PLATFORM" svc-knative-pub svc-knative-pub test-app-full svc_knative_pub 0 0 1 0 0 0 0 off
 v knative-kafka-source "$FULL_PLATFORM" svc-knative-src svc-knative-src test-app-full svc_knative_src 0 0 1 1 0 0 0 off
 v knative-flagger "$FULL_PLATFORM" svc-knative-canary svc-knative-canary test-app-full svc_knative_canary 0 0 0 0 0 1 0 off
+v knative-service-account "$FULL_PLATFORM" svc-knative-sa svc-knative-sa test-app-full svc_knative_sa 0 0 0 0 0 0 0 off 1 0 "" "configmaps,pods" "get,list,watch"
+v knative-service-account-cluster "$FULL_PLATFORM" svc-knative-sa-cluster svc-knative-sa-cluster test-app-full svc_knative_sa_cluster 0 0 0 0 0 0 0 off 1 1 "" "pods" "get"
+v knative-kafka-source-sa "$FULL_PLATFORM" svc-knative-src-sa svc-knative-src-sa test-app-full svc_knative_src_sa 0 0 1 1 0 0 0 off 1 0 "" "configmaps" "get,list"
 
 # Deployment x optional infrastructure, including PDB on/off and Recreate.
 v deploy-pdb-on "$FULL_PLATFORM" svc-deploy-pdb svc-deploy-pdb test-app-full svc_deploy_pdb 0 0 0 0 1 0 0 on
@@ -1110,6 +1308,7 @@ v deploy-recreate "$FULL_PLATFORM" svc-deploy-recreate svc-deploy-recreate test-
 v deploy-postgres "$FULL_PLATFORM" svc-deploy-pg svc-deploy-pg test-app-full svc_deploy_pg 1 0 0 0 1 0 0 on
 v deploy-s3 "$FULL_PLATFORM" svc-deploy-s3 svc-deploy-s3 test-app-full svc_deploy_s3 0 1 0 0 1 0 0 on
 v deploy-kafka-publish "$FULL_PLATFORM" svc-deploy-pub svc-deploy-pub test-app-full svc_deploy_pub 0 0 1 0 1 0 0 on
+v deploy-service-account "$FULL_PLATFORM" svc-deploy-sa svc-deploy-sa test-app-full svc_deploy_sa 0 0 0 0 1 0 0 on 1 0 "apps" "deployments" "get,list"
 
 # Limitation: Deployment + kafka_source + flagger must render publisher-only.
 v deploy-kafka-source-limited "$FULL_PLATFORM" svc-deploy-src svc-deploy-src test-app-full svc_deploy_src 0 0 1 1 1 1 0 on
@@ -1118,7 +1317,7 @@ v deploy-kafka-source-limited "$FULL_PLATFORM" svc-deploy-src svc-deploy-src tes
 v kafka-off-platform-publish "$KAFKA_OFF_PLATFORM" svc-kafka-off-pub svc-kafka-off-pub test-app-kafka-off svc_kafka_off_pub 0 0 1 0 0 0 0 off
 
 # Snake-case input normalisation (service_slug keeps underscores, K8s names do not).
-v snake-case "$FULL_PLATFORM" orders-api orders_api test-app-full orders_api 1 0 0 0 0 0 0 off
+v snake-case "$FULL_PLATFORM" orders-api orders_api test-app-full orders_api 1 0 0 0 0 0 0 off 1 0 "" "configmaps" "get"
 
 # Image-update resources.
 v image-updates "$FULL_PLATFORM" svc-image-updates svc-image-updates test-app-full svc_image_updates 1 0 0 0 0 0 1 off
@@ -1210,6 +1409,102 @@ if grep -Eq 'workload_pdb_enabled[[:space:]]*=[[:space:]]*false' <<<"$add_servic
 else
 	fail "add-service reports workload_pdb_enabled=false"
 fi
+# ── ServiceAccount opt-in dry-run and validation ──────────────────────────
+add_service_sa_out="$(
+	cd "$FULL_PLATFORM" && bash scripts/add-service.sh \
+		--name probe-sa --enable-service-account \
+		--service-account-cluster-wide \
+		--service-account-api-group apps \
+		--service-account-resources deployments,statefulsets \
+		--service-account-verbs get,list,watch --dry-run 2>&1
+)" || true
+add_service_sa_flat="$(printf '%s\n' "$add_service_sa_out" | sed 's/[[:space:]]*\[[^]]*\]$//')"
+for pair in \
+	'enable_service_account=true' \
+	'service_account_cluster_wide=true' \
+	'service_account_api_group=apps' \
+	'service_account_resources=deployments,statefulsets' \
+	'service_account_verbs=get,list,watch'; do
+	sa_key="${pair%%=*}"
+	sa_value="${pair#*=}"
+	if grep -Eq "^${sa_key}[[:space:]]*=[[:space:]]*${sa_value}[[:space:]]*$" <<<"$add_service_sa_flat"; then
+		pass "dry-run reports $pair"
+	else
+		fail "dry-run reports $pair"
+	fi
+done
+
+if (cd "$FULL_PLATFORM" && bash scripts/add-service.sh \
+	--name probe-sa-bad --service-account-cluster-wide --dry-run >/dev/null 2>&1); then
+	fail "cluster-wide RBAC without --enable-service-account should fail"
+else
+	pass "cluster-wide RBAC requires --enable-service-account"
+fi
+
+if (cd "$FULL_PLATFORM" && bash scripts/add-service.sh \
+	--name probe-sa-bad2 --enable-service-account \
+	--service-account-resources '*' --dry-run >/dev/null 2>&1); then
+	fail "wildcard RBAC resource should be rejected"
+else
+	pass "wildcard RBAC resource is rejected"
+fi
+
+# An empty separate argument selects the core API group (help/docs contract).
+if (cd "$FULL_PLATFORM" && bash scripts/add-service.sh \
+	--name probe-sa-core --enable-service-account \
+	--service-account-api-group '' --dry-run >"$WORKDIR/probe-sa-core.out" 2>&1); then
+	if grep -Eq '^service_account_api_group[[:space:]]*=[[:space:]]*<core>[[:space:]]' "$WORKDIR/probe-sa-core.out"; then
+		pass "empty --service-account-api-group selects the core group"
+	else
+		fail "empty --service-account-api-group selects the core group"
+	fi
+else
+	fail "empty --service-account-api-group was rejected"
+fi
+
+# ── RBAC namespace patches survive removal of the overlay transformer (#271) ─
+for _sa_svc in svc-knative-sa svc-knative-sa-cluster svc-deploy-sa; do
+	_sa_src="$FULL_PLATFORM/services/$_sa_svc/deploy"
+	[[ -d "$_sa_src" ]] || continue
+	_sa_dst="$WORKDIR/no-namespace/$_sa_svc/deploy"
+	rm -rf "$WORKDIR/no-namespace/$_sa_svc"
+	mkdir -p "$_sa_dst"
+	cp -R "$_sa_src/." "$_sa_dst/"
+	_sa_cluster=0
+	[[ "$_sa_svc" == *-cluster ]] && _sa_cluster=1
+	for _env in dev staging prod; do
+		_ov="$_sa_dst/overlays/$_env/kustomization.yaml"
+		yq -i 'del(.namespace)' "$_ov"
+		_rendered="$WORKDIR/no-namespace/$_sa_svc-$_env.yaml"
+		if ! kubectl kustomize "$_sa_dst/overlays/$_env" >"$_rendered" 2>"$_rendered.err"; then
+			fail "$_sa_svc/$_env renders without namespace transformer"
+			continue
+		fi
+		_expected="test-app-full-$_env"
+		_sa_ns="$(yq 'select(.kind == "ServiceAccount") | .metadata.namespace' "$_rendered" | head -n1)"
+		if [[ "$_sa_ns" == "$_expected" ]]; then
+			pass "$_sa_svc/$_env ServiceAccount namespace without transformer"
+		else
+			fail "$_sa_svc/$_env ServiceAccount namespace without transformer (got '$_sa_ns')"
+		fi
+		if (( _sa_cluster == 0 )); then
+			_role_ns="$(yq 'select(.kind == "Role") | .metadata.namespace' "$_rendered" | head -n1)"
+			_binding_ns="$(yq 'select(.kind == "RoleBinding") | .metadata.namespace' "$_rendered" | head -n1)"
+			if [[ "$_role_ns" == "$_expected" && "$_binding_ns" == "$_expected" ]]; then
+				pass "$_sa_svc/$_env Role/RoleBinding namespace without transformer"
+			else
+				fail "$_sa_svc/$_env Role/RoleBinding namespace without transformer (Role='$_role_ns' RoleBinding='$_binding_ns')"
+			fi
+		else
+			_subject_ns="$(yq 'select(.kind == "ClusterRoleBinding") | .subjects[0].namespace' "$_rendered" | head -n1)"
+			if [[ "$_subject_ns" == "$_expected" ]]; then
+				pass "$_sa_svc/$_env ClusterRoleBinding subject namespace without transformer"
+			else
+				fail "$_sa_svc/$_env ClusterRoleBinding subject namespace without transformer (got '$_subject_ns')"
+			fi
+		fi
+	done
+done
 
 printf '\nTOTAL variants=%s pass=%s fail=%s\n' "$VARIANTS" "$PASS" "$FAIL"
 if [[ "$FAIL" -ne 0 ]]; then

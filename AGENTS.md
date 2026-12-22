@@ -1242,6 +1242,22 @@ GitHub event (workflow_dispatch / pull_request / /oc comment)
   absence when the feature is off.
 
 ## Recent Changes
+- service-account-rbac: Added opt-in service-scoped ServiceAccount/RBAC generation
+  to the service template and `scripts/add-service.sh`
+  (`--enable-service-account`, `--service-account-cluster-wide`,
+  `--service-account-api-group`, `--service-account-resources`,
+  `--service-account-verbs`). The generated `deploy/base/rbac.yaml` uses
+  `<service>-sa` names; namespaced Role/RoleBinding by default, ClusterRole only
+  when explicitly requested. The HelmRelease attaches the ServiceAccount to the
+  chart-rendered workload with a Flux post-renderer because ksvc chart 2.0.0
+  has no per-service `serviceAccountName` value. Per-environment overlays patch
+  explicit `metadata.namespace` on namespaced RBAC objects so they keep their
+  namespace without a global overlay transformer, and direct `cargo generate`
+  invocation must enforce the same documented least-privilege validation as the
+  wrapper. Choices are recorded in the service values snapshot, and the render
+  tests cover opt-in/off, Knative, Deployment, cluster-wide, snake-case, and
+  KafkaSource combinations. Template version is `1.3.0`.
+
 - minimal-generation-profile: Added the `generation_profile` placeholder
   (`default` or `minimal`) and `template-values-minimal.toml` preset. Minimal
   projects omit Pact contract tests, Criterion benches, property tests and

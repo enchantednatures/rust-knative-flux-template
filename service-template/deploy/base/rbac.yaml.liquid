@@ -1,0 +1,60 @@
+{% assign service_name = service_slug | replace: "_", "-" %}
+{% comment %}
+Service-scoped Kubernetes API access (opt-in). Names are prefixed with the
+service slug so multiple services can share a namespace without collisions.
+ClusterRole/ClusterRoleBinding is generated only when the caller explicitly
+opts into cluster-wide access; the default is a namespaced Role/RoleBinding.
+Callers must validate resource/verb/API-group inputs before rendering; direct
+cargo-generate invocations bypass scripts/add-service.sh's wildcard and format
+checks. Overlays patch explicit metadata.namespace on namespaced objects.
+{% endcomment %}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ service_name }}-sa
+  labels:
+    app.kubernetes.io/name: "{{ service_name }}"
+    app.kubernetes.io/part-of: "{{ project_slug }}"
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: {% if service_account_cluster_wide %}ClusterRole{% else %}Role{% endif %}
+metadata:
+  name: {{ service_name }}-sa
+  labels:
+    app.kubernetes.io/name: "{{ service_name }}"
+    app.kubernetes.io/part-of: "{{ project_slug }}"
+rules:
+  - apiGroups:
+      - "{{ service_account_api_group }}"
+    resources:
+      {% assign sa_resources = service_account_resources | split: "," %}
+      {% for resource in sa_resources %}
+      {% assign resource = resource | strip %}
+      {% if resource != "" %}
+      - "{{ resource }}"
+      {% endif %}
+      {% endfor %}
+    verbs:
+      {% assign sa_verbs = service_account_verbs | split: "," %}
+      {% for verb in sa_verbs %}
+      {% assign verb = verb | strip %}
+      {% if verb != "" %}
+      - "{{ verb }}"
+      {% endif %}
+      {% endfor %}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: {% if service_account_cluster_wide %}ClusterRoleBinding{% else %}RoleBinding{% endif %}
+metadata:
+  name: {{ service_name }}-sa
+  labels:
+    app.kubernetes.io/name: "{{ service_name }}"
+    app.kubernetes.io/part-of: "{{ project_slug }}"
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: {% if service_account_cluster_wide %}ClusterRole{% else %}Role{% endif %}
+  name: {{ service_name }}-sa
+subjects:
+  - kind: ServiceAccount
+    name: {{ service_name }}-sa
+    namespace: "{{ target_namespace_dev }}"

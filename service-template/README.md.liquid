@@ -71,6 +71,13 @@ This service owns its complete deploy subtree under
 - S3 wiring reuses the project-level `{{ project_slug }}-app-data`
   Secret/ConfigMap. This service never declares `objectBuckets`.
 {%- endif %}
+{%- if enable_service_account %}
+- `base/rbac.yaml` - a service-scoped `ServiceAccount` (`{{ service_slug | replace: "_", "-" }}-sa`)
+  and {% if service_account_cluster_wide %}a minimal `ClusterRole`/`ClusterRoleBinding`{% else %}a minimal namespaced `Role`/`RoleBinding`{% endif %}
+  allowing `{{ service_account_verbs }}` on `{{ service_account_resources }}` in
+  the `{% if service_account_api_group == "" %}core{% else %}{{ service_account_api_group }}{% endif %}` API group. The
+  HelmRelease attaches the ServiceAccount to the chart-rendered workload.
+{%- endif %}
 - `overlays/{dev,staging,prod}` - per-environment namespace, scaling/replicas,
   resources, and environment values.
 {%- if enable_image_updates %}
