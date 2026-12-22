@@ -27,9 +27,9 @@ async-stream = "0.3"
 {% endif %}
 
 # Web Framework
-axum = { version = "0.8", features = ["macros"] }
-tower = { version = "0.5", features = ["timeout"] }
-tower-http = { version = "0.6", features = ["trace", "request-id", "propagate-header"] }
+axum = "0.8"
+tower = { version = "0.5" }
+tower-http = { version = "0.6", features = ["trace"] }
 
 # Serialization
 serde = { version = "1.0", features = ["derive"] }
@@ -40,7 +40,6 @@ figment = { version = "0.10", features = ["toml", "env", "test"] }
 
 # OpenAPI
 utoipa = { version = "5", features = ["axum_extras"] }
-utoipa-swagger-ui = { version = "9", features = ["axum"] }
 
 # CloudEvents support (public git repository; see docs/CRATES.md)
 axum-cloudevents = { git = "https://github.com/enchantednatures/axum-cloudevents", tag = "v0.1.2" }
@@ -52,20 +51,19 @@ tracing = "0.1"
 opentelemetry = "0.33"
 opentelemetry_sdk = "0.33"
 opentelemetry-otlp = { version = "0.33", features = ["grpc-tonic"] }
-opentelemetry-semantic-conventions = "0.33"
 
 # B3 Propagation (Critical for Knative)
-opentelemetry-zipkin = { version = "0.33", default-features = false, features = ["reqwest-client"] }
+opentelemetry-zipkin = { version = "0.33", default-features = false }
 
 # Metrics
 metrics = "0.24"
 metrics-exporter-prometheus = "0.18"
 
 # Redis (no pool - multiplexed connection)
-redis = { version = "0.24", features = ["tokio-comp", "connection-manager"] }
+redis = { version = "0.24", features = ["tokio-comp"] }
 
 # UUID generation (for request IDs, event IDs)
-uuid = { version = "1.0", features = ["v4", "serde"] }
+uuid = { version = "1.0", features = ["v4"] }
 
 # Error handling
 thiserror = "2.0"
@@ -81,28 +79,23 @@ tokio = { workspace = true }
 
 # Web Framework
 axum = { workspace = true }
-tower = { workspace = true }
 tower-http = { workspace = true }
 
 # Serialization
 serde = { workspace = true }
 serde_json = { workspace = true }
 
-# Configuration
-figment = { workspace = true }
-
 # Validation
 validator = { version = "0.20", features = ["derive"] }
 
 # Rate Limiting
-governor = "0.8"
 tower_governor = "0.7"
 
 # OpenAPI
 utoipa = { workspace = true }
 utoipa-swagger-ui = { version = "9", features = ["axum"] }
 
-# CloudEvents support (private Kellnr registry)
+# CloudEvents support (public git repository; see docs/CRATES.md)
 axum-cloudevents = { workspace = true }
 
 # Shared infrastructure (config, state, observability, middleware, health,
@@ -121,28 +114,13 @@ service-core = { path = "crates/service-core", features = [
 
 # Observability - Tracing
 tracing = { workspace = true }
-tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
-tracing-opentelemetry = "0.34"
-
-# Observability - OpenTelemetry
-opentelemetry = { workspace = true }
-opentelemetry_sdk = { workspace = true }
-opentelemetry-otlp = { workspace = true }
-opentelemetry-semantic-conventions = { workspace = true }
-
-# B3 Propagation (Critical for Knative)
-opentelemetry-zipkin = { workspace = true }
 
 # Metrics
 metrics = { workspace = true }
-metrics-exporter-prometheus = { workspace = true }
-
-# Redis (no pool - multiplexed connection)
-redis = { workspace = true }
 
 {% if feature_kafka %}
 # Time handling (Kafka event timestamps and demo event construction)
-chrono = { version = "0.4", features = ["serde"] }
+chrono = "0.4"
 {% endif %}
 
 {% if feature_postgres %}sqlx = { version = "0.9.0", features = ["runtime-tokio", "tls-rustls-ring", "postgres", "macros", "migrate", "chrono", "json"] }
@@ -154,22 +132,22 @@ opendal = { version = "0.60", default-features = false, features = ["services-s3
 
 {%- unless feature_kafka %}
 # Time handling (for S3)
-chrono = { version = "0.4", features = ["serde"] }
+chrono = "0.4"
 {%- endunless %}
+
+# UUID generation (for S3 storage handler)
+uuid = { workspace = true }
 {% endif %}
 
-# UUID generation (for request IDs, event IDs)
-uuid = { workspace = true }
-
 # Utilities
-thiserror = { workspace = true }
 anyhow = { workspace = true }
 regex = "1.0"
 once_cell = "1.0"
 
 [dev-dependencies]
 axum-test = "17"
-tokio-test = "0.4"
+# Tower utilities for router tests
+tower = { workspace = true }
 {% if feature_postgres %}
 # PostgreSQL integration testing
 sqlx = { version = "0.9", features = ["runtime-tokio", "tls-rustls-ring", "postgres", "json"] }
@@ -178,18 +156,20 @@ sqlx = { version = "0.9", features = ["runtime-tokio", "tls-rustls-ring", "postg
 proptest = "1.0"
 # Contract testing
 pact_consumer = "1.4"
-pact_models = "1.3"
 # HTTP client for contract testing
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream"] }
 # Benchmarking
 criterion = { version = "0.5", features = ["async_tokio"] }
-{%- if feature_s3 %}
-figment = { workspace = true }
-{%- endif %}
-
-# Build dependencies
-[build-dependencies]
-cargo-chef = "0.1"
+# Rate limiter used by benchmarks
+governor = "0.8"
+# Metrics exporter types used by tests
+metrics-exporter-prometheus = { workspace = true }
+# Redis client used by test state
+redis = { workspace = true }
+# Tracing subscriber used by tracing tests
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+# UUID helpers used by benchmarks and feature tests
+uuid = { workspace = true }
 
 [profile.release]
 lto = true

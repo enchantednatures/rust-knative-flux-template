@@ -10,7 +10,7 @@ description = "Shared infrastructure for Rust Knative + FluxCD services"
 default = []
 postgres = ["dep:sqlx"]
 s3 = ["dep:opendal"]
-kafka = ["dep:rdkafka"]
+kafka = ["dep:rdkafka", "dep:chrono"]
 
 [dependencies]
 # Async runtime (startup helpers use tokio::fs for the PostgreSQL CA bundle)
@@ -59,10 +59,8 @@ anyhow = { workspace = true }
 # Validation (AppError::from(ValidationErrors))
 validator = { version = "0.21", features = ["derive"] }
 
-# RFC3339 CloudEvents timestamps
-chrono = { version = "0.4", features = ["serde"] }
-
 # Optional infrastructure (enabled by feature)
+chrono = { version = "0.4", optional = true }
 sqlx = { version = "0.9.0", features = ["runtime-tokio", "tls-rustls-ring", "postgres", "migrate", "chrono", "json"], optional = true }
 opendal = { version = "0.60", default-features = false, features = ["services-s3", "services-memory", "http-transport-reqwest", "executors-tokio", "auto-register-services", "reqsign-rustcrypto"], optional = true }
 rdkafka = { version = "0.40", features = ["cmake-build", "tracing"], optional = true }

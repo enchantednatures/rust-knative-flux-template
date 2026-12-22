@@ -10,6 +10,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Removed unused Cargo manifest dependencies and features from generated
+  projects, moved test/benchmark-only crates to `[dev-dependencies]`, and gated
+  `chrono` behind `service-core`'s `kafka` feature. Added
+  `scripts/check-manifest-warnings.sh`, which fails on Cargo unused-dependency
+  warnings (default features and `--all-features`) and self-tests against a
+  known-unused path dependency so an older toolchain cannot silently disable
+  the gate. Generated CI and the template validation workflow run it.
 - `axum-cloudevents` is consumed from the public
   [`enchantednatures/axum-cloudevents`](https://github.com/enchantednatures/axum-cloudevents)
   git repository at tag `v0.1.2` instead of the private Kellnr registry. The
