@@ -4,7 +4,8 @@ kind: Kustomization
 
 # Per-service dev overlay. The root dev overlay includes this directory as
 # ../../../services/{{ service_name }}/deploy/overlays/dev.
-namespace: {{ target_namespace_dev }}
+# No global `namespace:` transformer: app resources receive explicit namespaces
+# via the patches below so cross-namespace resources added here keep their own.
 
 resources:
   - ../../base
@@ -17,6 +18,9 @@ patches:
     # merge would name-merge it with the base and could silently keep the wrong
     # database/broker values.
     patch: |-
+      - op: add
+        path: /metadata/namespace
+        value: "{{ target_namespace_dev }}"
       - op: replace
         path: /spec/values/services/app/image
         value:
@@ -132,3 +136,12 @@ patches:
         path: /spec/values/services/app/flagger/metrics/prometheusAddress
         value: "{{ canary_prometheus_url_dev }}"
       {% endif %}
+  {% if include_postgres %}
+  - target:
+      kind: Database
+      name: {{ service_name }}
+    patch: |-
+      - op: add
+        path: /metadata/namespace
+        value: "{{ target_namespace_dev }}"
+  {% endif %}

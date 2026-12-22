@@ -81,7 +81,7 @@ deploy/
 │   ├── helmrelease.yaml            # workload kind, env, PG CA, Kafka, flagger
 │   └── database.yaml.liquid        # include_postgres only
 ├── overlays/{dev,staging,prod}/
-│   └── kustomization.yaml          # namespace + per-env patches
+│   └── kustomization.yaml          # explicit namespace + per-env patches
 └── flux/                           # enable_image_updates only
     ├── kustomization.yaml
     ├── flux-image-repository.yaml
@@ -89,10 +89,11 @@ deploy/
 ```
 
 The `flux/` directory is deliberately **not** referenced from `base/` or the app
-overlays: the overlays' `namespace` transformer would move the Flux objects out
-of `flux-system`. The platform's `deploy/flux/config/<env>/kustomization.yaml`
-registers this directory when image updates are enabled. No per-service
-`ImageUpdateAutomation` is rendered.
+overlays: app overlays do not use a global `namespace` transformer (every
+app-scoped resource declares its namespace explicitly, and cross-namespace
+resources such as `flux-system` RBAC keep their own namespace). The platform's
+`deploy/flux/config/<env>/kustomization.yaml` registers this directory when
+image updates are enabled. No per-service `ImageUpdateAutomation` is rendered.
 
 ## Limitations of the pinned chart (ksvc 1.2.1)
 

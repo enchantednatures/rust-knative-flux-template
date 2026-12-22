@@ -233,6 +233,20 @@ cargo test
 kubectl kustomize deploy/overlays/dev  # manifests still render
 ```
 
+> **Explicit overlay namespaces (breaking update):** newer template releases
+> remove the global `namespace:` transformer from
+> `deploy/overlays/{dev,staging,prod}/kustomization.yaml` and
+> `services/<slug>/deploy/overlays/*/kustomization.yaml`. Template-shipped
+> app resources already declare `metadata.namespace` explicitly, and
+> cross-namespace resources (such as RBAC intended for `flux-system`) now keep
+> the namespace written in their manifest. If you added your own namespaced
+> resources under `deploy/base`, a component, or an overlay that relied on the
+> old transformer, add `metadata.namespace` to each of them before/after
+> applying the update; otherwise they render without a namespace and land in
+> the Flux/default namespace. Verify with `kubectl kustomize
+> deploy/overlays/dev | grep -B2 -A2 'kind:'` (or inspect the rendered
+> `metadata.namespace` values).
+
 If the template added a placeholder that has no default, the render fails with a
 "missing default value" hint: add that key to `.cargo-generate/values.toml` and
 re-run.
@@ -343,6 +357,34 @@ pub async fn upload_handler(
 #### Step 5: Update Kubernetes Manifests
 
 **If deployment changed**, update manifests.
+
+**Explicit namespaces instead of an overlay `namespace:` transformer**:
+
+App overlays no longer set a global `namespace:` field. Every app-scoped
+resource must carry `metadata.namespace` explicitly, and cross-namespace
+resources keep their manifest namespace.
+
+**Old** (`deploy/overlays/dev/kustomization.yaml`):
+```yaml
+namespace: my-service
+resources:
+  - ../../base
+```
+
+**New**:
+```yaml
+# No global namespace transformer: app-scoped resources declare
+# metadata.namespace explicitly, so cross-namespace RBAC keeps its own.
+resources:
+  - ../../base
+```
+
+For each namespaced resource you added to `deploy/base`, a component, or an
+overlay, add the target namespace (for example `namespace: my-service` under
+`metadata`). Services added with `make add-service` already patch the namespace
+onto their `HelmRelease` and `Database`. Re-render with `kubectl kustomize
+deploy/overlays/dev` and confirm every app resource reports the expected
+`metadata.namespace`.
 
 **HelmRelease `services` key (projects generated before the ksvc 0.6.6 bump)**:
 
@@ -704,3 +746,4 @@ kubectl logs deployment/my-service -n my-service-prod --tail=100
 - **Template Issues**: https://github.com/your-org/rust-knative-flux-template/issues
 - **Migration Discussions**: Check GitHub Discussions
 - **Contributing**: See `docs/CONTRIBUTING.md`
+

@@ -1,7 +1,10 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 
-namespace: {{ target_namespace }}
+# Deliberately no global `namespace:` transformer here. Every app-scoped
+# resource declares `namespace: {{ target_namespace }}` explicitly, so
+# cross-namespace resources (for example RBAC intended for flux-system) added
+# to this overlay keep the namespace written in their manifest.
 
 resources:
   - ../../base

@@ -366,11 +366,18 @@ env_namespace() {
 	local env_name="$1"
 	local overlay="$OVERLAYS/$env_name/kustomization.yaml"
 	local ns=""
+	# Older generated projects may still carry a global overlay namespace
+	# transformer; prefer it when present.
 	ns="$(yq_get '.namespace' "$overlay")"
+	# Current overlays avoid the global transformer and set explicit
+	# namespaces on app resources, so read the base HelmRelease instead.
+	if [[ -z "$ns" && -f "$BASE_HR" ]]; then
+		ns="$(yq_get 'select(.kind == "HelmRelease") | .metadata.namespace' "$BASE_HR")"
+	fi
 	if [[ -z "$ns" && -f "$OVERLAYS/$env_name/namespace.yaml" ]]; then
 		ns="$(yq_get 'select(.kind == "Namespace") | .metadata.name' "$OVERLAYS/$env_name/namespace.yaml")"
 	fi
-	[[ -z "$ns" ]] && ns="default"
+	[[ -z "$ns" || "$ns" == "null" ]] && ns="default"
 	printf '%s' "$ns"
 }
 

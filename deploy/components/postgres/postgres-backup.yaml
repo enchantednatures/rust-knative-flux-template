@@ -30,7 +30,8 @@ apiVersion: barmancloud.cnpg.io/v1
 kind: ObjectStore
 metadata:
   name: "{{ project_name | replace: '_', '-' }}-postgres-backup-store"
-  # No namespace key: the consuming overlay/Flux wiring owns placement.
+  # Explicit app namespace (see postgres-cluster.yaml).
+  namespace: {{ target_namespace }}
 spec:
   configuration:
     # Must be an s3:// URI ending with a trailing slash (CRD validation).
@@ -83,7 +84,8 @@ apiVersion: postgresql.cnpg.io/v1
 kind: ScheduledBackup
 metadata:
   name: "{{ project_name | replace: '_', '-' }}-postgres-backup"
-  # No namespace key: the consuming overlay/Flux wiring owns placement.
+  # Explicit app namespace (see postgres-cluster.yaml).
+  namespace: {{ target_namespace }}
 spec:
   # Cron expression (robfig/cron format, optional seconds field), UTC.
   schedule: "{{ backup_schedule }}"

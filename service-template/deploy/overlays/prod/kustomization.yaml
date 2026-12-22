@@ -4,7 +4,8 @@ kind: Kustomization
 
 # Per-service prod overlay. The root prod overlay includes this directory as
 # ../../../services/{{ service_name }}/deploy/overlays/prod.
-namespace: {{ target_namespace_prod }}
+# No global `namespace:` transformer: app resources receive explicit namespaces
+# via the patches below so cross-namespace resources added here keep their own.
 
 {% assign kafka_env_index = 5 %}
 {% if include_s3 %}{% assign kafka_env_index = kafka_env_index | plus: 7 %}{% endif %}
@@ -19,6 +20,9 @@ patches:
       kind: HelmRelease
       name: {{ service_name }}
     patch: |-
+      - op: add
+        path: /metadata/namespace
+        value: "{{ target_namespace_prod }}"
       {% if workload_deployment %}
       - op: replace
         path: /spec/values/services/app/workload/replicas
@@ -71,3 +75,12 @@ patches:
         path: /spec/values/services/app/flagger/metrics/prometheusAddress
         value: "{{ canary_prometheus_url_prod }}"
       {% endif %}
+  {% if include_postgres %}
+  - target:
+      kind: Database
+      name: {{ service_name }}
+    patch: |-
+      - op: add
+        path: /metadata/namespace
+        value: "{{ target_namespace_prod }}"
+  {% endif %}

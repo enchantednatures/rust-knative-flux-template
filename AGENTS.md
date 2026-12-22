@@ -1242,6 +1242,20 @@ GitHub event (workflow_dispatch / pull_request / /oc comment)
   absence when the feature is off.
 
 ## Recent Changes
+- cross-namespace-rbac-namespace: Root and service overlays no longer set a
+  global Kustomize `namespace:` transformer; every app-scoped resource declares
+  its namespace explicitly (components, Flagger Canary/MetricTemplate, Grafana
+  dashboard, Strimzi metrics ConfigMap, service HelmRelease/Database), so
+  cross-namespace RBAC added to an overlay stays in its own namespace (e.g.
+  `flux-system`). `scripts/add-service.sh` falls back to the base HelmRelease
+  namespace when an overlay has no `.namespace`, and
+  `scripts/test-namespace-isolation.sh` (wired into CI) generates a
+  non-default-namespace project and asserts RBAC/app namespace placement. This
+  is breaking for existing projects using `make template-update`: user-added
+  namespaced resources that relied on the removed transformer need explicit
+  `metadata.namespace`; migration is documented in `docs/UPGRADING.md`,
+  `CHANGELOG.md`, and generated overlay comments. CI Flagger/Postgres harnesses
+  no longer inject a temporary `namespace:` transformer.
 - bucket-notification-review: Follow-up fixes from the #240 review. The
   generation-input hook writes `type = "array"` values (so
   `bucket_notification_events` survives `make template-update`), with an array

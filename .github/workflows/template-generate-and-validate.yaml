@@ -159,6 +159,10 @@ jobs:
         # optional `kafka` feature, so `--all-features` compiles rdkafka even
         # when the scenario disables feature_kafka.
         run: |
+          # Drop third-party Microsoft/azure apt repos shipped on ubuntu-latest:
+          # they can return 403 and fail apt-get update; only Ubuntu packages
+          # are needed here.
+          sudo rm -f /etc/apt/sources.list.d/*microsoft* /etc/apt/sources.list.d/*azure*
           sudo apt-get update
           sudo apt-get install -y \
             build-essential pkg-config libssl-dev cmake \
@@ -463,6 +467,7 @@ jobs:
             .specify \
             scripts/test-template-matrix.sh \
             scripts/test-service-renders.sh \
+            scripts/test-namespace-isolation.sh \
             scripts/check-template-values.sh \
             scripts/test-template-values.sh \
             generated \
@@ -746,18 +751,19 @@ jobs:
           DEV_URL="prometheus.observability.svc.cluster.local:9090"
 
           # Validate the flagger surface exactly as the overlay applies it:
-          # component + namespace transformer + the MetricTemplate address
-          # patch extracted verbatim from the generated overlay file. (The
-          # previous empty-string services."" limitation no longer applies —
-          # the HelmRelease now uses a named `services.app` key.)
+          # component (whose resources carry the explicit app namespace) + the
+          # MetricTemplate address patch extracted verbatim from the generated
+          # overlay file. No temporary global namespace transformer here —
+          # generated overlays avoid it too. (The previous empty-string
+          # services."" limitation no longer applies — the HelmRelease now
+          # uses a named `services.app` key.)
           validate_env() {
-            local overlay="$1" kust_ns="$2" outfile="$3"
+            local overlay="$1" outfile="$2"
             local tmp="deploy/overlays/.tmp-flagger-validation"
             rm -rf "$tmp" && mkdir -p "$tmp"
             {
               echo "apiVersion: kustomize.config.k8s.io/v1beta1"
               echo "kind: Kustomization"
-              echo "namespace: $kust_ns"
               echo "components:"
               echo "  - ../../components/flagger"
               echo "patches:"
@@ -767,8 +773,8 @@ jobs:
             rm -rf "$tmp"
           }
 
-          validate_env deploy/overlays/staging/kustomization.yaml staging /tmp/staging-flagger.yaml
-          validate_env deploy/overlays/prod/kustomization.yaml production /tmp/prod-flagger.yaml
+          validate_env deploy/overlays/staging/kustomization.yaml /tmp/staging-flagger.yaml
+          validate_env deploy/overlays/prod/kustomization.yaml /tmp/prod-flagger.yaml
 
           assert_env() {
             local env_name="$1" file="$2" mine="$3" other="$4"
@@ -1055,6 +1061,10 @@ jobs:
 
       - name: Install system dependencies for Kafka
         run: |
+          # Drop third-party Microsoft/azure apt repos shipped on ubuntu-latest:
+          # they can return 403 and fail apt-get update; only Ubuntu packages
+          # are needed here.
+          sudo rm -f /etc/apt/sources.list.d/*microsoft* /etc/apt/sources.list.d/*azure*
           sudo apt-get update
           sudo apt-get install -y libsasl2-dev libcurl4-openssl-dev pkg-config
         shell: bash
@@ -1690,6 +1700,14 @@ jobs:
           yq --version
         shell: bash
 
+      - name: Install kubectl
+        run: |
+          sudo curl -sSLo /usr/local/bin/kubectl \
+            https://dl.k8s.io/release/v1.32.0/bin/linux/amd64/kubectl
+          sudo chmod +x /usr/local/bin/kubectl
+          kubectl version --client
+        shell: bash
+
       - name: Install cargo-generate
         run: cargo install cargo-generate --locked
         shell: bash
@@ -1700,6 +1718,10 @@ jobs:
 
       - name: Verify the snapshot and the three-way update flow
         run: bash scripts/test-template-values.sh
+        shell: bash
+
+      - name: Verify cross-namespace RBAC keeps its namespace
+        run: bash scripts/test-namespace-isolation.sh
         shell: bash
 
   full-stack:
@@ -1717,6 +1739,10 @@ jobs:
 
       - name: Install system dependencies (librdkafka toolchain)
         run: |
+          # Drop third-party Microsoft/azure apt repos shipped on ubuntu-latest:
+          # they can return 403 and fail apt-get update; only Ubuntu packages
+          # are needed here.
+          sudo rm -f /etc/apt/sources.list.d/*microsoft* /etc/apt/sources.list.d/*azure*
           sudo apt-get update
           sudo apt-get install -y \
             build-essential pkg-config libssl-dev cmake \
@@ -2070,6 +2096,7 @@ jobs:
             .specify \
             scripts/test-template-matrix.sh \
             scripts/test-service-renders.sh \
+            scripts/test-namespace-isolation.sh \
             scripts/check-template-values.sh \
             scripts/test-template-values.sh \
             generated \
@@ -2133,6 +2160,7 @@ jobs:
             .opencode/node_modules
             .github/workflows/opencode-self.yaml
             .github/workflows/dev-setup-validation.yaml
+            scripts/test-namespace-isolation.sh
             .github/workflows/template-e2e-test.yaml
             .github/workflows/template-generate-and-validate.yaml
             .github/workflows/naming-convention-tests.yaml
@@ -2164,6 +2192,10 @@ jobs:
 
       - name: Install system dependencies (librdkafka toolchain)
         run: |
+          # Drop third-party Microsoft/azure apt repos shipped on ubuntu-latest:
+          # they can return 403 and fail apt-get update; only Ubuntu packages
+          # are needed here.
+          sudo rm -f /etc/apt/sources.list.d/*microsoft* /etc/apt/sources.list.d/*azure*
           sudo apt-get update
           sudo apt-get install -y \
             build-essential pkg-config libssl-dev cmake \

@@ -1160,16 +1160,17 @@ jobs:
           GENERATED_DIR="./generated/${PROJECT_NAME}"
 
           # Render the shipped postgres component exactly as the dev overlay
-          # applies it: component + namespace "default" + the per-env
-          # JSON6902 instance/retention patches pulled verbatim from the
-          # generated overlay. (This E2E reconciles a helm-rendered Knative
-          # Service, so the overlay itself is never applied here.)
+          # applies it: component (whose resources declare the explicit app
+          # namespace) + the per-env JSON6902 instance/retention patches pulled
+          # verbatim from the generated overlay. No global namespace
+          # transformer — generated overlays avoid it too. (This E2E reconciles
+          # a helm-rendered Knative Service, so the overlay itself is never
+          # applied here.)
           PG_TMP="${GENERATED_DIR}/deploy/overlays/.pg-e2e"
           rm -rf "$PG_TMP" && mkdir -p "$PG_TMP"
           {
             echo "apiVersion: kustomize.config.k8s.io/v1beta1"
             echo "kind: Kustomization"
-            echo "namespace: default"
             echo "components:"
             echo "  - ../../components/postgres"
             if [ "${{ matrix.feature_postgres }}" = "true" ] && [ "${{ matrix.postgres_pooler }}" != "false" ]; then
@@ -1431,17 +1432,18 @@ jobs:
           flux suspend kustomization ${PROJECT_NAME} -n flux-system
 
           # Render the canary surface exactly as the staging overlay applies
-          # it: component + namespace transformer + the MetricTemplate address
-          # patch pulled verbatim from the generated overlay (yq), plus
-          # CI-speed analysis params (shipped canary.yaml keeps production
-          # defaults). The extracted address is the dev observability URL,
-          # which is where the E2E Prometheus actually runs.
+          # it: component (whose resources declare the explicit app namespace)
+          # + the MetricTemplate address patch pulled verbatim from the
+          # generated overlay (yq), plus CI-speed analysis params (shipped
+          # canary.yaml keeps production defaults). No global namespace
+          # transformer — generated overlays avoid it too. The extracted
+          # address is the dev observability URL, which is where the E2E
+          # Prometheus actually runs.
           CANARY_TMP="${GENERATED_DIR}/deploy/overlays/.canary-e2e"
           rm -rf "$CANARY_TMP" && mkdir -p "$CANARY_TMP"
           {
             echo "apiVersion: kustomize.config.k8s.io/v1beta1"
             echo "kind: Kustomization"
-            echo "namespace: default"
             echo "components:"
             echo "  - ../../components/flagger"
             echo "patches:"

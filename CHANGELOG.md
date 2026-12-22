@@ -25,6 +25,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   BuildKit secret. The `kellnr_index` prompt, `scripts/bootstrap-ci-secrets.sh`,
   and the `make ci-secrets` targets were removed. Registry outages can no longer
   block CI or image builds. See `docs/CRATES.md`.
+- Kustomize overlays no longer use a global `namespace:` transformer. Every
+  app-scoped resource declares its namespace explicitly (`namespace:
+  <target_namespace>` or a per-env service patch), so cross-namespace
+  resources added to an overlay — for example RBAC intended for `flux-system` —
+  keep the namespace written in their manifest instead of being moved into the
+  app namespace. **Breaking for existing projects updated with `make
+  template-update`:** the update removes `namespace:` from
+  `deploy/overlays/{dev,staging,prod}/kustomization.yaml`, so any user-added
+  namespaced resource that relied on that transformer must add an explicit
+  `metadata.namespace`. Generated services already patch `HelmRelease` and
+  `Database`; `scripts/add-service.sh` reads the target namespace from the base
+  HelmRelease when the overlay has no `.namespace`. See "Explicit overlay
+  namespaces" in `docs/UPGRADING.md`.
 
 ### Fixed
 

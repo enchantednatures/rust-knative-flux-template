@@ -29,7 +29,7 @@ The PostgreSQL feature uses FluxCD to manage:
    - The chart renders an `ObjectBucketClaim` per entry; the cluster's bucket provisioner creates the bucket and writes a claim-named Secret (`AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY`) and ConfigMap (`BUCKET_HOST` / `BUCKET_PORT` / `BUCKET_NAME`) into the release namespace
    - The CNPG `ObjectStore` and the app both consume those objects; nothing is created by hand
 
-There is no standalone Flux Kustomization for PostgreSQL: resources flow through the per-env app Kustomization so the overlay's `namespace:` transformer places everything in the right namespace and reconciliation pins to the same revision as the application.
+There is no standalone Flux Kustomization for PostgreSQL: resources flow through the per-env app Kustomization. The component resources declare `namespace: {{ target_namespace }}` explicitly (overlays avoid a global namespace transformer so cross-namespace RBAC keeps its namespace), and reconciliation pins to the same revision as the application.
 
 ## Prerequisites
 
@@ -155,7 +155,7 @@ Ordering: Flux applies `cnpg-operator` first (its `wait: true` blocks on the ope
 
 Each overlay:
 
-1. Includes the postgres component (`components:` entry gated by `feature_postgres`). The overlay's `namespace:` transformer places `Cluster`/`ObjectStore`/`ScheduledBackup` into `default`/`staging`/`production`.
+1. Includes the postgres component (`components:` entry gated by `feature_postgres`). Each component resource carries an explicit namespace (`default`/`staging`/`production`), so no global namespace transformer is needed.
 2. Adds the `objectBuckets` HelmRelease values for the consumers present (gated by `feature_postgres` / `feature_s3`); the chart turns each into an `ObjectBucketClaim`.
 3. Applies JSON6902 patches per env (each gated by the relevant feature):
    - `Cluster /spec/instances` (`{{ postgres_instances_dev }}` / `{{ postgres_instances_staging }}` / `{{ postgres_instances_prod }}`)
