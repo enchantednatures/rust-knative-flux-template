@@ -340,20 +340,24 @@ spec:
     ports:
     - protocol: TCP
       port: 8080
+{% if feature_redis or feature_s3 %}
   egress:
-  - to:
-    - namespaceSelector:
-        matchLabels:
-          kubernetes.io/metadata.name: {{ project_name }}
-    ports:
-    - protocol: TCP
-      port: 6379  # Redis
+{% if feature_redis %}
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ project_name }}
+      ports:
+        - protocol: TCP
+          port: 6379  # Redis
+{% endif %}
 {% if feature_s3 %}
     - to:
-      - namespaceSelector: {}
-    ports:
-    - protocol: TCP
-      port: 443  # S3 over HTTPS
+        - namespaceSelector: {}
+      ports:
+        - protocol: TCP
+          port: 443  # S3 over HTTPS
+{% endif %}
 {% endif %}
 ```
 
@@ -419,12 +423,16 @@ stringData:
 ✅ **Good**: Use Kubernetes Secrets
 
 ```bash
-kubectl create secret generic {{ project_name }}-secrets \
-  --from-literal=redis-url='redis://redis:6379' \
-  {% if feature_s3 %}--from-literal=aws-access-key-id='YOUR_KEY' \
+{% if feature_redis or feature_s3 %}kubectl create secret generic {{ project_name }}-secrets \
+  {% if feature_redis %}--from-literal=redis-url='redis://redis:6379' \
+  {% endif %}{% if feature_s3 %}--from-literal=aws-access-key-id='YOUR_KEY' \
   --from-literal=aws-secret-access-key='YOUR_SECRET' \
   {% endif %}
 ```
+{% else %}
+No runtime secret is required for the template's dependencies when Redis and S3
+are disabled; add project-specific keys only if your handlers need them.
+{% endif %}
 
 ### External Secrets Operator
 
@@ -460,10 +468,10 @@ spec:
     name: {{ project_name }}-secrets
     creationPolicy: Owner
   data:
-  - secretKey: redis-url
+  {% if feature_redis %}  - secretKey: redis-url
     remoteRef:
       key: /{{ project_name }}/production/redis-url
-  {% if feature_s3 %}
+  {% endif %}{% if feature_s3 %}
   - secretKey: aws-access-key-id
     remoteRef:
       key: /{{ project_name }}/production/aws-access-key-id
@@ -535,10 +543,13 @@ spec:
 **Manual Rotation**:
 ```bash
 # Update secret in AWS Secrets Manager
-aws secretsmanager update-secret \
+{% if feature_redis %}aws secretsmanager update-secret \
   --secret-id /{{ project_name }}/production/redis-url \
   --secret-string 'redis://new-redis:6379'
-
+{% else %}aws secretsmanager update-secret \
+  --secret-id /{{ project_name }}/production/<secret-key> \
+  --secret-string '<new-value>'
+{% endif %}
 # External Secrets Operator syncs automatically
 # Kubernetes pods need restart to pick up new secret
 kubectl rollout restart deployment/{{ project_name }} -n {{ project_name }}

@@ -45,18 +45,24 @@ export APP__SERVER__PORT=8080
 export TOKIO_WORKER_THREADS=4
 ```
 
-### Redis Configuration
+{% if feature_redis %}
+### Redis Configuration (enabled)
+
+Redis is enabled (`feature_redis=true`). The Kubernetes manifests read
+`APP__REDIS__URL` from the `<project>-secrets` Secret (`redis-url` key). Locally
+the default points at `redis://localhost:6379` from `make local-up`.
 
 ```bash
 # Redis connection URL (default: redis://localhost:6379)
 export APP__REDIS__URL=redis://localhost:6379
-
-# Redis connection timeout (default: 5s)
-export APP__REDIS__TIMEOUT_SECS=5
-
-# Redis pool size (default: 10)
-export APP__REDIS__POOL_SIZE=10
 ```
+{% else %}
+### Redis Configuration (disabled)
+
+Redis is disabled (`feature_redis=false`): there is no Redis configuration
+table, environment variable, or Secret requirement. The service starts and
+`/health/ready` succeeds without Redis.
+{% endif %}
 
 {% if feature_s3 %}
 
@@ -145,12 +151,10 @@ Configuration files use TOML format. They're organized by section.
 host = "0.0.0.0"
 port = 8080
 
-[redis]
+{% if feature_redis %}[redis]
 url = "redis://localhost:6379"
-timeout_secs = 5
-pool_size = 10
 
-{% if feature_s3 %}[s3]
+{% endif %}{% if feature_s3 %}[s3]
 endpoint = "http://rustfs:9000"
 bucket = "data"
 region = "us-east-1"
@@ -198,12 +202,11 @@ log_level = "debug"
 host = "0.0.0.0"
 port = 8080
 
-[redis]
+{% if feature_redis %}[redis]
 # Managed Redis cluster
 url = "redis://redis-prod-cluster.example.com:6379"
-pool_size = 50  # Higher concurrency in production
 
-{% if feature_s3 %}[s3]
+{% endif %}{% if feature_s3 %}[s3]
 # Production S3 bucket with versioning enabled
 endpoint = "https://s3.amazonaws.com"
 bucket = "my-app-production"
@@ -246,12 +249,12 @@ Configuration is managed via ConfigMaps and Secrets:
 kubectl create configmap {{ project_name }}-config \
   --from-file=config/production.toml
 
-# Create Secret for sensitive values
-kubectl create secret generic {{ project_name }}-secrets \
-  --from-literal=redis-url='redis://redis:6379' \
-  {% if feature_s3 %}--from-literal=aws-access-key-id='...' \
+# Create Secret for sensitive values (only when your handlers need one)
+{% if feature_redis or feature_s3 %}kubectl create secret generic {{ project_name }}-secrets \
+  {% if feature_redis %}--from-literal=redis-url='redis://redis:6379' \
+  {% endif %}{% if feature_s3 %}--from-literal=aws-access-key-id='...' \
   --from-literal=aws-secret-access-key='...' \
-  {% endif %}
+  {% endif %}{% endif %}
 ```
 
 Then inject into Pod via environment variables:
@@ -278,11 +281,13 @@ spec:
           env:
             - name: APP__SERVER__PORT
               value: "8080"
+            {% if feature_redis %}
             - name: APP__REDIS__URL
               valueFrom:
                 secretKeyRef:
                   name: {{ project_name }}-secrets
                   key: redis-url
+            {% endif %}
             {% if feature_s3 %}
             - name: AWS_ACCESS_KEY_ID
               valueFrom:
@@ -310,11 +315,13 @@ spec:
           env:
             - name: APP__SERVER__PORT
               value: "8080"
+            {% if feature_redis %}
             - name: APP__REDIS__URL
               valueFrom:
                 secretKeyRef:
                   name: {{ project_name }}-secrets
                   key: redis-url
+            {% endif %}
             {% if feature_s3 %}
             - name: AWS_ACCESS_KEY_ID
               valueFrom:
@@ -355,8 +362,8 @@ Create Secrets and mount as environment variables:
 
 ```bash
 kubectl create secret generic {{ project_name }}-secrets \
-  --from-literal=redis-url='redis://...' \
-  {% if feature_s3 %}--from-literal=aws-access-key-id='...' \
+  {% if feature_redis %}--from-literal=redis-url='redis://...' \
+  {% endif %}{% if feature_s3 %}--from-literal=aws-access-key-id='...' \
   --from-literal=aws-secret-access-key='...' \
   {% endif %}
 ```
@@ -386,10 +393,10 @@ spec:
   
   # Secrets to sync from AWS
   data:
-  - secretKey: redis-url
+  {% if feature_redis %}  - secretKey: redis-url
     remoteRef:
       key: /{{ project_name }}/production/redis-url
-  {% if feature_s3 %}
+  {% endif %}{% if feature_s3 %}
   - secretKey: aws-access-key-id
     remoteRef:
       key: /{{ project_name }}/production/aws-access-key-id
@@ -451,11 +458,11 @@ kubectl apply -f my-secret.sealed.yaml
 
 3. **Create secrets** before deployment:
    ```bash
-   kubectl create secret generic {{ project_name }}-secrets \
-     --from-literal=redis-url='redis://redis-staging:6379' \
-     {% if feature_s3 %}--from-literal=aws-access-key-id='...' \
+   {% if feature_redis or feature_s3 %}kubectl create secret generic {{ project_name }}-secrets \
+     {% if feature_redis %}--from-literal=redis-url='redis://redis-staging:6379' \
+     {% endif %}{% if feature_s3 %}--from-literal=aws-access-key-id='...' \
      --from-literal=aws-secret-access-key='...' \
-     {% endif %}-n staging
+     {% endif %}-n staging{% endif %}
    ```
 
 ### Production
@@ -491,19 +498,21 @@ The application validates configuration on startup:
 $ cargo run
 2024-01-15T10:30:45.123Z  INFO {{ crate_name }}: Loading configuration
 2024-01-15T10:30:45.124Z  INFO {{ crate_name }}: Config loaded: server.host=0.0.0.0, server.port=8080
-2024-01-15T10:30:45.125Z  INFO {{ crate_name }}: Connecting to Redis...
+{% if feature_redis %}2024-01-15T10:30:45.125Z  INFO {{ crate_name }}: Connecting to Redis...
 2024-01-15T10:30:45.200Z  INFO {{ crate_name }}: Connected to Redis
-2024-01-15T10:30:45.201Z  INFO {{ crate_name }}: Server listening on 0.0.0.0:8080
+{% endif %}2024-01-15T10:30:45.201Z  INFO {{ crate_name }}: Server listening on 0.0.0.0:8080
 
 # Invalid configuration
 $ APP__SERVER__PORT=invalid cargo run
 Error: Failed to parse configuration
 Reason: port must be a number between 1-65535, got: invalid
 
+{% if feature_redis %}
 # Missing required setting
 $ APP__REDIS__URL= cargo run
 Error: Failed to parse configuration
 Reason: redis.url is required but not set
+{% endif %}
 ```
 
 ---
@@ -544,8 +553,8 @@ APP__SERVER__PORT=9000 cargo run
 
 # Override multiple settings
 APP__SERVER__PORT=9000 \
-  APP__REDIS__URL=redis://prod-redis:6379 \
-  cargo run
+  {% if feature_redis %}APP__REDIS__URL=redis://prod-redis:6379 \
+  {% endif %}cargo run
 
 # Override log level
 RUST_LOG=debug cargo run
@@ -594,6 +603,7 @@ access_key_id = "AKIAIOSFODNN7EXAMPLE"
 export AWS_ACCESS_KEY_ID=AKIAIOSFODNN7EXAMPLE
 ```
 
+{% if feature_redis %}
 ### Mistake 2: Wrong Redis URL
 
 ❌ Bad:
@@ -607,6 +617,7 @@ url = "localhost:6379"  # Missing redis:// scheme
 [redis]
 url = "redis://localhost:6379"
 ```
+{% endif %}
 
 ### Mistake 3: S3 Endpoint for Wrong Provider
 

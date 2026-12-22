@@ -50,7 +50,7 @@ cargo --version
 ### Starting Local Development Environment
 
 ```bash
-# Start all services (Kind cluster with Knative, Redis{% if feature_s3 %}, RustFS{% endif %}, Jaeger, Prometheus, OTEL Collector{% if feature_grafana_dashboards %}, Grafana{% endif %})
+# Start all services (Kind cluster with Knative{% if feature_redis %}, Redis{% endif %}{% if feature_s3 %}, RustFS{% endif %}, Jaeger, Prometheus, OTEL Collector{% if feature_grafana_dashboards %}, Grafana{% endif %})
 make local-up
 
 # Verify services are running
@@ -69,8 +69,8 @@ make dev-clean
 **Services Started**:
 - Kind Kubernetes Cluster (local)
 - Knative Serving v1.20.0
-- Redis (port 6379) - Caching/sessions
-{% if feature_s3 %}- RustFS S3 API (port 9000) - Object storage
+{% if feature_redis %}- Redis (port 6379) - Caching/sessions
+{% endif %}{% if feature_s3 %}- RustFS S3 API (port 9000) - Object storage
 - RustFS Console (port 9001) - Web UI at http://localhost:9001{% endif %}
 - OpenTelemetry Collector (port 4317) - Telemetry collection
 - Jaeger (port 16686) - Distributed tracing UI
@@ -129,7 +129,7 @@ curl http://localhost:8080/api/objects
 │   ├── main.rs                    # Application entry point
 │   ├── lib.rs                     # Module exports
 │   ├── config.rs                  # Configuration loading
-│   ├── state.rs                   # AppState (Redis{% if feature_s3 %}, S3{% endif %})
+│   ├── state.rs                   # AppState ({% if feature_redis %}Redis{% if feature_s3 %}, {% endif %}{% endif %}{% if feature_s3 %}S3{% endif %})
 │   ├── error.rs                   # Error types
 │   ├── observability.rs            # OpenTelemetry setup
 │   ├── routes.rs                  # Router definition
@@ -253,8 +253,8 @@ pub async fn my_handler(
     State(state): State<AppState>,
 ) -> impl IntoResponse {
     Json(json!({
-        "message": "Hello from my feature!",
-        "redis_connected": true,
+        "message": "Hello from my feature!"{% if feature_redis %},
+        "redis_connected": true{% endif %},
     }))
 }
 
@@ -568,7 +568,7 @@ RUST_LOG=trace cargo run
 RUST_LOG={{ crate_name }}=debug cargo run
 
 # Log multiple modules
-RUST_LOG={{ crate_name }}=debug,redis=trace cargo run
+RUST_LOG={{ crate_name }}=debug{% if feature_redis %},redis=trace{% endif %} cargo run
 
 # Log with JSON format
 APP__TELEMETRY__LOG_FORMAT=json RUST_LOG=debug cargo run
@@ -672,7 +672,7 @@ Fixes #456
 
 ```
 feature/add-s3-support
-fix/redis-connection-timeout
+{% if feature_redis %}fix/redis-connection-timeout{% else %}fix/dependency-timeout{% endif %}
 docs/update-api-reference
 refactor/improve-error-handling
 test/add-integration-tests

@@ -28,7 +28,7 @@ utoipa-swagger-ui = { version = "9", features = ["axum"] }
 
 # Shared infrastructure: config, error, state, observability, middleware,
 # health endpoints, Kafka publisher, and startup bootstrap.
-service-core = { path = "../../crates/service-core", features = [{% if include_postgres %}"postgres", {% endif %}{% if include_s3 %}"s3", {% endif %}{% if kafka_publish %}"kafka"{% endif %}] }
+service-core = { path = "../../crates/service-core", features = [{% if include_redis %}"redis", {% endif %}{% if include_postgres %}"postgres", {% endif %}{% if include_s3 %}"s3", {% endif %}{% if kafka_publish %}"kafka"{% endif %}] }
 
 {%- if kafka_source %}
 

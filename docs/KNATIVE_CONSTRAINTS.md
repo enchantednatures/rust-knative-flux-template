@@ -304,7 +304,7 @@ error: timed out waiting for the condition on services/rust-service
 
 **Usual Causes:**
 1. **Readiness probe failing** - check pod logs
-2. **Dependencies unavailable** - verify Redis/S3 connectivity
+2. **Dependencies unavailable** - verify connectivity to enabled dependencies ({% if feature_redis %}Redis{% if feature_s3 %}/{% endif %}{% endif %}{% if feature_s3 %}S3{% endif %}{% unless feature_redis or feature_s3 %}none for a stateless service{% endunless %})
 3. **Missing /tmp volume** - with read-only root filesystem
 4. **Security context issues** - insufficient permissions
 

@@ -291,6 +291,7 @@ credentials yourself. Env var names are unchanged:
 env entries that appear earlier in the list. Reordering them breaks the
 endpoint.
 
+{% if feature_redis %}
 The `{{ project_name | replace: "_", "-" }}-secrets` Secret now carries only the
 `redis-url` key; the old `aws-access-key-id` / `aws-secret-access-key` keys are
 gone. Create it with:
@@ -319,6 +320,10 @@ spec:
       remoteRef:
         key: /prod/{{ project_name }}/redis-url
 ```
+{% else %}
+The old `aws-access-key-id` / `aws-secret-access-key` keys are gone from the
+template. Because `feature_redis=false`, no Redis secret key is required either.
+{% endif %}
 
 {% if feature_bucket_notifications %}
 ### Bucket notifications
@@ -466,7 +471,7 @@ patches:
       - op: replace
         path: /spec/values/services//env
         value:
-          # ... keep the non-S3 base entries (server, redis, telemetry) ...
+          # ... keep the non-S3 base entries (server, telemetry, {% if feature_redis %}redis, {% endif %}...) ...
           - name: AWS_ACCESS_KEY_ID
             valueFrom:
               secretKeyRef:
@@ -494,7 +499,7 @@ Key points:
 - Drop the `BUCKET_HOST` / `BUCKET_PORT` entries and the `APP__S3__ENDPOINT`
   interpolation when you override; they only make sense against the claim
   ConfigMap.
-- `<project>-secrets` keeps only `redis-url` for these overrides; don't stuff S3
+- `<project>-secrets` {% if feature_redis %}keeps only `redis-url` for these overrides{% else %}needs no template keys for these overrides{% endif %}; don't stuff S3
   keys back into it under the old `aws-access-key-id` names.
 
 > **Never Git-manage a Secret with the claim name.** The provisioner owns the

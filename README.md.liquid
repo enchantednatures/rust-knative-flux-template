@@ -12,6 +12,11 @@ A production-ready Rust microservice for {% if workload_type == "Deployment" %}l
 {%- else %}
 - 🚀 **Knative Serverless**: Auto-scaling HTTP service with CloudEvents support
 {%- endif %}
+{%- if feature_redis %}
+- 🧰 **Optional Redis**: Multiplexed Redis connection backed by the `<project>-secrets` `redis-url` key
+{%- else %}
+- 🪶 **Stateless**: No Redis secret or service is required (enable `feature_redis` to add Redis)
+{%- endif %}
 {%- if feature_s3 %}
 - 📦 **S3-Compatible Storage**: Object storage through the Ceph RGW bucket provisioner (RustFS locally)
 {%- endif %}
@@ -88,7 +93,7 @@ mode does not need Knative.
 ## Local Development (Kind)
 
 The local environment is a Kind cluster with a local container registry{% if workload_type == "Knative" %},
-Knative Serving{% endif %}, Redis{% if feature_s3 %}, RustFS{% endif %}{% if feature_postgres %}, CloudNativePG{% endif %}{% if event_source_kafka or feature_kafka %}, Kafka{% endif %} and the
+Knative Serving{% endif %}{% if feature_redis %}, Redis{% endif %}{% if feature_s3 %}, RustFS{% endif %}{% if feature_postgres %}, CloudNativePG{% endif %}{% if event_source_kafka or feature_kafka %}, Kafka{% endif %} and the
 observability stack (Jaeger, Prometheus, OTel Collector{% if feature_grafana_dashboards %}, Grafana{% endif %}).
 
 ```bash
@@ -125,10 +130,12 @@ make local-down    # delete the Kind cluster and local registry
 `make dev-up` and `make dev-down` remain as deprecated aliases for
 `make local-up` and `make local-down`.
 
-Running the service outside the cluster (Redis assumed on localhost):
+Running the service outside the cluster{% if feature_redis %} (Redis assumed on localhost){% endif %}:
 
 ```bash
+{% if feature_redis %}
 export APP__REDIS__URL=redis://localhost:6379
+{% endif %}
 cargo run
 ```
 
@@ -423,7 +430,7 @@ troubleshooting.
 Configuration is layered with `figment`: `config/default.toml`, then
 `config/<APP_ENV>.toml`, then environment variables. Every environment variable
 uses the `APP__` prefix with `__` as the separator, e.g.
-`APP__REDIS__URL`.
+`APP__SERVER__PORT`.
 
 ### Core
 
@@ -431,11 +438,28 @@ uses the `APP__` prefix with `__` as the separator, e.g.
 |----------|---------|-------------|
 | `APP__SERVER__HOST` | `0.0.0.0` | Bind address |
 | `APP__SERVER__PORT` | `8080` | Listen port{% if workload_type == "Knative" %} (Knative requires 8080){% endif %} |
-| `APP__REDIS__URL` | `redis://localhost:6379` | Redis connection URL |
+{% if feature_redis %}
+| `APP__REDIS__URL` | `redis://localhost:6379` | Redis connection URL (reads `redis-url` from `<project>-secrets`) |
+{% endif %}
 | `APP__TELEMETRY__OTLP_ENDPOINT` | `http://localhost:4317` | OTLP collector endpoint |
 | `APP__TELEMETRY__SERVICE_NAME` | `{{ project_name }}` | Trace service name |
 | `APP__TELEMETRY__LOG_LEVEL` | `info` | Log filter |
 | `RUST_LOG` | `info` | Rust log filter override |
+
+{% if feature_redis %}
+### Redis (enabled)
+
+Redis is enabled (`feature_redis=true`). The app reads `APP__REDIS__URL` from
+the `<project>-secrets` Secret (`redis-url` key), connects at startup, and
+includes a Redis PING in `/health/ready`. Local Kind starts Redis via
+`make local-up`.
+{% else %}
+### Redis (disabled)
+
+Redis is disabled (`feature_redis=false`): no Redis Secret or environment
+variable is rendered, `/health/ready` skips the Redis check, and the local Kind
+environment does not deploy Redis. Regenerate with `feature_redis=true` to opt in.
+{% endif %}
 
 {% if feature_postgres %}
 ### PostgreSQL
@@ -476,7 +500,7 @@ uses the `APP__` prefix with `__` as the separator, e.g.
 | Endpoint | Description |
 |----------|-------------|
 | `GET /health/live` | Liveness probe (never touches dependencies) |
-| `GET /health/ready` | Readiness probe (Redis{% if feature_postgres %}, PostgreSQL{% endif %}) |
+| `GET /health/ready` | Readiness probe ({% if feature_redis %}Redis{% if feature_postgres %}, {% endif %}{% endif %}{% if feature_postgres %}PostgreSQL{% endif %}{% unless feature_redis or feature_postgres %}no external dependencies{% endunless %}) |
 | `GET /metrics` | Prometheus metrics |
 | `GET /` (POST for CloudEvents) | CloudEvents sink |
 | `GET /api/v1/hello` | Example handler |

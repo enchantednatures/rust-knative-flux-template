@@ -286,7 +286,7 @@ async fn test_with_fixture() {
 ### Running Integration Tests
 
 ```bash
-# Start the local Kind environment (Redis, RustFS, PostgreSQL, Kafka as enabled)
+# Start the local Kind environment (enabled dependencies)
 make local-up
 
 # Run the ignored, infrastructure-backed suites
@@ -461,11 +461,13 @@ jobs:
   test:
     runs-on: ubuntu-latest
     
+    {% if feature_redis %}
     services:
       redis:
         image: redis:7
         ports:
           - 6379:6379
+    {% endif %}
     
     steps:
     - uses: actions/checkout@v4
@@ -519,7 +521,9 @@ jobs:
     - name: Run integration tests
       run: cargo test --test '*' --ignored --nocapture
       env:
+        {% if feature_redis %}
         APP__REDIS__URL: redis://localhost:6379
+        {% endif %}
         {% if feature_s3 %}
         APP__S3__ENDPOINT: http://localhost:9000
         APP__S3__BUCKET: data

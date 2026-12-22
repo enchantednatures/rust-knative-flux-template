@@ -59,8 +59,10 @@ opentelemetry-zipkin = { version = "0.33", default-features = false }
 metrics = "0.24"
 metrics-exporter-prometheus = "0.18"
 
+{% if feature_redis %}
 # Redis (no pool - multiplexed connection)
-redis = { version = "0.24", features = ["tokio-comp"] }
+redis = { version = "0.24", features = ["tokio-comp", "connection-manager"] }
+{% endif %}
 
 # UUID generation (for request IDs, event IDs)
 uuid = { version = "1.0", features = ["v4"] }
@@ -101,6 +103,9 @@ axum-cloudevents = { workspace = true }
 # Shared infrastructure (config, state, observability, middleware, health,
 # Kafka publisher, startup bootstrap). Features mirror the template flags.
 service-core = { path = "crates/service-core", features = [
+  {%- if feature_redis %}
+  "redis",
+  {%- endif %}
   {%- if feature_postgres %}
   "postgres",
   {%- endif %}
@@ -164,8 +169,10 @@ criterion = { version = "0.5", features = ["async_tokio"] }
 governor = "0.8"
 # Metrics exporter types used by tests
 metrics-exporter-prometheus = { workspace = true }
+{% if feature_redis %}
 # Redis client used by test state
 redis = { workspace = true }
+{% endif %}
 # Tracing subscriber used by tracing tests
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 # UUID helpers used by benchmarks and feature tests

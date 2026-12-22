@@ -3,7 +3,7 @@
 # Port-forward the local development dependencies. When --service <slug> (or
 # SERVICE=<slug>) is supplied, also forward that workload's Kubernetes Service
 # to localhost:8080. Without a service the historic behaviour is unchanged:
-# only Redis/RustFS/observability are forwarded.
+# only the configured local dependencies (and observability) are forwarded.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -58,9 +58,11 @@ pkill -f "kubectl.*port-forward" 2>/dev/null || true
 sleep 1
 
 # Start port-forwards in background
+{% if feature_redis %}
 echo -e "${YELLOW}→${NC} Redis (6379)"
 kubectl port-forward -n redis svc/redis 6379:6379 >/dev/null 2>&1 &
 REDIS_PID=$!
+{% endif %}
 
 {% if workload_type == "Deployment" %}
 echo -e "${YELLOW}→${NC} Application (8080)"
@@ -122,7 +124,9 @@ echo "  • Prometheus:    http://localhost:9090"
 {% if feature_grafana_dashboards %}
 echo "  • Grafana:       http://localhost:3000 (admin/admin)"
 {% endif %}
+{% if feature_redis %}
 echo "  • Redis:         localhost:6379"
+{% endif %}
 if kubectl get service rustfs -n rustfs 2>/dev/null >/dev/null; then
   echo "  • RustFS API:     http://localhost:9000"
   echo "  • RustFS Console: http://localhost:9001 (rustfsadmin/rustfsadmin)"

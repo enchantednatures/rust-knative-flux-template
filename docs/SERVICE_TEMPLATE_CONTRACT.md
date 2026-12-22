@@ -40,7 +40,7 @@ services/<service>/deploy/
 
 Nothing under `services/<service>/deploy/` may reference files outside its own
 tree except the shared infrastructure it consumes read-only (the project-level
-S3 claim Secret/ConfigMap, the CNPG cluster secret, existing Redis/OTel
+S3 claim Secret/ConfigMap, the CNPG cluster secret, OTel (and Redis when enabled)
 endpoints). The service must **not** create another CNPG Cluster, operator,
 broker, bucket claim, or `ImageUpdateAutomation`.
 
@@ -120,7 +120,7 @@ Contract points:
 - S3: the project-level `<project>-app-data` Secret/ConfigMap (created by the
   chart's `objectBuckets` in the first-service release) is reused. Added
   services reference those names and must **not** declare `objectBuckets`.
-- Redis, telemetry, Kafka/Redpanda broker wiring, and the CNPG/Flagger/ARC
+- Redis (when enabled), telemetry, Kafka/Redpanda broker wiring, and the CNPG/Flagger/ARC
   operators are read from the existing project manifests; there are no
   per-service copies.
 

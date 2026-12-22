@@ -47,6 +47,9 @@ endif
 ifneq ($(strip $(PDB)),)
 ADD_SERVICE_ARGS += $(call add_bool_flag,$(PDB),--enable-pdb,--disable-pdb)
 endif
+ifneq ($(strip $(REDIS)),)
+ADD_SERVICE_ARGS += $(call add_bool_flag,$(REDIS),--redis,--no-redis)
+endif
 ifneq ($(strip $(POSTGRES)),)
 ADD_SERVICE_ARGS += $(call add_bool_flag,$(POSTGRES),--postgres,--no-postgres)
 endif
@@ -158,7 +161,9 @@ local-up: ## Start full local development environment (Kind + all services)
 	{% if feature_grafana_dashboards %}
 	@echo "     • Grafana:       ${GREEN}http://localhost:3000${NC} (admin/admin)"
 	{% endif %}
+{% if feature_redis %}
 	@echo "     • Redis:         ${GREEN}localhost:6379${NC}"
+{% endif %}
 	@echo "     • RustFS Console: ${GREEN}http://localhost:9001${NC} (rustfsadmin/rustfsadmin)"
 	@echo "     • RustFS API:     ${GREEN}http://localhost:9000${NC}"
 	@echo "     • Kafka:         ${GREEN}kafka.kafka.svc.cluster.local:9092${NC} (if Kafka enabled)"
@@ -273,7 +278,7 @@ dev-send-event: ## Send a test CloudEvent to the service
 add-service: ## Add a service (usage: make add-service NAME=<slug> [WORKLOAD=knative|deployment] ...)
 	@if [ -z '$(NAME)' ]; then \
 		echo "${RED}Error: NAME is required${NC}"; \
-		echo "Usage: make add-service NAME=<slug> [WORKLOAD=knative|deployment] [WORKLOAD_STRATEGY=RollingUpdate|Recreate] [PDB=1|0] [POSTGRES=1|0] [S3=1|0] [KAFKA_PUBLISH=1|0] [KAFKA_SOURCE=1|0] [ENABLE_FLAGGER=1|0] [KAFKA_BROKER_URL=host:port] [DRY_RUN=1] [FORCE=1] [ARGS='...']"; \
+		echo "Usage: make add-service NAME=<slug> [WORKLOAD=knative|deployment] [WORKLOAD_STRATEGY=RollingUpdate|Recreate] [PDB=1|0] [REDIS=1|0] [POSTGRES=1|0] [S3=1|0] [KAFKA_PUBLISH=1|0] [KAFKA_SOURCE=1|0] [ENABLE_FLAGGER=1|0] [KAFKA_BROKER_URL=host:port] [DRY_RUN=1] [FORCE=1] [ARGS='...']"; \
 		exit 2; \
 	fi
 	@if [ ! -f scripts/add-service.sh ]; then \
@@ -324,7 +329,7 @@ dev-cluster: ## Create Kind cluster and registry only
 	@./scripts/dev/setup-kind.sh
 
 .PHONY: dev-infra
-dev-infra: ## Deploy infrastructure services (Redis, RustFS) only
+dev-infra: ## Deploy local infrastructure services (as enabled) only
 	@./scripts/dev/deploy-infrastructure.sh
 
 .PHONY: dev-observability

@@ -177,14 +177,16 @@ cargo test -- --ignored --nocapture
 kubectl create namespace {{ target_namespace }}
 ```
 
+{% if feature_redis or feature_s3 %}
 ### Create Secrets
 
 ```bash
-# Redis connection
+{% if feature_redis %}# Redis connection
 kubectl create secret generic {{ project_name }}-secrets \
   --from-literal=redis-url='redis://redis:6379' \
   -n {{ target_namespace }}
 
+{% endif %}
 {% if feature_s3 %}
 # S3 credentials
 kubectl create secret generic {{ project_name }}-s3 \
@@ -193,6 +195,12 @@ kubectl create secret generic {{ project_name }}-s3 \
   -n {{ target_namespace }}
 {% endif %}
 ```
+{% else %}
+### Create Secrets
+
+No runtime secret is required by the template when Redis and S3 are disabled.
+Add a Secret only if your handlers reference one.
+{% endif %}
 
 ### Deploy Base Service
 

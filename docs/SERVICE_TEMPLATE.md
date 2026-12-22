@@ -11,7 +11,7 @@ make add-service NAME=orders-api WORKLOAD=knative
 ```
 
 `make add-service` is backed by `scripts/add-service.sh`. It detects the
-existing project's PostgreSQL cluster, S3 bucket claim, Redis/telemetry endpoints,
+existing project's PostgreSQL cluster, S3 bucket claim, telemetry endpoint, optional Redis when enabled,
 Kafka broker, namespaces, and image-update settings from local manifests, computes
 the template values, runs the service template, and registers the new service in the
 per-environment overlays.
@@ -84,9 +84,9 @@ overrides in the wrapper.
 | Group | Placeholders |
 | --- | --- |
 | Identity | `service_slug`, `db_name`, `project_slug`, `image_registry`, `github_org` |
-| Features | `include_postgres`, `include_s3`, `kafka_publish`, `kafka_source`, `workload_deployment`, `workload_strategy_type`, `workload_pdb_enabled`, `enable_flagger`, `enable_image_updates` |
+| Features | `include_redis`, `include_postgres`, `include_s3`, `kafka_publish`, `kafka_source`, `workload_deployment`, `workload_strategy_type`, `workload_pdb_enabled`, `enable_flagger`, `enable_image_updates` |
 | Environments | `target_namespace_dev`, `target_namespace_staging`, `target_namespace_prod` |
-| Reused infrastructure | `pg_cluster`, `pg_app_secret`, `pg_ca_secret`, `pg_pooler_host`, `redis_url`, `otel_endpoint` |
+| Reused infrastructure | `pg_cluster`, `pg_app_secret`, `pg_ca_secret`, `pg_pooler_host`, `otel_endpoint` (plus `redis_url` when `include_redis = true`) |
 | Kafka | `kafka_bootstrap_servers`, `kafka_bootstrap_servers_staging`, `kafka_bootstrap_servers_prod`, `kafka_topic`, `kafka_consumer_group` |
 | Canary gates | `canary_prometheus_url_dev`, `canary_prometheus_url_staging`, `canary_prometheus_url_prod` |
 

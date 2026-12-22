@@ -45,8 +45,9 @@ curl http://localhost:8080/health/live
 **Purpose**: Is the service ready to handle traffic? Checks critical dependencies.
 
 **Checks**:
-- Redis connection
-{% if feature_s3 %}- S3/RustFS connectivity{% endif %}
+{% if feature_redis %}- Redis connection
+{% endif %}{% if feature_s3 %}- S3/RustFS connectivity
+{% endif %}{% unless feature_redis or feature_s3 %}- No external dependencies (stateless service){% endunless %}
 
 **Response on Success**: 200 OK
 
@@ -59,8 +60,8 @@ curl http://localhost:8080/health/ready
 {
   "status": "ready",
   "checks": {
-    "redis": "healthy"{% if feature_s3 %},
-    "s3": "healthy"{% endif %}
+    {% if feature_redis %}"redis": "healthy"{% if feature_s3 %},{% endif %}
+    {% endif %}{% if feature_s3 %}"s3": "healthy"{% endif %}
   },
   "timestamp": "2024-01-15T10:30:45Z"
 }
@@ -72,10 +73,10 @@ curl http://localhost:8080/health/ready
 {
   "status": "not_ready",
   "checks": {
-    "redis": "unhealthy"{% if feature_s3 %},
-    "s3": "healthy"{% endif %}
+    {% if feature_redis %}"redis": "unhealthy"{% if feature_s3 %},{% endif %}
+    {% endif %}{% if feature_s3 %}"s3": "healthy"{% endif %}
   },
-  "error": "Redis connection failed",
+  "error": "{% if feature_redis %}Redis connection failed{% else %}Dependency check failed{% endif %}",
   "timestamp": "2024-01-15T10:30:45Z"
 }
 ```
@@ -539,7 +540,7 @@ All error responses follow a consistent format:
 | 400 | Bad Request | Invalid JSON, missing parameters |
 | 404 | Not Found | Endpoint not found, object not found |
 | 503 | Service Unavailable | Dependencies unhealthy (readiness probe) |
-| 500 | Internal Server Error | Unexpected error (Redis/S3 failure) |
+| 500 | Internal Server Error | Unexpected error ({% if feature_redis %}Redis/{% endif %}S3 failure) |
 
 ---
 
@@ -626,8 +627,8 @@ Default timeout behavior:
 | Operation | Timeout | Notes |
 |-----------|---------|-------|
 | HTTP Request | 30s | Configurable via middleware |
-| Redis Operation | 5s | Connection timeout |
-{% if feature_s3 %}| S3 Operation | 30s | OpenDAL default |{% endif %}
+{% if feature_redis %}| Redis Operation | 5s | Connection timeout |
+{% endif %}{% if feature_s3 %}| S3 Operation | 30s | OpenDAL default |{% endif %}
 | Readiness Check | 5s | Kubernetes probe timeout |
 
 ---

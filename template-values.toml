@@ -10,6 +10,7 @@
 project_name = "example-app"
 project_author = "Your Name <you@example.com>"
 workload_type = "Knative"
+feature_redis = false
 feature_s3 = false
 feature_postgres = false
 feature_kafka = false

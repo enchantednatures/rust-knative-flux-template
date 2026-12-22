@@ -4,8 +4,10 @@
 host = "0.0.0.0"
 port = 8080
 
+{% if include_redis %}
 [redis]
 url = "redis://localhost:6379"
+{% endif %}
 
 [telemetry]
 service_name = "{{ service_slug }}"

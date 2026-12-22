@@ -8,6 +8,9 @@ description = "Shared infrastructure for Rust Knative + FluxCD services"
 
 [features]
 default = []
+{% if feature_redis %}
+redis = ["dep:redis"]
+{% endif %}
 postgres = ["dep:sqlx"]
 s3 = ["dep:opendal"]
 kafka = ["dep:rdkafka", "dep:chrono"]
@@ -46,8 +49,10 @@ opentelemetry-zipkin = { workspace = true }
 metrics = { workspace = true }
 metrics-exporter-prometheus = { workspace = true }
 
+{% if feature_redis %}
 # Redis (no pool - multiplexed connection)
-redis = { workspace = true }
+redis = { workspace = true, optional = true }
+{% endif %}
 
 # UUID generation (for request IDs, event IDs)
 uuid = { workspace = true }

@@ -88,8 +88,10 @@ patches:
             value: "development"
           - name: APP__SERVER__PORT
             value: "8080"
+          {% if feature_redis %}
           - name: APP__REDIS__URL
             value: "redis://redis.redis.svc.cluster.local:6379"
+          {% endif %}
           {% if feature_s3 %}
           # Object storage mirrors the base claim contract: credentials come
           # from the provisioner Secret "<project>-app-data", bucket identity

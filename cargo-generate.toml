@@ -83,6 +83,7 @@ workload_type = { prompt = "Workload type", choices = ["Knative", "Deployment"],
 
 # Feature toggles (individual booleans). Array conditionals elsewhere in this
 # file require cargo-generate >= 0.23.14; see `[template] cargo_generate_version`.
+feature_redis = { prompt = "Enable Redis connection/cache? (disable for stateless services; no Redis secret or service required)", type = "bool", default = true }
 feature_s3 = { prompt = "Enable S3-compatible object storage (RustFS)?", type = "bool", default = false }
 feature_postgres = { prompt = "Enable CloudNativePG PostgreSQL?", type = "bool", default = false }
 feature_kafka = { prompt = "Enable Kafka event publishing?", type = "bool", default = false }
@@ -211,6 +212,11 @@ ignore = [
   "deploy/overlays/dev/namespace.yaml",
   "deploy/overlays/staging/namespace.yaml",
   "deploy/overlays/prod/namespace.yaml",
+]
+
+[conditional.'!feature_redis']
+ignore = [
+  "deploy/dev/infrastructure/redis.yaml",
 ]
 
 [conditional.'!feature_s3']

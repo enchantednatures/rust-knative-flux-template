@@ -17,6 +17,7 @@ Common issues, error messages, and solutions for {{ project_name }}.
 
 ## Local Development Issues
 
+{% if feature_redis %}
 ### Redis Connection Refused
 
 **Symptoms**:
@@ -30,7 +31,7 @@ Error: Redis connection failed
 1. Check if Redis is running:
 ```bash
 make dev-status
-# Should show redis pod in "services" namespace
+# Should show redis pod in the redis namespace
 ```
 
 2. Restart Redis (part of make local-up):
@@ -42,7 +43,7 @@ make local-up
 3. Check Redis logs:
 ```bash
 export KUBECONFIG=.kubeconfig-dev
-kubectl logs -n services -l app=redis
+kubectl logs -n redis -l app=redis
 ```
 
 4. Test Redis connection via port-forward (from another terminal):
@@ -55,8 +56,15 @@ redis-cli -h localhost -p 6379 ping
 5. Verify Redis URL in config:
 ```bash
 grep -r "redis://" config/
-# Should show: redis://redis.services.svc.cluster.local:6379 (in-cluster)
+# Should show: redis://redis.redis.svc.cluster.local:6379 (in-cluster)
 ```
+{% else %}
+### Stateless Service Startup
+
+Redis is disabled (`feature_redis=false`), so there is no Redis connection to
+troubleshoot. If `/health/ready` fails, check the enabled dependencies
+(PostgreSQL/Kafka/S3) or the pod logs.
+{% endif %}
 
 {% if feature_s3 %}
 
@@ -393,15 +401,17 @@ kubectl create configmap {{ project_name }}-config \
   -n {{ project_name }}
 ```
 
+{% if feature_redis or feature_s3 %}
 4. Create missing Secret:
 ```bash
 kubectl create secret generic {{ project_name }}-secrets \
-  --from-literal=redis-url='redis://redis:6379' \
-  {% if feature_s3 %}--from-literal=aws-access-key-id='YOUR_KEY' \
+  {% if feature_redis %}--from-literal=redis-url='redis://redis:6379' \
+  {% endif %}{% if feature_s3 %}--from-literal=aws-access-key-id='YOUR_KEY' \
   --from-literal=aws-secret-access-key='YOUR_SECRET' \
   {% endif %}
   -n {{ project_name }}
 ```
+{% endif %}
 
 5. Verify environment variable injection:
 ```bash
@@ -413,6 +423,7 @@ kubectl describe deployment {{ project_name }} -n {{ project_name }}
 
 ## Runtime Errors
 
+{% if feature_redis %}
 ### Redis Timeout
 
 **Symptoms**:
@@ -434,16 +445,12 @@ kubectl run debug --image=busybox --rm -it --restart=Never \
   -n {{ project_name }} -- sh -c "nc -zv redis 6379"
 ```
 
-3. Increase Redis timeout in config:
-```bash
-export APP__REDIS__TIMEOUT_SECS=10
-```
-
-4. Check Redis connection pool:
+3. Check Redis connection pool:
 ```bash
 # Monitor Redis connections
 redis-cli -h <redis-host> -p 6379 CLIENT LIST
 ```
+{% endif %}
 
 {% if feature_s3 %}
 
@@ -726,33 +733,16 @@ resources:
 
 **Symptoms**:
 ```
-Error: Redis connection pool exhausted
+Error: Connection pool exhausted
 Error: Timeout acquiring connection
 ```
 
 **Solutions**:
 
-1. Check connection pool size:
-```bash
-# In config
-cat config/production.toml | grep pool_size
-```
-
-2. Increase pool size:
-```toml
-[redis]
-pool_size = 50  # Increased from 10
-```
-
-3. Check Redis max connections:
-```bash
-redis-cli -h <redis-host> -p 6379 CONFIG GET maxclients
-```
-
-4. Monitor active connections:
-```bash
-redis-cli -h <redis-host> -p 6379 CLIENT LIST | wc -l
-```
+1. Check connection pool settings in `config/production.toml`.
+2. Increase the pool size for the enabled dependency.
+3. Check the database/storage server connection limits.
+4. Monitor active connections and reduce concurrent load if needed.
 
 ---
 
@@ -768,7 +758,7 @@ RUST_LOG=debug cargo run
 kubectl set env deployment/{{ project_name }} RUST_LOG=debug -n {{ project_name }}
 
 # Specific module
-RUST_LOG={{ crate_name }}=debug,redis=trace cargo run
+RUST_LOG={{ crate_name }}=debug{% if feature_redis %},redis=trace{% endif %} cargo run
 ```
 
 ### Capture Request/Response
@@ -816,9 +806,9 @@ kubectl exec -it <pod-name> -n {{ project_name }} -- sh
 # Check environment variables
 env | grep APP
 
-# Test connectivity
+{% if feature_redis %}# Test connectivity
 ping redis-0.redis.svc.cluster.local
-```
+{% endif %}```
 
 ### Check Network Connectivity
 
@@ -826,15 +816,14 @@ ping redis-0.redis.svc.cluster.local
 # Run debug pod
 kubectl run debug --image=busybox --rm -it --restart=Never -- sh
 
-# Test DNS
+{% if feature_redis %}# Test DNS
 nslookup redis
 
 # Test connectivity
 nc -zv redis 6379
-{% if feature_s3 %}
+{% endif %}{% if feature_s3 %}
 nc -zv s3.amazonaws.com 443
-{% endif %}
-```
+{% endif %}```
 
 ---
 
@@ -878,7 +867,7 @@ If a policy also caps values, patch them per environment in the overlay (a JSON6
 
 ### Kyverno default-deny NetworkPolicy
 
-A `default-deny` ingress or egress policy blocks all pod traffic until an explicit `NetworkPolicy` allows it. The symptom is subtle: pods start and probes may pass, yet requests time out (ingress blocked) or the app cannot reach Redis, PostgreSQL, or Kafka (egress blocked).
+A `default-deny` ingress or egress policy blocks all pod traffic until an explicit `NetworkPolicy` allows it. The symptom is subtle: pods start and probes may pass, yet requests time out (ingress blocked) or the app cannot reach its dependencies such as {% if feature_redis %}Redis, {% endif %}PostgreSQL, or Kafka (egress blocked).
 
 Diagnose:
 ```bash
@@ -889,7 +878,7 @@ kubectl exec -it deploy/<service> -n <namespace> -- wget -qO- http://<service>.s
 
 Fix by adding allow policies for:
 - Ingress from the Knative ingress (Kourier) namespace and from the kubelet for probes.
-- Egress to Redis, PostgreSQL (or the PgBouncer pooler), the Kafka bootstrap servers, and the OTel collector on port 4317.
+- Egress to {% if feature_redis %}Redis, {% endif %}PostgreSQL (or the PgBouncer pooler), the Kafka bootstrap servers, and the OTel collector on port 4317.
 - DNS egress to `kube-system` on port 53.
 
 A minimal starting point:
@@ -912,7 +901,7 @@ spec:
         - namespaceSelector: {}   # Knative ingress and kubelet probes
   egress:
     - to:
-        - namespaceSelector: {}   # Redis, PostgreSQL, Kafka, OTel
+        - namespaceSelector: {}   # enabled dependencies and OTel
 ```
 
 Tighten the selectors to the exact namespaces and ports your cluster uses. Keep the OTel egress (port 4317) or telemetry silently drops.

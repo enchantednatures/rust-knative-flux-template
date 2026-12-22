@@ -35,10 +35,10 @@ This document explains the system architecture, design decisions, and component 
                     ▼                 ▼
         ┌─────────────────────┐   ┌──────────────────┐
         │   AppState          │   │ OpenTelemetry    │
-        │ ┌─────────────────┐ │   │ ┌──────────────┐ │
+        {% if feature_redis %}│ ┌─────────────────┐ │   │ ┌──────────────┐ │
         │ │ Redis Client    │ │   │ │ Tracing      │ │
         │ └─────────────────┘ │   │ ├──────────────┤ │
-        {% if feature_s3 %}│ ┌─────────────────┐ │   │ │ Metrics      │ │
+        {% endif %}{% if feature_s3 %}│ ┌─────────────────┐ │   │ │ Metrics      │ │
         │ │ OpenDAL         │ │   │ ├──────────────┤ │
         │ │ S3 Operator     │ │   │ │ Structured   │ │
         │ └─────────────────┘ │   │ │ Logging      │ │
@@ -47,11 +47,14 @@ This document explains the system architecture, design decisions, and component 
         ┌───────────┘                 └──────────────┐
         │                                            │
         ▼                                            ▼
-  ┌──────────────┐                         ┌──────────────────┐
+  {% if feature_redis %}┌──────────────┐                         ┌──────────────────┐
   │ Redis        │                         │ OpenTelemetry    │
   │ (Sessions/   │                         │ Collector        │
   │  Cache)      │                         │                  │
-  └──────────────┘                         └────────┬─────────┘
+  └──────────────┘                         └────────┬─────────┘{% else %}                                            ┌──────────────────┐
+                                            │ OpenTelemetry    │
+                                            │ Collector        │
+                                            └────────┬─────────┘{% endif %}
                                                    │
                                   ┌────────────────┼────────────────┐
                                   │                │                │
@@ -93,16 +96,16 @@ Central application state shared across all handlers:
 
 ```rust
 pub struct AppState {
-    pub redis: MultiplexedConnection,
-    {% if feature_s3 %}pub storage: Operator,
-    {% endif %}
+    {% if feature_redis %}pub redis: MultiplexedConnection,
+    {% endif %}{% if feature_s3 %}pub storage: Operator,
+    {% endif %}pub metrics_handle: PrometheusHandle,
 }
 ```
 
 This allows:
-- Shared Redis connection pool
-- {% if feature_s3 %}Shared S3/OpenDAL operator{% endif %}
-- Dependency injection via `State` extractor
+{% if feature_redis %}- Shared Redis connection pool
+{% endif %}{% if feature_s3 %}- Shared S3/OpenDAL operator
+{% endif %}- Dependency injection via `State` extractor
 - Easy testing with mock state
 
 **Location**: `src/state.rs`
@@ -125,7 +128,7 @@ Comprehensive observability stack:
 - **Tracing**: All requests generate distributed traces with context propagation
   - B3 Propagation for Knative compatibility
   - Custom spans for business logic
-  - Automatic HTTP/Redis tracing
+  - Automatic HTTP/{% if feature_redis %}Redis/{% endif %}dependency tracing
 
 - **Metrics**: Prometheus-compatible metrics
   - HTTP request latency (histograms)
@@ -191,7 +194,8 @@ All telemetry flows to OpenTelemetry Collector, which routes to:
 4. Handler Execution
    │
    ├─ Validate input
-   ├─ Access Redis/{% if feature_s3 %}Storage{% endif %}
+   {% if feature_redis or feature_s3 %}├─ Access {% if feature_redis %}Redis/{% endif %}{% if feature_s3 %}Storage{% endif %}
+   {% endif %}
    ├─ Create trace spans
    │
    ▼
@@ -231,12 +235,14 @@ All telemetry flows to OpenTelemetry Collector, which routes to:
 - **Retry Policies**: Built-in retry logic with exponential backoff
 - **Production Ready**: Used by Apache projects
 
+{% if feature_redis %}
 ### Why Redis?
 
 - **Fast**: In-memory, nanosecond latency
 - **Versatile**: Caching, sessions, queues, pub/sub
 - **Clustering**: High availability via Redis Cluster or Sentinel
 - **Simple**: Easy setup and monitoring
+{% endif %}
 
 ### Configuration Hierarchy
 
@@ -283,7 +289,7 @@ services:
 
 1. **Cold Start**: 
    - Knative creates pod from image
-   - Application initializes (parse config, connect to Redis{% if feature_s3 %}, init S3{% endif %})
+   - Application initializes (parse config{% if feature_redis %}, connect to Redis{% endif %}{% if feature_s3 %}, init S3{% endif %})
    - Health check passes (/health/ready)
    - Pod marked ready for traffic
 
@@ -305,8 +311,8 @@ services:
 |---------|---------|-------------|-----------|------------|
 | Kubernetes | Container orchestration | REQUIRED | Kind (tests) | EKS/GKE/etc |
 | Knative | Serverless runtime | REQUIRED | Included in Kind | Pre-installed |
-| Redis | Caching/sessions | REQUIRED | make local-up | AWS ElastiCache/Redis Enterprise |
-| {% if feature_s3 %}RustFS/S3 | Object storage | REQUIRED | make local-up | AWS S3 |{% else %}OpenTelemetry | Observability | OPTIONAL | make local-up | Dedicated collector |{% endif %} |
+{% if feature_redis %}| Redis | Caching/sessions | OPTIONAL | make local-up | AWS ElastiCache/Redis Enterprise |
+{% endif %}| {% if feature_s3 %}RustFS/S3 | Object storage | REQUIRED | make local-up | AWS S3 |{% else %}OpenTelemetry | Observability | OPTIONAL | make local-up | Dedicated collector |{% endif %} |
 | OpenTelemetry | Observability | OPTIONAL | make local-up | Dedicated collector |
 | Jaeger | Distributed tracing | OPTIONAL | make local-up | Cloud provider/self-hosted |
 | Prometheus | Metrics collection | OPTIONAL | make local-up | Cloud provider/self-hosted |
@@ -316,8 +322,8 @@ services:
 Key crates:
 - **axum**: Web framework
 - **tokio**: Async runtime
-- **redis**: Redis client
-- {% if feature_s3 %}**opendal**: Unified storage API{% endif %}
+{% if feature_redis %}- **redis**: Redis client
+{% endif %}{% if feature_s3 %}- **opendal**: Unified storage API{% endif %}
 - **opentelemetry**: Telemetry SDK
 - **tracing**: Structured logging
 - **serde**: Serialization
@@ -369,7 +375,7 @@ Client: POST /api/upload
 2. `make_http_span` extracts the remote context and creates the `http.request` root span
 3. `request_id_middleware` propagates `x-request-id` onto the request and response
 4. Handler spans (`handler.*`) are created as children of `http.request`
-5. External operations are wrapped with `.instrument()`: `db.*`, `s3.*`, `redis.ping`, `kafka.publish`
+5. External operations are wrapped with `.instrument()`: {% if feature_redis %}`redis.ping`, {% endif %}`db.*`, `s3.*`, `kafka.publish`
 6. Spawned Kafka publishes are instrumented with a `kafka.publish_task` span created before `tokio::spawn`
 7. All spans are collected and sent to the OpenTelemetry Collector
 8. Collector forwards to Jaeger
@@ -395,7 +401,7 @@ Client: GET /health/live
                │
                ▼
         HTTP 200 OK
-        (Always succeeds, even if Redis is down)
+        (Always succeeds, even if {% if feature_redis %}Redis{% else %}a dependency{% endif %} is down)
 ```
 
 ### Health Check with Dependency Check
@@ -406,13 +412,16 @@ Client: GET /health/ready
                ▼
         handlers::health::readiness
                │
-               ├─ Check Redis connection
+               {% if feature_redis %}├─ Check Redis connection
                │  └─ PING command
                │     └─ If fails, return 503 unavailable
                │
                ▼
         HTTP 200 OK (if Redis healthy)
-        HTTP 503 Service Unavailable (if Redis unhealthy)
+        HTTP 503 Service Unavailable (if Redis unhealthy){% else %}├─ No external dependency checks (stateless)
+               │
+               ▼
+        HTTP 200 OK (always ready){% endif %}
                │
                ▼
         Knative uses for readiness probe
@@ -464,7 +473,8 @@ Benefits:
 ┌──────────────────┐
 │ App Initializing │
 │ - Parse config   │
-│ - Connect Redis  │
+{% if feature_redis %}│ - Connect Redis  │
+{% endif %}
 {% if feature_s3 %}│ - Init S3 operator  │
 {% endif %}└────────┬─────────┘
          │
@@ -524,8 +534,8 @@ Benefits:
 │  └──────────────────────────────────────────┘   │
 │                                                  │
 │  External Dependencies (Encrypted)              │
-│  - Redis: Optional TLS                          │
-│  - {% if feature_s3 %}S3: TLS to RustFS/AWS S3{% else %}OpenTelemetry: OTLP/gRPC{% endif %} |
+{% if feature_redis %}│  - Redis: Optional TLS                          │
+{% endif %}│  - {% if feature_s3 %}S3: TLS to RustFS/AWS S3{% else %}OpenTelemetry: OTLP/gRPC{% endif %} |
 └─────────────────────────────────────────────────┘
 ```
 
@@ -536,7 +546,7 @@ See `docs/SECURITY.md` for detailed security guidance.
 | Operation | Expected Latency | Bottleneck |
 |-----------|------------------|-----------|
 | Health check (/health/live) | <1ms | Network RTT |
-| Health ready (/health/ready) | 5-10ms | Redis PING |
+| Health ready (/health/ready) | 5-10ms | {% if feature_redis %}Redis PING{% else %}in-process check{% endif %} |
 | {% if feature_s3 %}S3 Upload (1MB) | 100-500ms | Network to S3 |
 | S3 Download (1MB) | 100-500ms | Network to S3 |
 | S3 List (100 objects) | 50-200ms | S3 API latency |
@@ -544,7 +554,7 @@ See `docs/SECURITY.md` for detailed security guidance.
 | Metrics recording | <1ms | In-process |
 
 Optimization techniques:
-- Connection pooling (Redis, {% if feature_s3 %}S3{% endif %})
+- Connection pooling ({% if feature_redis %}Redis, {% endif %}{% if feature_s3 %}S3{% endif %})
 - Async/await with Tokio
 - Minimal allocations in hot paths
 - Zero-copy where possible
@@ -560,7 +570,7 @@ Unit Tests
 
 Integration Tests
   │
-  ├─ Docker services (Redis, {% if feature_s3 %}RustFS{% endif %})
+  ├─ Docker services ({% if feature_redis %}Redis, {% endif %}{% if feature_s3 %}RustFS{% endif %})
   └─ Full handler testing
 
 E2E Tests

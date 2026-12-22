@@ -7,7 +7,8 @@
 //!
 //! Heavy dependencies are optional so a service pays only for what it uses:
 //!
-//! - `postgres`: `sqlx` pool + migration runner support
+//! {% if feature_redis %}- `redis`: multiplexed Redis client + startup/readiness checks
+//! {% endif %}- `postgres`: `sqlx` pool + migration runner support
 //! - `s3`: OpenDAL S3-compatible operator
 //! - `kafka`: CloudEvent + Kafka publisher plumbing
 

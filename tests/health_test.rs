@@ -26,6 +26,7 @@ async fn test_readiness_endpoint() {
     // Test readiness endpoint
     let response = server.get("/health/ready").await;
 
+    {% if feature_redis %}
     // Should return 200 if Redis is available, 503 otherwise
     // In CI, we ensure Redis is running via GitHub Actions services
     assert!(
@@ -36,6 +37,17 @@ async fn test_readiness_endpoint() {
 
     let json: serde_json::Value = response.json();
     assert!(json["status"].is_string());
+    {% else %}
+    // Stateless service: no external dependency to probe.
+    assert_eq!(
+        response.status_code(),
+        200,
+        "Expected 200 for stateless readiness, got {}",
+        response.status_code()
+    );
+    let json: serde_json::Value = response.json();
+    assert_eq!(json["status"], "ready");
+    {% endif %}
 }
 
 #[tokio::test]

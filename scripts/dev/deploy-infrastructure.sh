@@ -44,17 +44,28 @@ echo ""
 
 # Create infrastructure namespaces
 echo -e "${YELLOW}→${NC} Creating infrastructure namespaces..."
+{% if feature_redis %}
 kubectl create namespace redis 2>/dev/null || true
+{% endif %}
+{% if event_source_kafka %}
 kubectl create namespace kafka 2>/dev/null || true
+{% endif %}
+{% if feature_s3 or feature_postgres %}
 kubectl create namespace rustfs 2>/dev/null || true
+{% endif %}
 
 # Deploy infrastructure
-echo -e "${YELLOW}→${NC} Deploying Redis, Kafka, and RustFS..."
+{% if feature_redis or event_source_kafka or feature_s3 or feature_postgres %}
+echo -e "${YELLOW}→${NC} Deploying {% if feature_redis %}Redis, {% endif %}Kafka, and RustFS..."
 kubectl apply -k deploy/dev/infrastructure || {
   echo -e "${RED}✗ Error: Failed to deploy infrastructure${NC}"
   exit 1
 }
+{% else %}
+echo -e "${YELLOW}→${NC} No optional local infrastructure enabled (stateless project)."
+{% endif %}
 
+{% if feature_redis %}
 echo -e "${YELLOW}→${NC} Waiting for Redis to be ready..."
 if ! wait_for_pods redis app=redis 180; then
   echo -e "${RED}✗ Error: Redis failed to become ready${NC}"
@@ -72,6 +83,7 @@ if ! wait_for_pods redis app=redis 180; then
   kubectl get events -n redis --sort-by='.lastTimestamp' | tail -20
   exit 1
 fi
+{% endif %}
 
 # Check for RustFS in the manifest
 if kubectl get statefulset rustfs -n rustfs 2>/dev/null || kubectl get deployment rustfs -n rustfs 2>/dev/null; then
@@ -132,12 +144,18 @@ echo ""
 echo -e "${GREEN}✓ Infrastructure deployed successfully${NC}"
 echo ""
 echo "Infrastructure pods by namespace:"
+{% if feature_redis %}
 echo -e "${YELLOW}→${NC} Redis:"
 kubectl get pods -n redis
 echo ""
+{% endif %}
+{% if event_source_kafka %}
 echo -e "${YELLOW}→${NC} Kafka:"
 kubectl get pods -n kafka 2>/dev/null || echo "  (Kafka not deployed)"
 echo ""
+{% endif %}
+{% if feature_s3 or feature_postgres %}
 echo -e "${YELLOW}→${NC} RustFS:"
 kubectl get pods -n rustfs 2>/dev/null || echo "  (RustFS not deployed)"
 echo ""
+{% endif %}

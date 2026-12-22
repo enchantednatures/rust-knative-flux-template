@@ -41,6 +41,7 @@ github_org = { prompt = "GitHub organization or username", type = "string", defa
 # ── Feature toggles ───────────────────────────────────────────────────────
 # Booleans (never an enum picker) because cargo-generate 0.23.x cannot evaluate
 # array variables in conditional expressions.
+include_redis = { prompt = "Connect this service to the project-level Redis?", type = "bool", default = true }
 include_postgres = { prompt = "Reuse the existing CloudNativePG cluster for this service?", type = "bool", default = false }
 include_s3 = { prompt = "Wire this service to the project-level S3 bucket claim?", type = "bool", default = false }
 kafka_publish = { prompt = "Publish events to Kafka from this service?", type = "bool", default = false }

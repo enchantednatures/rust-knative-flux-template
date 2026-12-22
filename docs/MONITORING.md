@@ -77,8 +77,8 @@ http.request (server span: method, route, request_id, status)
     │   └── kafka.publish_task
     │       └── kafka.publish
     └── health.readiness          (debug level)
-        ├── redis.ping
-        ├── postgres.ping
+        {% if feature_redis %}├── redis.ping
+        {% endif %}├── postgres.ping
         └── kafka.metadata
 ```
 
@@ -130,8 +130,7 @@ pub async fn user_handler(
 ```
 
 Use `.instrument()` at the call site for third-party async operations that
-cannot be annotated. This is what produces the `db.*`, `s3.*`, `redis.ping`,
-and `kafka.*` child spans:
+cannot be annotated. This is what produces the `db.*`, `s3.*`, {% if feature_redis %}`redis.ping`, {% endif %}and `kafka.*` child spans:
 
 ```rust
 use tracing::Instrument;
@@ -195,7 +194,7 @@ collector.
 - **High Latency**: Look for slow spans (red in Jaeger)
 - **Errors**: Spans with error tags
 - **Cascade Failures**: Failed spans causing downstream failures
-- **N+1 Queries**: Many Redis calls in one request
+- **N+1 Queries**: Many dependency calls in one request
 
 **PromQL for Trace Metrics**:
 ```promql
@@ -460,7 +459,7 @@ cargo run
 RUST_LOG=debug cargo run
 
 # Filter by module
-RUST_LOG={{ crate_name }}=debug,redis=info cargo run
+RUST_LOG={{ crate_name }}=debug{% if feature_redis %},redis=info{% endif %} cargo run
 
 # JSON logs with jq
 RUST_LOG=info cargo run 2>&1 | jq '.'
@@ -693,8 +692,8 @@ application.
 - Disk < 90%
 
 **Dependencies**:
-- Redis connection success rate
-{% if feature_s3 %}- S3 operation success rate{% endif %}
+{% if feature_redis %}- Redis connection success rate
+{% endif %}{% if feature_s3 %}- S3 operation success rate{% endif %}
 - OpenTelemetry exporter health
 
 ### SLIs and SLOs
@@ -718,7 +717,7 @@ application.
 **High Error Rate**:
 1. Check recent deployments
 2. Review error logs
-3. Check dependencies (Redis{% if feature_s3 %}, S3{% endif %})
+3. Check dependencies ({% if feature_redis %}Redis{% if feature_s3 %}, {% endif %}{% endif %}{% if feature_s3 %}S3{% endif %}{% unless feature_redis or feature_s3 %}none for a stateless service{% endunless %})
 4. Scale up if resource constrained
 5. Rollback if needed
 
@@ -726,7 +725,7 @@ application.
 1. Check traces in Jaeger
 2. Identify slow operation
 3. Check resource utilization
-4. Review database/Redis query performance
+4. Review dependency query performance
 5. Scale up or optimize code
 
 **Pod Not Ready**:

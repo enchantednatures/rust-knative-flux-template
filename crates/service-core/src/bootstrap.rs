@@ -3,15 +3,28 @@
 //! The application entry point loads and validates [`Config`], calls
 //! [`initialize`], serves the HTTP router with the returned [`Runtime::state`],
 //! and calls [`Runtime::shutdown`] after the server stops. Every dependency is
-//! initialized in the same order the template always used (telemetry, metrics,
-//! Redis, then optional S3/Kafka/PostgreSQL) and every failure remains
-//! fail-fast.
+//! initialized in startup order (telemetry, metrics, then optional
+//! {% if feature_redis %}Redis, {% endif %}S3/Kafka/PostgreSQL) and every failure remains fail-fast.
 
 use opentelemetry_sdk::trace::SdkTracerProvider;
+{% if feature_redis %}
+#[cfg(feature = "redis")]
 use redis::aio::MultiplexedConnection;
+{% endif %}
+{% if feature_redis %}
+#[cfg(any(feature = "redis", feature = "s3", feature = "kafka", feature = "postgres"))]
+{% else %}
+#[cfg(any(feature = "s3", feature = "kafka", feature = "postgres"))]
+{% endif %}
 use tracing::instrument;
 
-use crate::config::{Config, RedisConfig, TelemetryConfig};
+{% if feature_redis %}
+use crate::config::{Config, TelemetryConfig};
+#[cfg(feature = "redis")]
+use crate::config::RedisConfig;
+{% else %}
+use crate::config::{Config, TelemetryConfig};
+{% endif %}
 use crate::observability;
 use crate::state::AppState;
 
@@ -95,7 +108,9 @@ pub fn init_metrics(
     Ok(handle)
 }
 
-/// Connect to Redis (required by every service).
+{% if feature_redis %}
+/// Connect to Redis (when the `redis` feature is enabled).
+#[cfg(feature = "redis")]
 #[instrument(name = "startup.redis", skip(config))]
 pub async fn init_redis(config: &RedisConfig) -> anyhow::Result<MultiplexedConnection> {
     // Deliberately do not log the URL: it may contain a password in production.
@@ -111,6 +126,7 @@ pub async fn init_redis(config: &RedisConfig) -> anyhow::Result<MultiplexedConne
     tracing::info!("Redis connection established");
     Ok(redis_conn)
 }
+{% endif %}
 
 /// Initialize the S3-compatible storage operator (OpenDAL).
 #[cfg(feature = "s3")]
@@ -299,7 +315,10 @@ pub async fn initialize(
     let tracer_provider = init_telemetry(&config.telemetry)?;
     let metrics_handle = init_metrics(service_name)?;
 
+    {% if feature_redis %}
+    #[cfg(feature = "redis")]
     let redis = init_redis(&config.redis).await?;
+    {% endif %}
 
     #[cfg(feature = "s3")]
     let storage = init_s3(&config.s3)?;
@@ -311,7 +330,10 @@ pub async fn initialize(
     let postgres_pool = init_postgres(&config.postgres, _migrator).await?;
 
     let state = AppState::new(
+        {% if feature_redis %}
+        #[cfg(feature = "redis")]
         redis,
+        {% endif %}
         #[cfg(feature = "s3")]
         storage,
         #[cfg(feature = "kafka")]

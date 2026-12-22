@@ -109,7 +109,10 @@ fn default_postgres_max_connections() -> u32 {
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct Config {
     pub server: ServerConfig,
+    {% if feature_redis %}
+    #[cfg(feature = "redis")]
     pub redis: RedisConfig,
+    {% endif %}
     pub telemetry: TelemetryConfig,
     #[cfg(feature = "s3")]
     pub s3: S3Config,
@@ -125,6 +128,8 @@ pub struct ServerConfig {
     pub port: u16,
 }
 
+{% if feature_redis %}
+#[cfg(feature = "redis")]
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct RedisConfig {
     /// Redis connection URL
@@ -132,6 +137,7 @@ pub struct RedisConfig {
     /// MUST be provided via config file or APP__REDIS__URL environment variable
     pub url: String,
 }
+{% endif %}
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct TelemetryConfig {
@@ -157,9 +163,12 @@ impl Default for Config {
                 host: "0.0.0.0".into(),
                 port: 8080,
             },
+            {% if feature_redis %}
+            #[cfg(feature = "redis")]
             redis: RedisConfig {
                 url: "redis://localhost:6379".into(),
             },
+            {% endif %}
             telemetry: TelemetryConfig {
                 otlp_endpoint: None,
                 service_name: "service".into(),
@@ -196,8 +205,8 @@ impl Config {
     ///
     /// # Example Environment Variables
     /// - APP__SERVER__PORT=9000
-    /// - APP__REDIS__URL=redis://:password@host:6379/0
-    /// - APP__TELEMETRY__OTLP_ENDPOINT=http://otel-collector:4317
+    /// {% if feature_redis %}- APP__REDIS__URL=redis://:password@host:6379/0
+    /// {% endif %}- APP__TELEMETRY__OTLP_ENDPOINT=http://otel-collector:4317
     /// - APP__KAFKA__BROKER_URL=kafka.kafka.svc.cluster.local:9092
     /// - APP__KAFKA__TOPIC=events
     /// - APP__KAFKA__EVENT_NAME=com.example.service.event.published
@@ -231,11 +240,14 @@ impl Config {
     /// Fails fast if required values are missing or invalid
     #[allow(clippy::result_large_err)]
     fn validate(&self) -> Result<(), figment::Error> {
+        {% if feature_redis %}
+        #[cfg(feature = "redis")]
         if self.redis.url.is_empty() {
             return Err(figment::Error::from(
                 "redis.url must be set (via config file or APP__REDIS__URL)",
             ));
         }
+        {% endif %}
 
         if self.server.port == 0 {
             return Err(figment::Error::from("server.port must be non-zero"));
@@ -368,12 +380,15 @@ mod tests {
         assert_eq!(config.server.host, "0.0.0.0");
     }
 
+    {% if feature_redis %}
+    #[cfg(feature = "redis")]
     #[test]
     fn test_validation_fails_on_empty_redis_url() {
         let mut config = Config::default();
         config.redis.url = String::new();
         assert!(config.validate().is_err());
     }
+    {% endif %}
 
     #[cfg(feature = "postgres")]
     #[test]

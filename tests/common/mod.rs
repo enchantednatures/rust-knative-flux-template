@@ -21,19 +21,25 @@ use opendal::Operator;
 /// every test calls `create_test_state`. Share the first installed handle.
 static METRICS_HANDLE: OnceLock<PrometheusHandle> = OnceLock::new();
 
+{% if feature_redis %}
 /// Resolve the Redis URL used by the tests (same default as the app config).
 pub fn redis_url() -> String {
     std::env::var("APP__REDIS__URL").unwrap_or_else(|_| "redis://localhost:6379".to_string())
 }
+{% endif %}
 
-/// Create a test AppState with a mock Redis connection
-/// For integration tests, use a real Redis instance (e.g., via docker-compose or testcontainers)
+{% if feature_redis %}
+/// Create a test AppState with a Redis connection.
+/// For integration tests, use a real Redis instance (e.g., via docker-compose or testcontainers).{% else %}
+/// Create a stateless test AppState.{% endif %}
 pub async fn create_test_state() -> AppState {
+    {% if feature_redis %}
     let client = redis::Client::open(redis_url()).expect("Failed to create Redis client");
     let conn = client
         .get_multiplexed_async_connection()
         .await
         .expect("Failed to connect to Redis");
+    {% endif %}
 
     // Initialize metrics properly (same as production) to ensure tests match runtime behavior
     let metrics_handle = METRICS_HANDLE
@@ -43,10 +49,10 @@ pub async fn create_test_state() -> AppState {
         })
         .clone();
 
-    AppState::builder(conn, metrics_handle){%- if feature_s3 %}.storage(create_test_storage()){%- endif %}{%- if feature_kafka %}.kafka_publisher(None){%- endif %}{%- if feature_postgres %}.postgres(None){%- endif %}.build().expect("Failed to build test AppState")
+    AppState::builder({% if feature_redis %}conn, {% endif %}metrics_handle){%- if feature_s3 %}.storage(create_test_storage()){%- endif %}{%- if feature_kafka %}.kafka_publisher(None){%- endif %}{%- if feature_postgres %}.postgres(None){%- endif %}.build().expect("Failed to build test AppState")
 }
 
-{% if feature_s3 and feature_bucket_notifications %}
+{% if feature_redis and feature_s3 and feature_bucket_notifications %}
 /// Return true when the configured Redis instance accepts a connection.
 ///
 /// The bucket-notification event test exercises the handler and only needs

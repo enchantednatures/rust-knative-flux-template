@@ -18,7 +18,7 @@ startup/shutdown are not duplicated here.
 | Path | Description |
 | --- | --- |
 | `GET /health/live` | Liveness probe |
-| `GET /health/ready` | Readiness probe (Redis, plus optional PostgreSQL/Kafka) |
+| `GET /health/ready` | Readiness probe ({% if include_redis %}Redis, plus {% endif %}optional PostgreSQL/Kafka) |
 | `GET /metrics` | Prometheus metrics |
 | `GET /api/v1/hello` | Demo greeting (`?name=...`) |
 {%- if kafka_source %}
@@ -30,7 +30,9 @@ startup/shutdown are not duplicated here.
 
 Configuration is layered by `service-core`: defaults, then
 `config/development.toml` or `config/production.toml`, then `APP__*`
-environment variables (for example `APP__REDIS__URL`).
+environment variables (for example `APP__SERVER__PORT`).{% if include_redis %}
+The service connects to the project-level Redis via `APP__REDIS__URL`.{% else %}
+Redis is disabled for this service, so no Redis secret or service is required.{% endif %}
 {%- if include_postgres %}
 
 This service owns the `{{ db_name }}` database on the shared CloudNativePG

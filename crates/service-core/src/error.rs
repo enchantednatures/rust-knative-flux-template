@@ -11,8 +11,11 @@ use validator::ValidationErrors;
 /// Application-wide error type
 #[derive(Error, Debug, Clone)]
 pub enum AppError {
+    {% if feature_redis %}
+    #[cfg(feature = "redis")]
     #[error("Redis error: {0}")]
     Redis(String),
+    {% endif %}
 
     #[error("Configuration error: {0}")]
     Config(String),
@@ -26,8 +29,8 @@ pub enum AppError {
     #[error("Rate limit exceeded")]
     RateLimit,
 
-    // String payload (like `Redis`) because `sqlx::Error` is not `Clone` and
-    // `AppError` derives `Clone`; conversion happens in the `From` impl below.
+    // String payload because `sqlx::Error` is not `Clone` and `AppError`
+    // derives `Clone`; conversion happens in the `From` impl below.
     #[cfg(feature = "postgres")]
     #[error("Database error: {0}")]
     Database(String),
@@ -47,11 +50,14 @@ impl From<figment::Error> for AppError {
     }
 }
 
+{% if feature_redis %}
+#[cfg(feature = "redis")]
 impl From<redis::RedisError> for AppError {
     fn from(err: redis::RedisError) -> Self {
         AppError::Redis(err.to_string())
     }
 }
+{% endif %}
 
 #[cfg(feature = "postgres")]
 impl From<sqlx::Error> for AppError {
@@ -76,6 +82,8 @@ pub struct ValidationErrorResponse {
 impl IntoResponse for AppError {
     fn into_response(self) -> Response {
         let (status, error_message, details) = match &self {
+            {% if feature_redis %}
+            #[cfg(feature = "redis")]
             AppError::Redis(e) => {
                 tracing::error!(error = %e, error_type = "redis", "Redis error");
                 (
@@ -84,6 +92,7 @@ impl IntoResponse for AppError {
                     vec![e.to_string()],
                 )
             }
+            {% endif %}
             AppError::Config(e) => {
                 tracing::error!(error = %e, error_type = "config", "Configuration error");
                 (

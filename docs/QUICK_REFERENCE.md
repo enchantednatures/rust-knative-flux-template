@@ -4,7 +4,7 @@
 | Endpoint | Method | Purpose | Required |
 |----------|--------|---------|----------|
 | `/health/live` | GET | Liveness probe (always succeeds) | Required |
-| `/health/ready` | GET | Readiness probe (checks Redis) | Required |
+| `/health/ready` | GET | Readiness probe ({% if feature_redis %}checks Redis{% if feature_postgres %} and PostgreSQL{% endif %}{% elsif feature_postgres %}checks PostgreSQL{% else %}no external dependencies{% endif %}) | Required |
 | `/api/v1/hello` | GET | Example versioned endpoint | Example |
 | `/` | POST | CloudEvents sink (Kafka, HTTP sources) | Built-in |
 | `/api/v1/storage/example` | POST | S3 storage demo | Optional (S3 feature) |
@@ -21,8 +21,8 @@
 
 ### Storage
 - **S3-Compatible** (Optional, OpenDAL): RustFS, AWS S3, GCS
-- **Redis** (Required): Caching, sessions, temporary data
-
+{% if feature_redis %}- **Redis** (Optional): Caching, sessions, temporary data
+{% endif %}
 ### Database
 - **PostgreSQL**: Managed via CloudNativePG operator (not app-integrated)
   - HA with multi-instance clustering
@@ -57,20 +57,20 @@
 
 ### Configurable Parameters
 - Server: `host`, `port` (default: 0.0.0.0:8080)
-- Redis: `url` (required)
-- Telemetry: `otlp_endpoint`, `service_name`, `log_level`
+{% if feature_redis %}- Redis: `url` (required when enabled)
+{% endif %}- Telemetry: `otlp_endpoint`, `service_name`, `log_level`
 - S3: `endpoint`, `bucket`, `region` (if S3 feature enabled)
 
 ## Testing
 
 ### Test Types
 - **Unit Tests**: `#[test]`, `#[tokio::test]`
-- **Integration Tests**: With Redis, S3 (optional), PostgreSQL
+- **Integration Tests**: With enabled dependencies (Redis/S3/PostgreSQL)
 - **E2E Tests**: Kind cluster + Kubernetes deployment scripts
 
 ### Development Environment
 ```bash
-make local-up      # Start Kind{% if workload_type == "Knative" %} + Knative{% endif %} + Redis + RustFS + Kafka + PostgreSQL
+make local-up      # Start Kind{% if workload_type == "Knative" %} + Knative{% endif %}{% if feature_redis %} + Redis{% endif %} + RustFS + Kafka + PostgreSQL
 make dev-logs    # Follow service logs
 cargo test       # Run all tests
 ```
@@ -83,7 +83,7 @@ cargo test       # Run all tests
 | Runtime | Tokio 1.41+ |
 | Web Framework | Axum 0.8 |
 | Observability | OpenTelemetry 0.33 + Jaeger + Prometheus |
-| Storage | Redis 0.24, OpenDAL 0.59 |
+| Storage | {% if feature_redis %}Redis 0.24, {% endif %}OpenDAL 0.60 |
 | Database | PostgreSQL (CloudNativePG 1.28.0) |
 | Events | {% if workload_type == "Deployment" %}CloudEvents HTTP sink{% else %}Kafka + Knative Eventing{% endif %} |
 | Deployment | {% if workload_type == "Deployment" %}Deployment + Service + PDB{% else %}Knative Serving{% endif %} + FluxCD + Docker |

@@ -104,8 +104,8 @@ make dev-forward
 
 - **Kind Kubernetes Cluster** - Local Kubernetes environment
 {% if workload_type == "Deployment" %}- **Deployment** - Long-running workload{% else %}- **Knative Serving** - Serverless framework{% endif %}
-- **Redis** (port 6379) - Caching/sessions
-{% if feature_s3 %}
+{% if feature_redis %}- **Redis** (port 6379) - Caching/sessions
+{% endif %}{% if feature_s3 %}
 - **RustFS** (port 9000) - S3-compatible storage
 - **RustFS Console** (port 9001) - Web UI
 {% endif %}
@@ -144,7 +144,7 @@ pub use my_handler::my_handler;
 # Unit tests
 cargo test
 
-# Integration tests (requires the local environment: Redis, RustFS, PostgreSQL)
+# Integration tests (requires the local environment: enabled dependencies such as Redis/RustFS/PostgreSQL)
 make local-up
 cargo test --all-features -- --ignored --test-threads=1
 
@@ -264,6 +264,7 @@ port = 8080
 
 **Never commit secrets to Git!** Use one of these:
 
+{% if feature_redis %}
 **Kubernetes Secrets**:
 ```bash
 kubectl create secret generic {{ project_name }}-secrets \
@@ -287,8 +288,13 @@ spec:
     remoteRef:
       key: /{{ project_name }}/production/redis-url
 ```
+{% else %}
+No runtime secret is required for Redis when `feature_redis=false`. Add
+project-specific keys to a `<project>-secrets` Secret only when your handlers
+need them.
+{% endif %}
 
-### How do I configure {% if feature_s3 %}S3{% else %}Redis{% endif %}?
+### How do I configure {% if feature_s3 %}S3{% elsif feature_redis %}Redis{% else %}external dependencies{% endif %}?
 
 {% if feature_s3 %}
 **Environment Variables**:
@@ -308,7 +314,7 @@ bucket = "my-bucket"
 region = "us-east-1"
 ```
 
-{% else %}
+{% elsif feature_redis %}
 **Environment Variables**:
 ```bash
 export APP__REDIS__URL=redis://redis-cluster:6379
@@ -319,7 +325,11 @@ export APP__REDIS__URL=redis://redis-cluster:6379
 [redis]
 url = "redis://redis-cluster:6379"
 ```
-
+{% else %}
+This project is stateless: Redis and S3 are disabled (`feature_redis=false`,
+`feature_s3=false`), so there are no template-provided dependency settings to
+configure. Regenerate with `feature_redis=true` or `feature_s3=true` to add
+them.
 {% endif %}
 
 ---
@@ -376,7 +386,7 @@ Common causes:
 - **Port conflicts**: Check `lsof -i :8080`
 - **Kubernetes issues**: Check `export KUBECONFIG=.kubeconfig-dev && kubectl get pods`
 
-### Why is {% if feature_s3 %}S3{% else %}Redis{% endif %} connection failing?
+### Why is {% if feature_s3 %}S3{% elsif feature_redis %}Redis{% else %}a dependency{% endif %} connection failing?
 
 {% if feature_s3 %}
 **Check RustFS**:
@@ -397,7 +407,7 @@ echo $AWS_SECRET_ACCESS_KEY
 docker exec -it rustfs rc ls local/
 ```
 
-{% else %}
+{% elsif feature_redis %}
 **Check Redis**:
 ```bash
 # Is Redis running?
@@ -411,6 +421,9 @@ echo $APP__REDIS__URL
 # Should be: redis://localhost:6379
 ```
 
+{% else %}
+This stateless project has no Redis/S3 dependency to check. Verify the pod is
+ready with `/health/ready` and review the application logs instead.
 {% endif %}
 
 ### Why is FluxCD not syncing?
@@ -440,8 +453,8 @@ kubectl logs -n flux-system deployment/kustomize-controller
 2. **Check metrics** in Prometheus: High latency endpoints
 3. **Optimize code**: Review slow spans
 4. **Scale up**: Increase resources or replicas
-5. **Cache**: Add Redis caching for frequent operations
-6. **{% if feature_s3 %}Buffer S3: Stream uploads instead of loading into memory{% else %}Use connection pooling: Increase Redis pool size{% endif %}
+5. **Cache**: Add caching for frequent operations
+6. **{% if feature_s3 %}Buffer S3: Stream uploads instead of loading into memory{% elsif feature_redis %}Use connection pooling: Reuse the Redis connection{% else %}Reduce allocations in hot paths{% endif %}
 
 ### How do I handle high traffic?
 

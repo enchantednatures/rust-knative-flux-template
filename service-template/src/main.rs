@@ -18,8 +18,8 @@ async fn main() -> anyhow::Result<()> {
         e
     })?;
 
-    // Telemetry + metrics, Redis, the optional S3/Kafka/PostgreSQL
-    // initializers, and `AppState` are all owned by service-core.
+    // Telemetry + metrics, the enabled dependency initializers
+    // ({% if include_redis %}Redis, {% endif %}S3/Kafka/PostgreSQL), and `AppState` are all owned by service-core.
     let runtime = bootstrap::initialize(&config, env!("CARGO_PKG_NAME"){%- if include_postgres %}, Some(&MIGRATOR){%- else %}, None{%- endif %}).await?;
 
     let app = routes::create_router(runtime.state.clone());
