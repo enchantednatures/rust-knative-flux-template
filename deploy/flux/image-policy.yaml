@@ -1,8 +1,9 @@
 # =============================================================================
-# ImagePolicy for sha-based continuous deployment
+# ImagePolicy for continuous deployment
 # =============================================================================
-# This policy selects the latest sha-based image tag (e.g., sha-a1b2c3d)
-# allowing continuous deployment on every successful build
+# This policy selects the newest timestamp tag (e.g., ts-20260102150405).
+# The fixed-width UTC timestamp sorts lexicographically, unlike a commit SHA.
+# Both CI (default branch) and Release (v* tags) publish this tag.
 apiVersion: image.toolkit.fluxcd.io/v1beta2
 kind: ImagePolicy
 metadata:
@@ -12,10 +13,10 @@ spec:
   imageRepositoryRef:
     name: {{ project_name | replace: "_", "-" }}
   filterTags:
-    pattern: '^sha-[a-f0-9]{7}$'
+    pattern: '^ts-[0-9]{14}$'
   policy:
     alphabetical:
-      order: asc
+      order: desc
 
 ---
 # =============================================================================

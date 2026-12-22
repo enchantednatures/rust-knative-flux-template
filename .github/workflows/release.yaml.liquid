@@ -182,6 +182,10 @@ jobs:
         uses: docker/metadata-action@v5
         with:
           images: {% raw %}${{ matrix.image }}{% endraw %}
+          # Release images use explicit tags only; CI owns :latest for the
+          # default branch. Without this, semver tags auto-generate :latest.
+          flavor: |
+            latest=false
           tags: |
             # SemVer tags (v1.0.0 -> 1.0.0, 1.0, 1)
             type=semver,pattern={% raw %}{{version}}{% endraw %}
@@ -189,6 +193,8 @@ jobs:
             type=semver,pattern={% raw %}{{major}}{% endraw %}
             # Release tag for ImagePolicy
             type=raw,value=release
+            # Timestamp tag for ImagePolicy (fixed-width, lexicographically sortable)
+            type=raw,value=ts-{% raw %}{{date 'YYYYMMDDHHmmss'}}{% endraw %}
             # Git SHA for traceability
             type=sha,prefix=sha-,format=short
 

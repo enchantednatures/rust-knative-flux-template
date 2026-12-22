@@ -574,7 +574,7 @@ bootstrap: ## Bootstrap Flux resources (usage: make bootstrap [environment])
 
 .PHONY: git-auth
 git-auth: ## Create the Flux SSH deploy-key Secret for private repositories
-	@./scripts/bootstrap-git-auth.sh
+	@export KUBECONFIG="$${KUBECONFIG:-$(CLUSTER_KUBECONFIG)}"; ./scripts/bootstrap-git-auth.sh
 
 # deploy moves the working tree to git and lets Flux take over: it commits,
 # pushes, then applies the GitRepository + Kustomizations for the environment

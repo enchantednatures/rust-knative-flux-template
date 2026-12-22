@@ -1,6 +1,7 @@
 {% assign service_name = service_slug | replace: "_", "-" %}
-# sha-based continuous deployment policy. The HelmRelease marker
-# {"$imagepolicy": "flux-system:{{ project_slug }}-{{ service_name }}:tag"}
+# Continuous deployment policy selecting the newest timestamp tag
+# (ts-YYYYMMDDHHMMSS, published by the Release workflow). The HelmRelease
+# marker {"$imagepolicy": "flux-system:{{ project_slug }}-{{ service_name }}:tag"}
 # must match this policy name.
 apiVersion: image.toolkit.fluxcd.io/v1beta2
 kind: ImagePolicy
@@ -11,10 +12,10 @@ spec:
   imageRepositoryRef:
     name: {{ project_slug }}-{{ service_name }}
   filterTags:
-    pattern: '^sha-[a-f0-9]{7}$'
+    pattern: '^ts-[0-9]{14}$'
   policy:
     alphabetical:
-      order: asc
+      order: desc
 
 ---
 # Optional stable release policy; the first service keeps the same convention.
