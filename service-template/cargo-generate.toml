@@ -71,6 +71,15 @@ service_account_api_group = { prompt = "RBAC rule API group (empty = core API gr
 service_account_resources = { prompt = "RBAC rule resources (comma-separated)", type = "string", default = "configmaps" }
 service_account_verbs = { prompt = "RBAC rule verbs (comma-separated)", type = "string", default = "get,list,watch" }
 
+# Deployment-mode workload options. An empty `replicas` keeps the per-env
+# defaults in the overlays (dev 1, staging 2, prod 3); a positive integer
+# overrides every environment. `pdb_enabled` controls the chart-owned
+# PodDisruptionBudget; `service_account` renders a ServiceAccount manifest and
+# binds the workload to it when non-empty.
+replicas = { prompt = "Deployment replica override (empty = per-env defaults)", type = "string", default = "" }
+pdb_enabled = { prompt = "Render a PodDisruptionBudget for Deployment workloads?", type = "bool", default = true }
+service_account = { prompt = "ServiceAccount name for the workload (empty = none)", type = "string", default = "" }
+
 # ── Per-environment targets ───────────────────────────────────────────────
 target_namespace_dev = { prompt = "Target namespace (dev)", type = "string", default = "default" }
 target_namespace_staging = { prompt = "Target namespace (staging)", type = "string", default = "default" }
@@ -90,6 +99,7 @@ kafka_bootstrap_servers_staging = { prompt = "Kafka bootstrap servers (staging)"
 kafka_bootstrap_servers_prod = { prompt = "Kafka bootstrap servers (prod)", type = "string", default = "kafka.prod.svc.cluster.local:9092" }
 kafka_topic = { prompt = "Kafka topic for this service (defaults to <slug>-events when the wrapper renders)", type = "string", default = "events" }
 kafka_consumer_group = { prompt = "Kafka consumer group for this service", type = "string", default = "events-consumers" }
+kafka_source_topic = { prompt = "Kafka topic consumed by the Knative KafkaSource (empty = kafka_topic)", type = "string", default = "" }
 
 canary_prometheus_url_dev = { prompt = "Prometheus URL for dev canary gates", type = "string", default = "http://prometheus.observability.svc.cluster.local:9090" }
 canary_prometheus_url_staging = { prompt = "Prometheus URL for staging canary gates", type = "string", default = "http://prometheus.observability.svc.cluster.local:9090" }
@@ -161,4 +171,12 @@ ignore = [
 ignore = [
   "deploy/base/rbac.yaml",
   "deploy/base/rbac.yaml.liquid",
+]
+
+# The ServiceAccount manifest is only rendered when the wrapper/service author
+# asks for a non-empty service_account.
+[conditional.'service_account == ""']
+ignore = [
+  "deploy/base/serviceaccount.yaml",
+  "deploy/base/serviceaccount.yaml.liquid",
 ]

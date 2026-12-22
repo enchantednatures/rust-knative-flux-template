@@ -259,23 +259,31 @@ gitc "$SCRATCH" tag "v$VERSION"
 # the release checklist requires), a file the project will also edit
 # (conflict), a different line of the same file it edits locally (clean merge),
 # a file it keeps, and a service-template change.
-python3 - "$SCRATCH" <<'PY'
+IFS=. read -r _major _minor _patch <<<"$VERSION"
+NEXT_VERSION="${_major}.${_minor}.$((_patch + 1))"
+python3 - "$SCRATCH" "$VERSION" "$NEXT_VERSION" <<'PY'
 import pathlib
 import sys
 
 root = pathlib.Path(sys.argv[1])
+version = sys.argv[2]
+next_version = sys.argv[3]
 
 cfg = root / "cargo-generate.toml"
-cfg.write_text(cfg.read_text().replace('version = "1.3.0"', 'version = "1.3.1"', 1))
+cfg.write_text(
+    cfg.read_text().replace(f'version = "{version}"', f'version = "{next_version}"', 1)
+)
 service_cfg = root / "service-template/cargo-generate.toml"
 service_cfg.write_text(
-    service_cfg.read_text().replace('version = "1.3.0"', 'version = "1.3.1"', 1)
+    service_cfg.read_text().replace(
+        f'version = "{version}"', f'version = "{next_version}"', 1
+    )
 )
 hook = root / "post-generate.rhai"
 hook.write_text(
     hook.read_text().replace(
-        'const TEMPLATE_VALUES_VERSION = "1.3.0";',
-        'const TEMPLATE_VALUES_VERSION = "1.3.1";',
+        f'const TEMPLATE_VALUES_VERSION = "{version}";',
+        f'const TEMPLATE_VALUES_VERSION = "{next_version}";',
         1,
     )
 )
@@ -287,8 +295,8 @@ service_readme = root / "service-template/README.md.liquid"
 service_readme.write_text(service_readme.read_text() + "\nUpstream service tweak.\n")
 PY
 gitc "$SCRATCH" add -A
-gitc "$SCRATCH" commit -qm "template 1.3.1"
-gitc "$SCRATCH" tag v1.3.1
+gitc "$SCRATCH" commit -qm "template $NEXT_VERSION"
+gitc "$SCRATCH" tag "v$NEXT_VERSION"
 
 # Local changes in the generated project.
 python3 - "$PROJECT" <<'PY'
@@ -320,6 +328,8 @@ if command -v yq >/dev/null 2>&1; then
 		--enable-service-account \
 		--service-account-resources configmaps,pods \
 		--service-account-verbs get,list,watch \
+		--replicas 3 \
+		--service-account payments-runner \
 		>"$WORKDIR/add-service.log" 2>&1 ||
 		{
 			tail -40 "$WORKDIR/add-service.log" >&2
@@ -344,6 +354,12 @@ if command -v yq >/dev/null 2>&1; then
 		fail "service snapshot did not record workload_strategy_type=Recreate"
 	[[ "$(toml_get "$SERVICE_SNAPSHOT" values workload_pdb_enabled)" == "false" ]] ||
 		fail "service snapshot did not record workload_pdb_enabled=false"
+	[[ "$(toml_get "$SERVICE_SNAPSHOT" values replicas)" == "3" ]] ||
+		fail "service snapshot did not record replicas"
+	[[ "$(toml_get "$SERVICE_SNAPSHOT" values pdb_enabled)" == "false" ]] ||
+		fail "service snapshot did not record pdb_enabled"
+	[[ "$(toml_get "$SERVICE_SNAPSHOT" values service_account)" == "payments-runner" ]] ||
+		fail "service snapshot did not record service_account"
 	[[ "$(toml_get "$SERVICE_SNAPSHOT" values enable_service_account)" == "true" ]] ||
 		fail "service snapshot did not record enable_service_account"
 	[[ "$(toml_get "$SERVICE_SNAPSHOT" values service_account_cluster_wide)" == "false" ]] ||
@@ -459,7 +475,7 @@ grep -q "services/payments-api/deploy/overlays/dev" "$PROJECT/deploy/overlays/de
 	fail "apply dropped the overlay registration added by add-service"
 [[ "$(toml_get "$SNAPSHOT" template name)" == "$PROJECT_INPUT" ]] ||
 	fail "apply changed [template] name"
-[[ "$(toml_get "$SNAPSHOT" template version)" == "1.3.1" ]] ||
+[[ "$(toml_get "$SNAPSHOT" template version)" == "$NEXT_VERSION" ]] ||
 	fail "apply did not advance the recorded template version"
 pass "apply merged, preserved local work, and reported the conflict"
 
@@ -483,10 +499,10 @@ if [[ -d "$PROJECT/services/payments-api" ]]; then
 		fail "service update did not merge the upstream service-template change"
 	grep -q "already up to date" "$WORKDIR/service-apply.log" &&
 		fail "service update should not have been a no-op"
-	[[ "$(toml_get "$SERVICE_SNAPSHOT" template version)" == "1.3.1" ]] ||
+	[[ "$(toml_get "$SERVICE_SNAPSHOT" template version)" == "$NEXT_VERSION" ]] ||
 		fail "service update did not advance the recorded template version"
 
-	# With the base advanced to v1.3.1 the second run is a no-op.
+	# With the base advanced to the new version the second run is a no-op.
 	gitc "$PROJECT" add -A
 	gitc "$PROJECT" commit -qm "apply service update"
 	if ! bash "$PROJECT/scripts/update-from-template.sh" \

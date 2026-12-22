@@ -674,6 +674,15 @@ Role/RoleBinding for Kubernetes API access; customize the rule with
 explicitly required. Direct `cargo generate` invocations must validate those inputs
 as least-privilege values themselves.
 
+`add-service.sh` also accepts `--kafka-topic`, `--kafka-consumer-group`,
+`--kafka-source-topic`, `--replicas`, `--disable-pdb`, and `--service-account`
+(wrapper variables `KAFKA_TOPIC`, `CONSUMER_GROUP`, `KAFKA_SOURCE_TOPIC`,
+`REPLICAS`, `DISABLE_PDB=1`, `SERVICE_ACCOUNT`; `KAFKA_CONSUMER_GROUP` is also
+accepted), so an added service can target an existing Kafka topic/consumer group
+and pick its own replica count, PDB, and ServiceAccount. The values are recorded
+in the service snapshot and survive `make template-update`. See
+[docs/SERVICE_TEMPLATE.md](docs/SERVICE_TEMPLATE.md#script-options).
+
 See [docs/SERVICE_TEMPLATE.md](docs/SERVICE_TEMPLATE.md) for the full invocation
 contract, template values, workload/feature matrix, and limitations.
 

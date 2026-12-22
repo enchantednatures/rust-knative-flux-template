@@ -1,4 +1,15 @@
 {% assign service_name = service_slug | replace: "_", "-" %}
+{% assign kafka_source_topic_effective = kafka_source_topic %}
+{% if kafka_source_topic_effective == "" %}
+{% assign kafka_source_topic_effective = kafka_topic %}
+{% endif %}
+{% assign kafka_source_key = kafka_source_topic_effective | downcase | replace: ".", "-" | replace: "_", "-" %}
+{% assign kafka_dlq_name = service_name | append: "-" | append: kafka_source_key | append: "-dlq" | slice: 0, 63 %}
+{% assign kafka_dlq_last = kafka_dlq_name | slice: -1, 1 %}
+{% if kafka_dlq_last == "-" %}{% assign kafka_dlq_name = kafka_dlq_name | slice: 0, 62 %}{% endif %}
+{% assign effective_pdb_enabled = pdb_enabled %}
+{% if workload_deployment and replicas == "1" %}{% assign effective_pdb_enabled = false %}{% endif %}
+{% if workload_deployment and workload_pdb_enabled == false %}{% assign effective_pdb_enabled = false %}{% endif %}
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
 metadata:
@@ -23,6 +34,7 @@ spec:
   {% if kafka_source and workload_deployment == false %}{% assign has_post_renderers = true %}{% endif %}
   {% if workload_deployment and workload_strategy_type == "Recreate" %}{% assign has_post_renderers = true %}{% endif %}
   {% if enable_service_account %}{% assign has_post_renderers = true %}{% endif %}
+  {% if service_account != "" %}{% assign has_post_renderers = true %}{% endif %}
   {% if has_post_renderers %}
   postRenderers:
     {% if kafka_source and workload_deployment == false %}
@@ -33,7 +45,10 @@ spec:
         patches:
           - target:
               kind: Service
-              name: "{{ service_name }}-{{ kafka_topic }}-dlq"
+              # Mirrors the chart's ksvc.kafkaDlqName: truncate "<service>-<key>-dlq"
+              # to 63 chars and trim a trailing dash; otherwise kustomize skips
+              # the patch and the DLQ keeps the rejected fieldRef env entries.
+              name: "{{ kafka_dlq_name }}"
             patch: |-
               - op: replace
                 path: /spec/template/spec/containers/0/env
@@ -62,12 +77,39 @@ spec:
     - kustomize:
         patches:
           - target:
-              kind: {% if workload_deployment %}Deployment{% else %}Service{% endif %}
+              {% if workload_deployment %}
+              group: apps
+              version: v1
+              kind: Deployment
+              {% else %}
+              group: serving.knative.dev
+              version: v1
+              kind: Service
+              {% endif %}
               name: "{{ service_name }}"
             patch: |-
               - op: add
                 path: /spec/template/spec/serviceAccountName
                 value: "{{ service_name }}-sa"
+    {% endif %}
+    {% if service_account != "" %}
+    - kustomize:
+        patches:
+          - target:
+              {% if workload_deployment %}
+              group: apps
+              version: v1
+              kind: Deployment
+              {% else %}
+              group: serving.knative.dev
+              version: v1
+              kind: Service
+              {% endif %}
+              name: "{{ service_name }}"
+            patch: |-
+              - op: add
+                path: /spec/template/spec/serviceAccountName
+                value: "{{ service_account }}"
     {% endif %}
   {% endif %}
   values:
@@ -90,7 +132,7 @@ spec:
         # never rendered in this mode (chart 2.0.0 has no HPA support).
         workload:
           type: Deployment
-          replicas: 2
+          replicas: {% if replicas != "" %}{{ replicas }}{% else %}2{% endif %}
           # ksvc 2.0.0 renders `type: RollingUpdate` from these fields. When
           # workload_strategy_type is Recreate, the HelmRelease postRenderer
           # above replaces the strategy block; maxUnavailable/maxSurge are
@@ -109,7 +151,7 @@ spec:
         # Exactly one of minAvailable/maxUnavailable may be non-zero. The dev
         # overlay disables the PDB because it runs a single replica.
         podDisruptionBudget:
-          enabled: {{ workload_pdb_enabled }}
+          enabled: {{ effective_pdb_enabled }}
           minAvailable: 1
         {% else %}
         workload:
@@ -265,12 +307,12 @@ spec:
         {% endif %}
 
     {% if kafka_source and workload_deployment == false %}
-    # Knative-only. The map key must equal the topic so the DLQ postRenderer
-    # target ("<service>-<topic>-dlq") matches the chart-generated Service.
+    # Knative-only. The map key (sanitised source topic) is used for the DLQ
+    # postRenderer target ("<service>-<key>-dlq", truncated like the chart).
     kafka:
       sources:
-        {{ kafka_topic }}:
-          topic: "{{ kafka_topic }}"
+        {{ kafka_source_key }}:
+          topic: "{{ kafka_source_topic_effective }}"
           consumerGroup: "{{ kafka_consumer_group }}"
           bootstrapServers:
             - "{{ kafka_bootstrap_servers }}"

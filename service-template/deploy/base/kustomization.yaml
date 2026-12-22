@@ -3,6 +3,10 @@ kind: Kustomization
 
 resources:
   - helmrelease.yaml
+  {% if service_account != "" %}
+  # Optional workload ServiceAccount (postRenderer binds the pod spec to it).
+  - serviceaccount.yaml
+  {% endif %}
   {% if include_postgres %}
   # Database CR only when reusing the project-level CNPG cluster.
   - database.yaml

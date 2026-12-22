@@ -35,6 +35,43 @@ and `PDB=1|0`; `PDB=0` passes `--disable-pdb`). The script also accepts
 restores the default; `--no-pdb` is an alias for `--disable-pdb`. Both options
 are ignored for Knative services.
 
+
+### Script options
+
+Pass flags directly through `make add-service ... ARGS='...'`, or use the
+wrapper variables in the last column:
+
+| Flag | Wrapper variable | Effect |
+| --- | --- | --- |
+| `--kafka-topic <name>` | `KAFKA_TOPIC` | Publisher/Kafka topic (default `<slug>-events`) |
+| `--kafka-consumer-group <name>` | `CONSUMER_GROUP` (or `KAFKA_CONSUMER_GROUP`) | KafkaSource consumer group (default `<slug>-consumers`) |
+| `--kafka-source-topic <name>` | `KAFKA_SOURCE_TOPIC` | Topic consumed by the Knative KafkaSource (default `--kafka-topic`) |
+| `--replicas <n>` | `REPLICAS` | Deployment replicas override for every environment (default per-env 1/2/3) |
+| `--disable-pdb` | `DISABLE_PDB=1` | Omit the Deployment PodDisruptionBudget |
+| `--service-account <name>` | `SERVICE_ACCOUNT` | Render a ServiceAccount and bind the workload pod template to it |
+
+`--replicas` and `--disable-pdb` are Deployment-only; the wrapper warns and
+ignores them for Knative workloads. `--replicas 1` automatically disables the
+PodDisruptionBudget (a single replica cannot satisfy `minAvailable: 1`), with a
+warning, unless `--disable-pdb` was already passed. `--kafka-topic`,
+`--kafka-consumer-group`, and `--kafka-source-topic` let added services target
+an existing topic and consumer group without editing the generated manifests;
+the dry-run next-step guidance checks each effective topic (deduped) using the
+sanitized `kafka.sources` key. `--service-account` renders
+`deploy/base/serviceaccount.yaml` and uses a HelmRelease post-renderer patch to
+set `serviceAccountName` on the Knative Service or Deployment pod template. A
+Knative source's generated DLQ name is truncated to the chart's 63-character
+limit so the post-renderer patch still targets the right Service.
+
+Example:
+
+```bash
+make add-service NAME=orders-api WORKLOAD=deployment REPLICAS=3 DISABLE_PDB=1 \
+  SERVICE_ACCOUNT=orders-runner KAFKA_PUBLISH=1 KAFKA_TOPIC=orders-events
+make add-service NAME=tofu-approvals KAFKA_SOURCE=1 \
+  ARGS='--kafka-source-topic tofu-events --kafka-consumer-group approvals-consumers'
+```
+
 ## Direct cargo-generate invocation
 
 The service template is the `service-template/` subfolder of the platform template.
@@ -86,9 +123,10 @@ overrides in the wrapper.
 | Identity | `service_slug`, `generation_profile`, `db_name`, `project_slug`, `image_registry`, `github_org` |
 | Features | `include_redis`, `include_postgres`, `include_s3`, `kafka_publish`, `kafka_source`, `workload_deployment`, `workload_strategy_type`, `workload_pdb_enabled`, `enable_flagger`, `enable_image_updates` |
 | ServiceAccount/RBAC | `enable_service_account`, `service_account_cluster_wide`, `service_account_api_group`, `service_account_resources`, `service_account_verbs` |
+| Workload options | `replicas`, `pdb_enabled`, `service_account` |
 | Environments | `target_namespace_dev`, `target_namespace_staging`, `target_namespace_prod` |
 | Reused infrastructure | `pg_cluster`, `pg_app_secret`, `pg_ca_secret`, `pg_pooler_host`, `otel_endpoint` (plus `redis_url` when `include_redis = true`) |
-| Kafka | `kafka_bootstrap_servers`, `kafka_bootstrap_servers_staging`, `kafka_bootstrap_servers_prod`, `kafka_topic`, `kafka_consumer_group` |
+| Kafka | `kafka_bootstrap_servers`, `kafka_bootstrap_servers_staging`, `kafka_bootstrap_servers_prod`, `kafka_topic`, `kafka_consumer_group`, `kafka_source_topic` |
 | Canary gates | `canary_prometheus_url_dev`, `canary_prometheus_url_staging`, `canary_prometheus_url_prod` |
 
 `service_slug` is kebab-case and is used for every Kubernetes, Flux, and image name.
@@ -115,6 +153,9 @@ the service template directly on a minimal project, pass
 | `workload_deployment = false` / `true` | scale-to-zero Service | Deployment + Service (+ optional PDB values) |
 | `workload_strategy_type` | ignored | `RollingUpdate` (default) or `Recreate` (single-replica rollouts) |
 | `workload_pdb_enabled` | ignored | PDB for multi-replica envs; dev (1 replica) auto-disables it |
+| `replicas` | not applicable (uses `scaling`) | overrides all environment replica counts |
+| `pdb_enabled` | not rendered | toggles the PodDisruptionBudget (auto-off when `replicas` is `1`) |
+| `service_account` | ServiceAccount + pod template binding | ServiceAccount + pod template binding |
 | `kafka_publish` | supported | supported |
 | `kafka_source` | supported (KafkaSource) | not supported (forced off) |
 | `enable_flagger` | supported | not supported (forced off) |
@@ -125,8 +166,10 @@ the service template directly on a minimal project, pass
 
 Infrastructure is always reused, never re-provisioned: a new service does not create a
 CNPG Cluster, Pooler, ObjectStore, backup schedule, operator, or object-bucket claim.
-It gets its own database on the existing cluster and, when enabled, its own Kafka
-topic and consumer group. S3 object keys are namespaced by service name by convention.
+It gets its own database on the existing cluster and, when enabled, Kafka settings
+default to its own topic (`<slug>-events`) and consumer group
+(`<slug>-consumers`); override them to target an existing topic/group. S3 object
+keys are namespaced by service name by convention.
 
 Deployment services are exposed according to the chart's `service.type` (ClusterIP by
 default; LoadBalancer/NodePort supported by the chart). They do not get a Knative URL

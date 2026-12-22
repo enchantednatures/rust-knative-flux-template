@@ -182,6 +182,9 @@ service_account_cluster_wide = $V_SA_CLUSTER_BOOL
 service_account_api_group = "$V_SA_API_GROUP"
 service_account_resources = "$V_SA_RESOURCES"
 service_account_verbs = "$V_SA_VERBS"
+replicas = "$V_REPLICAS"
+pdb_enabled = $V_PDB_BOOL
+service_account = "$V_SERVICE_ACCOUNT"
 target_namespace_dev = "$V_PROJECT-dev"
 target_namespace_staging = "$V_PROJECT-staging"
 target_namespace_prod = "$V_PROJECT-prod"
@@ -196,6 +199,7 @@ kafka_bootstrap_servers_staging = "$KAFKA_STAGING"
 kafka_bootstrap_servers_prod = "$KAFKA_PROD"
 kafka_topic = "$SVC_NAME-events"
 kafka_consumer_group = "$SVC_NAME-consumers"
+kafka_source_topic = "$V_SOURCE_TOPIC"
 canary_prometheus_url_dev = "$PROM_DEV"
 canary_prometheus_url_staging = "$PROM_STAGING"
 canary_prometheus_url_prod = "$PROM_PROD"
@@ -309,6 +313,20 @@ render_variant() {
 			>"$render_dir/$env/chart.yaml" 2>"$render_dir/$env/helm.err"; then
 			fail "$V_NAME/$env helm render"
 			return 1
+		fi
+		# Apply the HelmRelease postRenderers with kustomize, mirroring Flux.
+		if [[ "$(yq -r 'select(.kind == "HelmRelease") | .spec.postRenderers | length // 0' "$render_dir/$env/overlay.yaml" | head -1)" != "0" ]]; then
+			mkdir -p "$render_dir/$env/postrender"
+			cp "$render_dir/$env/chart.yaml" "$render_dir/$env/postrender/resources.yaml"
+			yq 'select(.kind == "HelmRelease") | {"resources": ["resources.yaml"], "patches": .spec.postRenderers[0].kustomize.patches}' \
+				"$render_dir/$env/overlay.yaml" >"$render_dir/$env/postrender/kustomization.yaml"
+			if ! kubectl kustomize "$render_dir/$env/postrender" \
+				>"$render_dir/$env/postrendered.yaml" 2>"$render_dir/$env/postrender.err"; then
+				fail "$V_NAME/$env postRenderer kustomize"
+				return 1
+			fi
+		else
+			cp "$render_dir/$env/chart.yaml" "$render_dir/$env/postrendered.yaml"
 		fi
 	done
 	if [[ -d "$platform/services/$svc_dir/deploy/flux" ]]; then
@@ -462,6 +480,9 @@ def main():
     parser.add_argument("--image-updates", type=int, default=0)
     parser.add_argument("--pdb", choices=("on", "off"), default="on")
     parser.add_argument("--strategy", choices=("RollingUpdate", "Recreate"), default="RollingUpdate")
+    parser.add_argument("--replicas", default="")
+    parser.add_argument("--source-topic", default="")
+    parser.add_argument("--service-account", default="")
     parser.add_argument("--ns-dev", required=True)
     parser.add_argument("--ns-staging", required=True)
     parser.add_argument("--ns-prod", required=True)
@@ -471,7 +492,7 @@ def main():
     parser.add_argument("--prom-dev", required=True)
     parser.add_argument("--prom-staging", required=True)
     parser.add_argument("--prom-prod", required=True)
-    parser.add_argument("--service-account", type=int, default=0)
+    parser.add_argument("--enable-service-account", type=int, default=0)
     parser.add_argument("--service-account-cluster-wide", type=int, default=0)
     parser.add_argument("--service-account-api-group", default="")
     parser.add_argument("--service-account-resources", default="configmaps")
@@ -480,6 +501,11 @@ def main():
 
     effective_source = bool(args.kafka_source) and args.kind == "knative"
     effective_flagger = bool(args.flagger) and args.kind == "knative"
+    source_topic = args.source_topic or f"{args.svc}-events"
+    source_key = source_topic.lower().replace(".", "-").replace("_", "-")
+    dlq_name = f"{args.svc}-{source_key}-dlq"[:63]
+    if dlq_name.endswith("-"):
+        dlq_name = dlq_name[:-1]
 
     namespaces = {"dev": args.ns_dev, "staging": args.ns_staging, "prod": args.ns_prod}
     kafka = {"dev": args.kafka_dev, "staging": args.kafka_staging, "prod": args.kafka_prod}
@@ -500,6 +526,7 @@ def main():
         prefix = f"{args.name}/{env}"
         overlay_path = os.path.join(args.render_dir, env, "overlay.yaml")
         chart_path = os.path.join(args.render_dir, env, "chart.yaml")
+        postrendered_path = os.path.join(args.render_dir, env, "postrendered.yaml")
         try:
             overlay = load_docs(overlay_path)
             check(f"{prefix} overlay YAML parses", True)
@@ -511,6 +538,12 @@ def main():
             check(f"{prefix} chart YAML parses", True)
         except Exception as exc:  # noqa: BLE001
             check(f"{prefix} chart YAML parses", False, repr(exc))
+            continue
+        try:
+            postrendered = load_docs(postrendered_path)
+            check(f"{prefix} postrendered YAML parses", True)
+        except Exception as exc:  # noqa: BLE001
+            check(f"{prefix} postrendered YAML parses", False, repr(exc))
             continue
 
         chart_text = open(chart_path, encoding="utf-8").read()
@@ -649,9 +682,7 @@ def main():
                 check(f"{prefix} core Service targetPort 8080", ports.get("targetPort") == 8080, ports.get("targetPort"))
 
             pdbs = [doc for doc in chart if kind_of(doc) == "PodDisruptionBudget"]
-            # Dev runs a single replica, so the template auto-disables the PDB
-            # there even when workload_pdb_enabled=true.
-            if args.pdb == "on" and env != "dev":
+            pdb_expected = args.pdb == "on" and args.replicas != "1" and env != "dev"
                 check(f"{prefix} PodDisruptionBudget present", len(pdbs) == 1, f"count={len(pdbs)}")
                 if pdbs:
                     spec = pdbs[0].get("spec") or {}
@@ -694,7 +725,8 @@ def main():
             if deployments:
                 workload = deployments[0]
                 check(f"{prefix} Deployment name", name_of(workload) == args.svc, name_of(workload))
-                check(f"{prefix} replicas", (workload.get("spec") or {}).get("replicas") == REPLICAS[env], (workload.get("spec") or {}).get("replicas"))
+                expected_replicas = int(args.replicas) if args.replicas else REPLICAS[env]
+                check(f"{prefix} replicas", (workload.get("spec") or {}).get("replicas") == expected_replicas, (workload.get("spec") or {}).get("replicas"))
                 annotations = (
                     ((workload.get("spec") or {}).get("template") or {}).get("metadata") or {}
                 ).get("annotations") or {}
@@ -866,22 +898,24 @@ def main():
 
         sources = ((values.get("kafka") or {}).get("sources") or {})
         post_renderers = release.get("spec", {}).get("postRenderers") or []
-        renderer_patches = []
-        for renderer in post_renderers:
-            renderer_patches.extend(((renderer.get("kustomize") or {}).get("patches") or []))
-        dlq_target = f"{args.svc}-{args.svc}-events-dlq"
-        dlq_patch = next(
-            (
-                patch
-                for patch in renderer_patches
-                if (patch.get("target") or {}).get("name") == dlq_target
-            ),
-            None,
-        )
+        dlq_target = dlq_name
         if effective_source:
             check(f"{prefix} kafka.sources values", bool(sources))
-            patch_body = (dlq_patch or {}).get("patch")
-            check(f"{prefix} DLQ postRenderer target", dlq_patch is not None, dlq_target)
+            check(f"{prefix} kafka.sources key", source_key in sources, sorted(sources))
+            if source_key in sources:
+                check(
+                    f"{prefix} kafka.sources topic",
+                    (sources[source_key] or {}).get("topic") == source_topic,
+                    (sources[source_key] or {}).get("topic"),
+                )
+            patch_target = None
+            patch_body = None
+            if post_renderers:
+                patches = ((post_renderers[0].get("kustomize") or {}).get("patches") or [])
+                if patches:
+                    patch_target = (patches[0].get("target") or {}).get("name")
+                    patch_body = patches[0].get("patch")
+            check(f"{prefix} DLQ postRenderer target", patch_target == dlq_target, patch_target)
             check(
                 f"{prefix} DLQ postRenderer strips env",
                 isinstance(patch_body, str)
@@ -908,16 +942,35 @@ def main():
                     f"{prefix} DLQ raw env needs postRenderer",
                     any((entry.get("valueFrom") or {}).get("fieldRef") for entry in dlq_env.values()),
                 )
+            post_dlqs = [
+                doc
+                for doc in postrendered
+                if kind_of(doc) == "Service" and name_of(doc) == dlq_target
+            ]
+            check(
+                f"{prefix} postrendered DLQ target patched",
+                bool(post_dlqs) or not dlq_services,
+                f"target={dlq_target}",
+            )
+            if post_dlqs:
+                post_dlq_pod = (((post_dlqs[0].get("spec") or {}).get("template") or {}).get("spec") or {})
+                post_dlq_containers = post_dlq_pod.get("containers") or [{}]
+                post_dlq_env = env_map(post_dlq_containers[0])
+                check(
+                    f"{prefix} postrendered DLQ env stripped",
+                    not any((entry.get("valueFrom") or {}).get("fieldRef") for entry in post_dlq_env.values()),
+                    post_dlq_env,
+                )
         elif args.kind == "deployment" and args.strategy == "Recreate":
             check(f"{prefix} no kafka.sources values", not sources)
         else:
             check(f"{prefix} no kafka.sources values", not sources)
-            if not args.service_account:
+            if not args.enable_service_account:
                 check(f"{prefix} no postRenderers", not post_renderers)
 
         # ── ServiceAccount / RBAC ─────────────────────────────────────────
         sa_name = f"{args.svc}-sa"
-        if args.service_account:
+        if args.enable_service_account:
             sas = [doc for doc in overlay if kind_of(doc) == "ServiceAccount"]
             check(
                 f"{prefix} ServiceAccount present",
@@ -1025,6 +1078,28 @@ def main():
                 f"{prefix} base rbac manifest absent",
                 not os.path.exists(os.path.join(args.svc_dir, "deploy/base/rbac.yaml")),
             )
+
+        # ── Optional ServiceAccount ───────────────────────────────────────
+        service_accounts = [
+            doc for doc in overlay
+            if kind_of(doc) == "ServiceAccount" and name_of(doc) == args.service_account
+        ]
+        if args.service_account:
+            check(f"{prefix} ServiceAccount present", len(service_accounts) == 1, args.service_account)
+            workload_docs = [
+                doc for doc in postrendered
+                if name_of(doc) == args.svc and kind_of(doc) in ("Service", "Deployment")
+                and (api_of(doc).startswith("serving.knative.dev/") or api_of(doc) == "apps/v1")
+            ]
+            if workload_docs:
+                rendered_pod = ((workload_docs[0].get("spec") or {}).get("template") or {}).get("spec") or {}
+                check(
+                    f"{prefix} ServiceAccount bound by postRenderer",
+                    rendered_pod.get("serviceAccountName") == args.service_account,
+                    rendered_pod.get("serviceAccountName"),
+                )
+        else:
+            check(f"{prefix} no ServiceAccount", not service_accounts)
 
         # ── Per-env env/namespace contract ────────────────────────────────
         telemetry = (container_env.get("APP__TELEMETRY__SERVICE_NAME") or {}).get("value")
@@ -1170,6 +1245,9 @@ run_verifier() {
 		--image-updates "$V_IMG" \
 		--pdb "$V_PDB" \
 		--strategy "$V_STRATEGY" \
+		--replicas "$V_REPLICAS" \
+		--source-topic "$V_SOURCE_TOPIC" \
+		--service-account "$V_SERVICE_ACCOUNT" \
 		--ns-dev "$V_PROJECT-dev" \
 		--ns-staging "$V_PROJECT-staging" \
 		--ns-prod "$V_PROJECT-prod" \
@@ -1179,7 +1257,7 @@ run_verifier() {
 		--prom-dev "$PROM_DEV" \
 		--prom-staging "$PROM_STAGING" \
 		--prom-prod "$PROM_PROD" \
-		--service-account "$V_SA" \
+		--enable-service-account "$V_SA" \
 		--service-account-cluster-wide "$V_SA_CLUSTER" \
 		--service-account-api-group "$V_SA_API_GROUP" \
 		--service-account-resources "$V_SA_RESOURCES" \
@@ -1218,6 +1296,9 @@ run_variant() {
 	V_PDB_BOOL="$(if [[ "$V_PDB" == "on" ]]; then printf 'true'; else printf 'false'; fi)"
 	V_SA_BOOL="$(bool "$V_SA")"
 	V_SA_CLUSTER_BOOL="$(bool "$V_SA_CLUSTER")"
+	V_PDB_BOOL="true"
+	[[ "$V_PDB" == "off" ]] && V_PDB_BOOL="false"
+	[[ -n "$V_SOURCE_TOPIC" ]] || V_SOURCE_TOPIC="$SVC_NAME-events"
 
 	local values="$WORKDIR/values/$V_NAME.toml"
 	local platform_dir="$V_PLATFORM/services/$V_SVC_DIR"
@@ -1261,6 +1342,9 @@ v() {
 	V_SA_API_GROUP="${19:-}"
 	V_SA_RESOURCES="${20:-configmaps}"
 	V_SA_VERBS="${21:-get,list,watch}"
+	V_SOURCE_TOPIC="${22:-}"
+	V_SERVICE_ACCOUNT="${23:-}"
+	V_REPLICAS="${24:-}"
 	run_variant
 }
 
@@ -1296,10 +1380,11 @@ v knative-postgres "$FULL_PLATFORM" svc-knative-pg svc-knative-pg test-app-full 
 v knative-s3 "$FULL_PLATFORM" svc-knative-s3 svc-knative-s3 test-app-full svc_knative_s3 0 1 0 0 0 0 0 off
 v knative-kafka-publish "$FULL_PLATFORM" svc-knative-pub svc-knative-pub test-app-full svc_knative_pub 0 0 1 0 0 0 0 off
 v knative-kafka-source "$FULL_PLATFORM" svc-knative-src svc-knative-src test-app-full svc_knative_src 0 0 1 1 0 0 0 off
+v knative-long-source "$FULL_PLATFORM" svc-long-topic svc-long-topic test-app-full svc_long_topic 0 0 0 1 0 0 0 off 1 RollingUpdate 0 0 "" "configmaps" "get,list,watch" "orders-events-topic-that-is-longer-than-forty-three-chars" "long-runner"
 v knative-flagger "$FULL_PLATFORM" svc-knative-canary svc-knative-canary test-app-full svc_knative_canary 0 0 0 0 0 1 0 off
-v knative-service-account "$FULL_PLATFORM" svc-knative-sa svc-knative-sa test-app-full svc_knative_sa 0 0 0 0 0 0 0 off 1 0 "" "configmaps,pods" "get,list,watch"
-v knative-service-account-cluster "$FULL_PLATFORM" svc-knative-sa-cluster svc-knative-sa-cluster test-app-full svc_knative_sa_cluster 0 0 0 0 0 0 0 off 1 1 "" "pods" "get"
-v knative-kafka-source-sa "$FULL_PLATFORM" svc-knative-src-sa svc-knative-src-sa test-app-full svc_knative_src_sa 0 0 1 1 0 0 0 off 1 0 "" "configmaps" "get,list"
+v knative-service-account "$FULL_PLATFORM" svc-knative-sa svc-knative-sa test-app-full svc_knative_sa 0 0 0 0 0 0 0 off 1 RollingUpdate 1 0 "" "configmaps,pods" "get,list,watch"
+v knative-service-account-cluster "$FULL_PLATFORM" svc-knative-sa-cluster svc-knative-sa-cluster test-app-full svc_knative_sa_cluster 0 0 0 0 0 0 0 off 1 RollingUpdate 1 1 "" "pods" "get"
+v knative-kafka-source-sa "$FULL_PLATFORM" svc-knative-src-sa svc-knative-src-sa test-app-full svc_knative_src_sa 0 0 1 1 0 0 0 off 1 RollingUpdate 1 0 "" "configmaps" "get,list"
 
 # Deployment x optional infrastructure, including PDB on/off and Recreate.
 v deploy-pdb-on "$FULL_PLATFORM" svc-deploy-pdb svc-deploy-pdb test-app-full svc_deploy_pdb 0 0 0 0 1 0 0 on
@@ -1308,7 +1393,8 @@ v deploy-recreate "$FULL_PLATFORM" svc-deploy-recreate svc-deploy-recreate test-
 v deploy-postgres "$FULL_PLATFORM" svc-deploy-pg svc-deploy-pg test-app-full svc_deploy_pg 1 0 0 0 1 0 0 on
 v deploy-s3 "$FULL_PLATFORM" svc-deploy-s3 svc-deploy-s3 test-app-full svc_deploy_s3 0 1 0 0 1 0 0 on
 v deploy-kafka-publish "$FULL_PLATFORM" svc-deploy-pub svc-deploy-pub test-app-full svc_deploy_pub 0 0 1 0 1 0 0 on
-v deploy-service-account "$FULL_PLATFORM" svc-deploy-sa svc-deploy-sa test-app-full svc_deploy_sa 0 0 0 0 1 0 0 on 1 0 "apps" "deployments" "get,list"
+v deploy-service-account "$FULL_PLATFORM" svc-deploy-sa svc-deploy-sa test-app-full svc_deploy_sa 0 0 0 0 1 0 0 on 1 RollingUpdate 1 0 "apps" "deployments" "get,list"
+v deploy-replicas-one "$FULL_PLATFORM" svc-deploy-one svc-deploy-one test-app-full svc_deploy_one 0 0 0 0 1 0 0 on 1 RollingUpdate 0 0 "" "configmaps" "get,list,watch" "" "" "1"
 
 # Limitation: Deployment + kafka_source + flagger must render publisher-only.
 v deploy-kafka-source-limited "$FULL_PLATFORM" svc-deploy-src svc-deploy-src test-app-full svc_deploy_src 0 0 1 1 1 1 0 on
@@ -1317,7 +1403,7 @@ v deploy-kafka-source-limited "$FULL_PLATFORM" svc-deploy-src svc-deploy-src tes
 v kafka-off-platform-publish "$KAFKA_OFF_PLATFORM" svc-kafka-off-pub svc-kafka-off-pub test-app-kafka-off svc_kafka_off_pub 0 0 1 0 0 0 0 off
 
 # Snake-case input normalisation (service_slug keeps underscores, K8s names do not).
-v snake-case "$FULL_PLATFORM" orders-api orders_api test-app-full orders_api 1 0 0 0 0 0 0 off 1 0 "" "configmaps" "get"
+v snake-case "$FULL_PLATFORM" orders-api orders_api test-app-full orders_api 1 0 0 0 0 0 0 off 1 RollingUpdate 1 0 "" "configmaps" "get"
 
 # Image-update resources.
 v image-updates "$FULL_PLATFORM" svc-image-updates svc-image-updates test-app-full svc_image_updates 1 0 0 0 0 0 1 off
@@ -1504,6 +1590,239 @@ for _sa_svc in svc-knative-sa svc-knative-sa-cluster svc-deploy-sa; do
 			fi
 		fi
 	done
+done
+
+add_topic_out="$(
+	cd "$FULL_PLATFORM" && bash scripts/add-service.sh \
+		--name probe-topic --workload knative --kafka-publish --kafka-source \
+		--kafka-topic orders-events --kafka-source-topic tofu-events --dry-run 2>&1
+)" || true
+if [[ "$add_topic_out" == *"Topic 'orders-events' was not found"* &&
+	"$add_topic_out" == *"Topic 'tofu-events' was not found"* ]]; then
+	pass "add-service dry-run reports both effective Kafka topics"
+else
+	fail "add-service dry-run reports both effective Kafka topics"
+fi
+if [[ "$add_topic_out" == *"--topic probe-topic-events"* ]]; then
+	fail "add-service dry-run uses derived topic instead of overrides"
+else
+	pass "add-service dry-run omits derived topic when overrides are set"
+fi
+
+add_source_only_out="$(
+	cd "$FULL_PLATFORM" && bash scripts/add-service.sh \
+		--name probe-source --workload knative --kafka-source \
+		--kafka-source-topic tofu-events --dry-run 2>&1
+)" || true
+if [[ "$add_source_only_out" == *"Topic 'tofu-events' was not found"* &&
+	"$add_source_only_out" != *"Topic 'probe-source-events'"* ]]; then
+	pass "add-service dry-run source-only uses --kafka-source-topic"
+else
+	fail "add-service dry-run source-only uses --kafka-source-topic"
+fi
+
+add_sanitized_out="$(
+	cd "$FULL_PLATFORM" && bash scripts/add-service.sh \
+		--name probe-sanitized --workload knative --kafka-source \
+		--kafka-source-topic Events --dry-run 2>&1
+)" || true
+if [[ "$add_sanitized_out" == *"Topic 'Events' already appears in the local manifests"* ]]; then
+	pass "add-service dry-run looks up sanitized kafka.sources key"
+else
+	fail "add-service dry-run looks up sanitized kafka.sources key"
+fi
+
+add_replicas_one_out="$(
+	cd "$FULL_PLATFORM" && bash scripts/add-service.sh \
+		--name probe-replicas --workload deployment --replicas 1 --dry-run 2>&1
+)" || true
+if [[ "$add_replicas_one_out" == *"pdb_enabled forced off"* &&
+	"$add_replicas_one_out" == *"pdb_enabled"*"false"*"[derived]"* ]]; then
+	pass "add-service dry-run auto-disables PDB for --replicas 1"
+else
+	fail "add-service dry-run auto-disables PDB for --replicas 1"
+fi
+
+# ── add-service option flags (Kafka targets, replicas, PDB, ServiceAccount) ─
+echo
+echo "Testing add-service option flags"
+
+ADD_OPT_DIR="$WORKDIR/add-service-options"
+mkdir -p "$ADD_OPT_DIR"
+
+run_add_service_opt() {
+	local slug="$1"
+	shift
+	local log="$ADD_OPT_DIR/$slug.log"
+	if ( cd "$FULL_PLATFORM" && \
+		TEMPLATE_GIT_URL="$TEMPLATE_PATH" SERVICE_TEMPLATE_REF=main \
+		bash scripts/add-service.sh "$@" >"$log" 2>&1 ); then
+		pass "add-service option flags: $slug generated"
+		return 0
+	fi
+	tail -40 "$log" >&2
+	fail "add-service option flags: $slug generation"
+	return 1
+}
+
+if run_add_service_opt svc-added-knative \
+	--name svc-added-knative --workload knative --no-postgres --no-s3 \
+	--kafka-publish --kafka-source --kafka-topic orders-events \
+	--kafka-source-topic tofu-approvals --kafka-consumer-group shared-consumers \
+	--service-account orders-runner; then
+	K_ADD="$FULL_PLATFORM/services/svc-added-knative"
+	K_HR="$K_ADD/deploy/base/helmrelease.yaml"
+	if python3 - "$K_ADD/.cargo-generate/values.toml" <<'PY'
+import sys, tomllib
+with open(sys.argv[1], "rb") as fh:
+    v = tomllib.load(fh)["values"]
+assert v["kafka_topic"] == "orders-events", v["kafka_topic"]
+assert v["kafka_source_topic"] == "tofu-approvals", v["kafka_source_topic"]
+assert v["kafka_consumer_group"] == "shared-consumers", v["kafka_consumer_group"]
+assert v["service_account"] == "orders-runner", v["service_account"]
+assert v["pdb_enabled"] is True, v["pdb_enabled"]
+assert v["replicas"] == "", v["replicas"]
+PY
+	then
+		pass "add-service option flags: knative snapshot preserved"
+	else
+		fail "add-service option flags: knative snapshot preserved"
+	fi
+	if [[ "$(yq -r '.spec.values.kafka.sources."tofu-approvals".topic' "$K_HR")" == "tofu-approvals" ]] &&
+		[[ "$(yq -r '.spec.values.kafka.sources."tofu-approvals".consumerGroup' "$K_HR")" == "shared-consumers" ]]; then
+		pass "add-service option flags: KafkaSource topic/group threaded"
+	else
+		fail "add-service option flags: KafkaSource topic/group threaded"
+	fi
+	if yq -r '.spec.postRenderers[].kustomize.patches[].target.name' "$K_HR" 2>/dev/null |
+		grep -qx 'svc-added-knative-tofu-approvals-dlq'; then
+		pass "add-service option flags: DLQ target matches source topic"
+	else
+		fail "add-service option flags: DLQ target matches source topic"
+	fi
+	if yq -r '.spec.postRenderers[].kustomize.patches[] | select(.target.name == "svc-added-knative") | .patch' "$K_HR" 2>/dev/null |
+		grep -q 'serviceAccountName'; then
+		pass "add-service option flags: Knative ServiceAccount postRenderer"
+	else
+		fail "add-service option flags: Knative ServiceAccount postRenderer"
+	fi
+	if [[ -f "$K_ADD/deploy/base/serviceaccount.yaml" ]] &&
+		[[ "$(yq -r '.metadata.name' "$K_ADD/deploy/base/serviceaccount.yaml")" == "orders-runner" ]]; then
+		pass "add-service option flags: ServiceAccount manifest rendered"
+	else
+		fail "add-service option flags: ServiceAccount manifest rendered"
+	fi
+	if grep -qF 'topic = "orders-events"' "$K_ADD/config/default.toml" &&
+		grep -qF 'topic = "orders-events"' "$K_ADD/config/development.toml" &&
+		grep -qF 'topic = "orders-events"' "$K_ADD/config/production.toml"; then
+		pass "add-service option flags: publisher config uses --kafka-topic"
+	else
+		fail "add-service option flags: publisher config uses --kafka-topic"
+	fi
+fi
+
+if run_add_service_opt svc-added-deploy \
+	--name svc-added-deploy --workload deployment --no-postgres --no-s3 \
+	--kafka-publish --kafka-topic deploy-events \
+	--kafka-consumer-group deploy-consumers \
+	--replicas 4 --disable-pdb --service-account worker-runner; then
+	D_ADD="$FULL_PLATFORM/services/svc-added-deploy"
+	D_HR="$D_ADD/deploy/base/helmrelease.yaml"
+	if python3 - "$D_ADD/.cargo-generate/values.toml" <<'PY'
+import sys, tomllib
+with open(sys.argv[1], "rb") as fh:
+    v = tomllib.load(fh)["values"]
+assert v["workload_deployment"] is True, v["workload_deployment"]
+assert v["kafka_topic"] == "deploy-events", v["kafka_topic"]
+assert v["kafka_source_topic"] == "deploy-events", v["kafka_source_topic"]
+assert v["kafka_consumer_group"] == "deploy-consumers", v["kafka_consumer_group"]
+assert v["replicas"] == "4", v["replicas"]
+assert v["pdb_enabled"] is False, v["pdb_enabled"]
+assert v["service_account"] == "worker-runner", v["service_account"]
+PY
+	then
+		pass "add-service option flags: deployment snapshot preserved"
+	else
+		fail "add-service option flags: deployment snapshot preserved"
+	fi
+	if [[ "$(yq -r '.spec.values.services.app.workload.replicas' "$D_HR")" == "4" ]] &&
+		[[ "$(yq -r '.spec.values.services.app.podDisruptionBudget.enabled' "$D_HR")" == "false" ]]; then
+		pass "add-service option flags: base replicas/PDB values"
+	else
+		fail "add-service option flags: base replicas/PDB values"
+	fi
+	if yq -r '.spec.postRenderers[].kustomize.patches[] | select(.target.kind == "Deployment") | .patch' "$D_HR" 2>/dev/null |
+		grep -q 'serviceAccountName'; then
+		pass "add-service option flags: Deployment ServiceAccount postRenderer"
+	else
+		fail "add-service option flags: Deployment ServiceAccount postRenderer"
+	fi
+fi
+
+# Render the two add-service outputs and verify the resulting manifests.
+for _slug in svc-added-knative svc-added-deploy; do
+	_svc="$FULL_PLATFORM/services/$_slug"
+	[[ -d "$_svc" ]] || continue
+	for _env in dev staging prod; do
+		_dir="$ADD_OPT_DIR/render/$_slug/$_env"
+		mkdir -p "$_dir"
+		if ! kubectl kustomize "$_svc/deploy/overlays/$_env" \
+			>"$_dir/overlay.yaml" 2>"$_dir/kustomize.err"; then
+			fail "add-service option flags: $_slug/$_env kustomize render"
+			continue
+		fi
+		_ns="$(yq -r 'select(.kind == "HelmRelease") | .metadata.namespace' "$_dir/overlay.yaml")"
+		yq 'select(.kind == "HelmRelease") | .spec.values' "$_dir/overlay.yaml" >"$_dir/values.yaml"
+		if ! helm template "$_slug" "$CHART_DIR" -f "$_dir/values.yaml" \
+			--namespace "$_ns" --kube-version 1.32.0 \
+			>"$_dir/chart.yaml" 2>"$_dir/helm.err"; then
+			fail "add-service option flags: $_slug/$_env helm render"
+			continue
+		fi
+		pass "add-service option flags: $_slug/$_env rendered"
+	done
+done
+
+if [[ -f "$ADD_OPT_DIR/render/svc-added-knative/dev/chart.yaml" ]]; then
+	K_CHART="$ADD_OPT_DIR/render/svc-added-knative/dev/chart.yaml"
+	K_OVERLAY="$ADD_OPT_DIR/render/svc-added-knative/dev/overlay.yaml"
+	if [[ "$(yq -r 'select(.kind == "KafkaSource") | .spec.topics[0]' "$K_CHART")" == "tofu-approvals" ]] &&
+		[[ "$(yq -r 'select(.kind == "KafkaSource") | .spec.consumerGroup' "$K_CHART")" == "shared-consumers" ]]; then
+		pass "add-service option flags: rendered KafkaSource topic/group"
+	else
+		fail "add-service option flags: rendered KafkaSource topic/group"
+	fi
+	if [[ "$(yq -r 'select(.kind == "Service" and .metadata.name == "svc-added-knative-tofu-approvals-dlq") | .metadata.name' "$K_CHART")" == "svc-added-knative-tofu-approvals-dlq" ]]; then
+		pass "add-service option flags: rendered DLQ Service"
+	else
+		fail "add-service option flags: rendered DLQ Service"
+	fi
+	if [[ "$(yq -r 'select(.kind == "ServiceAccount") | .metadata.name' "$K_OVERLAY")" == "orders-runner" ]]; then
+		pass "add-service option flags: rendered ServiceAccount overlay object"
+	else
+		fail "add-service option flags: rendered ServiceAccount overlay object"
+	fi
+fi
+
+for _env in dev staging prod; do
+	_dchart="$ADD_OPT_DIR/render/svc-added-deploy/$_env/chart.yaml"
+	_doverlay="$ADD_OPT_DIR/render/svc-added-deploy/$_env/overlay.yaml"
+	[[ -f "$_dchart" ]] || continue
+	if [[ "$(yq -r 'select(.kind == "Deployment") | .spec.replicas' "$_dchart")" == "4" ]]; then
+		pass "add-service option flags: deploy/$_env replicas 4"
+	else
+		fail "add-service option flags: deploy/$_env replicas 4"
+	fi
+	if [[ -z "$(yq -r 'select(.kind == "PodDisruptionBudget") | .metadata.name' "$_dchart")" ]]; then
+		pass "add-service option flags: deploy/$_env PDB disabled"
+	else
+		fail "add-service option flags: deploy/$_env PDB disabled"
+	fi
+	if [[ "$(yq -r 'select(.kind == "ServiceAccount") | .metadata.name' "$_doverlay")" == "worker-runner" ]]; then
+		pass "add-service option flags: deploy/$_env ServiceAccount object"
+	else
+		fail "add-service option flags: deploy/$_env ServiceAccount object"
+	fi
 done
 
 printf '\nTOTAL variants=%s pass=%s fail=%s\n' "$VARIANTS" "$PASS" "$FAIL"
