@@ -149,6 +149,19 @@ For private repositories, create the Flux SSH deploy-key Secret once:
 make git-auth
 ```
 
+Every overlay targets `{{ target_namespace }}` through kustomize's `namespace:`
+field. {% if manage_namespace %}When `target_namespace` is not `default`, the
+overlays also render a `Namespace` resource labeled
+`kustomize.toolkit.fluxcd.io/prune: disabled` to keep it alive. If your cluster
+or another process already manages the namespace, regenerate with
+`manage_namespace = false` to omit that resource and its metadata; namespaced
+resources still target `{{ target_namespace }}`.{% else %}This project was
+generated with `manage_namespace = false`, so no `Namespace` resource (and no
+namespace labels or annotations) is rendered; pre-create `{{ target_namespace }}`
+and let your cluster own its metadata.{% endif %} The local Kind workflow
+(`make local-up` / `make dev-restart`) creates `{{ target_namespace }}` on demand
+if it is missing.
+
 {% if workload_type == "Deployment" %}
 ### Long-Running Workload
 

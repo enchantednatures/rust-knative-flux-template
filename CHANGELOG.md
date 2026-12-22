@@ -69,6 +69,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `manage_namespace` generation option (default `true`). When `false`,
+  `deploy/overlays/{dev,staging,prod}/namespace.yaml` is omitted and the
+  generated overlays apply no Namespace resource or namespace-level metadata,
+  so a cluster-managed namespace is never clobbered. The overlays' kustomize
+  `namespace:` field still targets `target_namespace` for all app resources.
+  `manage_namespace = true` preserves the previous output.
 - Generation-input snapshots. Every generated project records its answers in
   `.cargo-generate/values.toml` (hook-written, committed) and every service added
   with `make add-service` records its own in

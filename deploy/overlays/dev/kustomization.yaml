@@ -11,7 +11,7 @@ resources:
   # Added services register their self-contained per-environment deploy
   # subtree here (written by `make add-service`):
   # - ../../../services/<service>/deploy/overlays/dev
-  {% if target_namespace != "default" %}
+  {% if manage_namespace and target_namespace != "default" %}
   - namespace.yaml
   {% endif %}
   {% if network_policy_allow_all %}

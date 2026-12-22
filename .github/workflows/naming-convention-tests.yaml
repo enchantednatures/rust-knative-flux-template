@@ -96,6 +96,7 @@ jobs:
           feature_cluster_smoke = false
           enable_image_updates = false
           target_namespace = "default"
+          manage_namespace = true
           github_org = "test-org"
           github_repo = "test-repo"
           default_branch = "main"

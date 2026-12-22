@@ -1,4 +1,4 @@
-{% if target_namespace != "default" %}
+{% if manage_namespace and target_namespace != "default" %}
 apiVersion: v1
 kind: Namespace
 metadata:
