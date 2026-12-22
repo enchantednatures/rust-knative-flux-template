@@ -169,8 +169,10 @@ criterion = { version = "0.5", features = ["async_tokio"] }
 governor = "0.8"
 # Metrics exporter types used by tests
 metrics-exporter-prometheus = { workspace = true }
+{% if feature_redis %}
 # Redis client used by test state
 redis = { workspace = true }
+{% endif %}
 # Tracing subscriber used by tracing tests
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 # UUID helpers used by benchmarks and feature tests
