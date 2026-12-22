@@ -316,7 +316,7 @@ render_variant() {
 			return 1
 		fi
 		# Apply the HelmRelease postRenderers with kustomize, mirroring Flux.
-		if [[ "$(yq -r 'select(.kind == "HelmRelease") | .spec.postRenderers | length // 0' "$render_dir/$env/overlay.yaml" | head -1)" != "0" ]]; then
+		if [[ "$(yq -r 'select(.kind == "HelmRelease") | .spec.postRenderers | length' "$render_dir/$env/overlay.yaml" | head -1)" != "0" ]]; then
 			mkdir -p "$render_dir/$env/postrender"
 			cp "$render_dir/$env/chart.yaml" "$render_dir/$env/postrender/resources.yaml"
 			python3 - "$render_dir/$env/overlay.yaml" "$render_dir/$env/postrender/kustomization.yaml" <<'PYPOST'
