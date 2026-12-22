@@ -319,8 +319,19 @@ render_variant() {
 		if [[ "$(yq -r 'select(.kind == "HelmRelease") | .spec.postRenderers | length // 0' "$render_dir/$env/overlay.yaml" | head -1)" != "0" ]]; then
 			mkdir -p "$render_dir/$env/postrender"
 			cp "$render_dir/$env/chart.yaml" "$render_dir/$env/postrender/resources.yaml"
-			yq 'select(.kind == "HelmRelease") | {"resources": ["resources.yaml"], "patches": (.spec.postRenderers | map(.kustomize.patches[]) | flatten)}' \
-				"$render_dir/$env/overlay.yaml" >"$render_dir/$env/postrender/kustomization.yaml"
+			python3 - "$render_dir/$env/overlay.yaml" "$render_dir/$env/postrender/kustomization.yaml" <<'PYPOST'
+import sys, yaml
+with open(sys.argv[1], encoding="utf-8") as handle:
+    docs = [doc for doc in yaml.safe_load_all(handle) if isinstance(doc, dict)]
+release = next(doc for doc in docs if doc.get("kind") == "HelmRelease")
+patches = [
+    patch
+    for renderer in ((release.get("spec") or {}).get("postRenderers") or [])
+    for patch in ((renderer.get("kustomize") or {}).get("patches") or [])
+]
+with open(sys.argv[2], "w", encoding="utf-8") as handle:
+    yaml.safe_dump({"resources": ["resources.yaml"], "patches": patches}, handle)
+PYPOST
 			if ! kubectl kustomize "$render_dir/$env/postrender" \
 				>"$render_dir/$env/postrendered.yaml" 2>"$render_dir/$env/postrender.err"; then
 				fail "$V_NAME/$env postRenderer kustomize"
