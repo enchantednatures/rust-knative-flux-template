@@ -131,6 +131,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Tested generation presets for non-interactive project creation: `lean` maps
+  to the root `template-values.toml` (default profile, no features), plus
+  `presets/knative-kafka.toml` and `presets/deployment-kafka.toml`. Use
+  `scripts/generate-from-preset.sh <preset> <project-name>` to map a preset name
+  to `--values-file` and override `project_name`; direct
+  `cargo generate --values-file template-values.toml` or
+  `--values-file presets/<preset>.toml` works too. Preset names are restricted
+  to plain lowercase identifiers (no path traversal), the wrapper runs through
+  `scripts/generate-project.sh` and the central pinned `cargo-generate`
+  preflight (`scripts/install-cargo-generate.sh` /
+  `scripts/check-cargo-generate-version.sh`), and CI installs the pinned CLI.
+  Presets are template-authoring inputs and do not ship to generated projects.
+  Values files pre-declare `generation_profile = "default"` for compatibility
+  with the minimal generation profile, and `lean` avoids colliding with
+  that minimal profile's naming. `scripts/check-template-values.sh` validates
+  all checked-in values files (`template-values*.toml`, `ci/template-values*.toml`,
+  `presets/*.toml`) with a real condition parser, types/choices/regexes, and
+  active conditionals, and adds `--values <file>`. `scripts/test-presets.sh`
+  renders every preset silently, runs `cargo check --workspace`, asserts expected
+  feature files, and proves Deployment suppression with a derived values file
+  that enables Knative-only flags on Deployment. Documented in `CONTRIBUTING.md`
+  and `docs/TEMPLATE_GUIDE.md`.
 - Pinned `cargo-generate` tooling. `scripts/cargo-generate-version.sh` is the
   single source of truth for the exact tested version (0.25.1) and template
   minimum (0.23.14). `scripts/install-cargo-generate.sh` installs the exact

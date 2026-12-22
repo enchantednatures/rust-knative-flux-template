@@ -403,9 +403,20 @@ def validate_values(path: pathlib.Path, label: str) -> bool:
     except tomllib.TOMLDecodeError as err:
         print(f"✗ {label}: invalid TOML: {err}", file=sys.stderr)
         return False
+    extra_sections = sorted(set(data) - {"values"})
+    if extra_sections:
+        print(
+            f"✗ {label}: unexpected top-level section(s): "
+            + ", ".join(extra_sections),
+            file=sys.stderr,
+        )
+        return False
     values = data.get("values")
     if not isinstance(values, dict):
         print(f"✗ {label}: missing [values] table", file=sys.stderr)
+        return False
+    if not values:
+        print(f"✗ {label}: [values] table must not be empty", file=sys.stderr)
         return False
 
     errors: list[str] = []
@@ -710,13 +721,17 @@ for name in placeholders:
     if len(name) > 0 and not re.fullmatch(r"[a-z][a-z0-9_]*", name):
         warn(f"unexpected placeholder name: {name}")
 
-# 3. Validate the checked-in presets (and any future ci/template-values*.toml).
+# 3. Validate the checked-in values presets (template-values, ci, and presets).
 preset_paths: list[pathlib.Path] = []
-for candidate in [root / "template-values.toml", *sorted((root / "ci").glob("template-values*.toml"))]:
+for candidate in [
+    root / "template-values.toml",
+    *sorted((root / "ci").glob("template-values*.toml")),
+    *sorted((root / "presets").glob("*.toml")),
+]:
     if candidate.is_file() and candidate not in preset_paths:
         preset_paths.append(candidate)
 if not preset_paths:
-    fail("no generation values presets found (template-values.toml / ci/template-values-full.toml)")
+    fail("no generation values presets found (template-values.toml / ci/template-values*.toml / presets/*.toml)")
 preset_ok = True
 for preset in preset_paths:
     if not validate_values(preset, str(preset.relative_to(root))):
@@ -728,5 +743,6 @@ print(
     f"✓ generation inputs snapshot: {len(placeholders)} placeholders, "
     f"template version {template_version}"
 )
+print(f"✓ presets: {len(preset_paths)} values files validated against placeholders and conditions")
 print("✓ values-file invocation: --values-file with TOML [values] presets")
 PY

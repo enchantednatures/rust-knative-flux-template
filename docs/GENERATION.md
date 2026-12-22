@@ -8,11 +8,14 @@ projects.
 
 The minimum supported CLI is declared in `cargo-generate.toml` as
 `[template] cargo_generate_version`; array placeholders in conditional
-expressions require that minimum. Install a supported `cargo-generate` release
-(for example `cargo install cargo-generate --locked`) before generating or
-running template updates, then check the installed CLI:
+expressions require that minimum. This repository pins and CI-tests an exact
+CLI version in `scripts/cargo-generate-version.sh`; install it with
+`./scripts/install-cargo-generate.sh` (or `make bootstrap-cargo-generate` in a
+generated project) before generating or running template updates, then verify
+the installed CLI:
 
 ```bash
+./scripts/check-cargo-generate-version.sh
 cargo generate --version
 ```
 
