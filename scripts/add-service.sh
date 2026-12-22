@@ -242,6 +242,36 @@ toml_kafka_broker() {
 	' "$file"
 }
 
+toml_q() {
+	printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'
+}
+
+toml_str() {
+	printf '%s = "%s"\n' "$1" "$(toml_q "$2")"
+}
+
+# toml_section_value <file> <section> <key>
+#
+# Reads a simple string value (names, versions) from a generated snapshot. Only
+# used for values that never contain TOML escapes, so no unescaping is done.
+toml_section_value() {
+	local file="$1" section="$2" key="$3"
+	[[ -f "$file" ]] || return 0
+	awk -v section="$section" -v key="$key" '
+		/^[[:space:]]*\[/ {
+			s = $0; sub(/^[[:space:]]*\[/, "", s); sub(/\][[:space:]]*$/, "", s); next
+		}
+		s == section {
+			line = $0
+			if (line ~ ("^[[:space:]]*" key "[[:space:]]*=")) {
+				sub(/^[^=]*=[[:space:]]*/, "", line); sub(/[[:space:]]+$/, "", line)
+				if (line ~ /^".*"$/) { line = substr(line, 2, length(line) - 2) }
+				print line; exit
+			}
+		}
+	' "$file"
+}
+
 # app_data_storage_class <file> - storageClassName for the app-data claim.
 app_data_storage_class() {
 	local file="$1"
@@ -1166,36 +1196,6 @@ else
 	echo "No Kafka broker detected; set --kafka-broker before creating the topic '$KAFKA_TOPIC'."
 fi
 echo
-
-toml_q() {
-	printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'
-}
-
-toml_str() {
-	printf '%s = "%s"\n' "$1" "$(toml_q "$2")"
-}
-
-# toml_section_value <file> <section> <key>
-#
-# Reads a simple string value (names, versions) from a generated snapshot. Only
-# used for values that never contain TOML escapes, so no unescaping is done.
-toml_section_value() {
-	local file="$1" section="$2" key="$3"
-	[[ -f "$file" ]] || return 0
-	awk -v section="$section" -v key="$key" '
-		/^[[:space:]]*\[/ {
-			s = $0; sub(/^[[:space:]]*\[/, "", s); sub(/\][[:space:]]*$/, "", s); next
-		}
-		s == section {
-			line = $0
-			if (line ~ ("^[[:space:]]*" key "[[:space:]]*=")) {
-				sub(/^[^=]*=[[:space:]]*/, "", line); sub(/[[:space:]]+$/, "", line)
-				if (line ~ /^".*"$/) { line = substr(line, 2, length(line) - 2) }
-				print line; exit
-			}
-		}
-	' "$file"
-}
 
 # write_service_values_snapshot <target-dir> <values-file> <slug>
 #
