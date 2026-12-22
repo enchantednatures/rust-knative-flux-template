@@ -543,12 +543,14 @@ jobs:
           status=0
           for path in \
             service-template \
+            dataflow-template \
             .omo \
             .sisyphus \
             .specify \
             scripts/test-template-matrix.sh \
             scripts/test-service-renders.sh \
             scripts/test-namespace-isolation.sh \
+            scripts/test-dataflow-service-renders.sh \
             scripts/check-template-values.sh \
             scripts/test-template-values.sh \
             template-values-minimal.toml \
@@ -2298,6 +2300,82 @@ jobs:
         run: bash scripts/test-namespace-isolation.sh
         shell: bash
 
+  dataflow-service-renders:
+    name: "Dataflow service renders"
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-yaml build-essential pkg-config libssl-dev cmake             libcurl4-openssl-dev libsasl2-dev libzstd-dev zlib1g-dev
+        shell: bash
+
+      - name: Install helm, kubectl, and yq
+        run: |
+          curl -sSL https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash
+          curl -sSLo /tmp/kubectl https://dl.k8s.io/release/v1.32.0/bin/linux/amd64/kubectl
+          sudo install -m 0755 /tmp/kubectl /usr/local/bin/kubectl
+          sudo curl -sSLo /usr/local/bin/yq \
+            https://github.com/mikefarah/yq/releases/download/v4.44.3/yq_linux_amd64
+          sudo chmod +x /usr/local/bin/yq
+          helm version --short
+          kubectl version --client
+          yq --version
+        shell: bash
+
+      - name: Install cargo-generate
+        run: cargo install cargo-generate --locked
+        shell: bash
+
+      - name: Generate, render, and compile dataflow variants
+        run: RUN_CARGO_CHECK=1 CHECK_LAKEHOUSE=0 bash scripts/test-dataflow-service-renders.sh
+        shell: bash
+
+  dataflow-lakehouse-compile:
+    name: "Dataflow lakehouse compile"
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-yaml build-essential pkg-config libssl-dev cmake \
+            libcurl4-openssl-dev libsasl2-dev libzstd-dev zlib1g-dev
+        shell: bash
+
+      - name: Install helm, kubectl, and yq
+        run: |
+          curl -sSL https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash
+          curl -sSLo /tmp/kubectl https://dl.k8s.io/release/v1.32.0/bin/linux/amd64/kubectl
+          sudo install -m 0755 /tmp/kubectl /usr/local/bin/kubectl
+          sudo curl -sSLo /usr/local/bin/yq \
+            https://github.com/mikefarah/yq/releases/download/v4.44.3/yq_linux_amd64
+          sudo chmod +x /usr/local/bin/yq
+        shell: bash
+
+      - name: Install cargo-generate
+        run: cargo install cargo-generate --locked
+        shell: bash
+
+      - name: Compile the lakehouse variant
+        run: RUN_CARGO_CHECK=0 CHECK_LAKEHOUSE=1 bash scripts/test-dataflow-service-renders.sh
+        shell: bash
+
   full-stack:
     name: "Full-stack validation"
     runs-on: ubuntu-latest
@@ -2720,12 +2798,14 @@ jobs:
           status=0
           for path in \
             service-template \
+            dataflow-template \
             .omo \
             .sisyphus \
             .specify \
             scripts/test-template-matrix.sh \
             scripts/test-service-renders.sh \
             scripts/test-namespace-isolation.sh \
+            scripts/test-dataflow-service-renders.sh \
             scripts/check-template-values.sh \
             scripts/test-template-values.sh \
             template-values-minimal.toml \

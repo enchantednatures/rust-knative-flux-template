@@ -547,7 +547,7 @@ update_target() { # <label> <ours> <snapshot> <source> <ref> <subfolder> <projec
 	merge_tree "$workroot" "$base_dir" "$theirs_dir"
 
 	# Services: advance the recorded merge base to the release we just rendered.
-	if [[ "$subfolder" == "service-template" && -n "$target_version" ]]; then
+	if [[ ( "$subfolder" == "service-template" || "$subfolder" == "dataflow-template" ) && -n "$target_version" ]]; then
 		local svc_snapshot="$workroot/$SNAPSHOT_REL"
 		if [[ -f "$svc_snapshot" ]] &&
 			[[ "$(toml_lookup "$svc_snapshot" template version)" != "$target_version" ]]; then
@@ -713,7 +713,9 @@ if [[ "$ROOT_ONLY" == 0 ]]; then
 			[[ -n "$svc_name" ]] || svc_name="$slug"
 			svc_version="$(toml_lookup "$snapshot" template version)"
 			[[ -n "$svc_version" ]] || svc_version="$ROOT_VERSION"
-			update_target "service/$slug" "$svc_dir" "$snapshot" "$SVC_SRC" "$SVC_REF" "service-template" "$svc_name" "$svc_version"
+			svc_subfolder="$(toml_lookup "$snapshot" template subfolder)"
+			[[ -n "$svc_subfolder" ]] || svc_subfolder="service-template"
+			update_target "service/$slug" "$svc_dir" "$snapshot" "$SVC_SRC" "$SVC_REF" "$svc_subfolder" "$svc_name" "$svc_version"
 		done < <(service_snapshots)
 	fi
 fi

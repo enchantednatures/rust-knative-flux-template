@@ -85,6 +85,7 @@ ROOT="$(dirname "$SCRIPT_DIR")"
 # CLI
 # ---------------------------------------------------------------------------
 
+TEMPLATE_SUBFOLDER="service-template"
 NAME=""
 WORKLOAD="knative"
 WORKLOAD_STRATEGY="RollingUpdate"
@@ -110,12 +111,56 @@ REPLICAS_OVERRIDE=""
 DISABLE_PDB=0
 DISABLE_PDB_CLI=0
 SERVICE_ACCOUNT=""
+KAFKA_CONSUMER=""
+KAFKA_CONSUMER_SET=0
+TIMELY_WORKERS="1"
+LAKEHOUSE=false
+LAKEHOUSE_SET=""
+GRAVITINO_URI="http://gravitino:9001/iceberg/"
+LAKEHOUSE_WAREHOUSE=""
+KNATIVE_MIN_SCALE="1"
+KNATIVE_MAX_SCALE="1"
 PROBE_CLUSTER=0
 DRY_RUN=0
 FORCE=0
 
 usage() {
-	sed -n '2,/^[^#]/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'
+	if [[ "$TEMPLATE_SUBFOLDER" == "dataflow-template" ]]; then
+		cat <<'EOF'
+add-dataflow-service.sh - generate a Timely Dataflow Kafka stream-processing service
+
+Usage:
+  scripts/add-dataflow-service.sh --name <slug> [options]
+
+Options:
+  --name <slug>                     Service slug (kebab-case; required)
+  --workload knative|deployment     Workload kind (default: knative)
+  --kafka-consumer direct|knative-source
+                                    Ingestion path (default: direct)
+  --direct-kafka                    Alias for --kafka-consumer direct
+  --kafka-source / --no-kafka-source
+                                    Use / do not use a Knative KafkaSource
+  --kafka-topic <name>              Override the topic (default: <slug>-events)
+  --kafka-consumer-group <name>     Override the consumer group (default: <slug>-consumers)
+  --kafka-broker <host:port>        Override the detected broker for all envs
+  --timely-workers <n>              Timely worker threads per pod (default: 1)
+  --knative-min-scale <n>           Knative minScale (must be >= 1; default: 1)
+  --knative-max-scale <n>           Knative maxScale (default: 1, bounded by partitions)
+  --lakehouse / --no-lakehouse      Enable the optional DataFusion + Iceberg REST path
+  --gravitino-uri <url>             Iceberg REST catalog URI (default: http://gravitino:9001/iceberg/)
+  --lakehouse-warehouse <uri>       Iceberg warehouse URI (default: s3://<project>-app-data/warehouse)
+  --s3 / --no-s3                    Reuse the project app-data S3 claim
+  --probe-cluster                   Probe the current cluster read-only (opt-in)
+  --no-probe                        Compatibility no-op (probing is off by default)
+  --dry-run                         Print the plan; change nothing
+  --force                           Allow overwriting a non-empty services/<slug>
+  --help                            Show this help
+
+Shares workspace/overlay/snapshot registration with scripts/add-service.sh.
+EOF
+	else
+		sed -n '2,/^[^#]/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'
+	fi
 }
 
 need_value() {
@@ -134,6 +179,18 @@ while [[ $# -gt 0 ]]; do
 			need_value "$1" "${2:-}"; NAME="$REPLY"; shift 2 ;;
 		--name=*)
 			NAME="${1#*=}"; shift ;;
+		--template)
+			need_value "$1" "${2:-}"; case "$REPLY" in
+				dataflow|dataflow-template) TEMPLATE_SUBFOLDER="dataflow-template" ;;
+				service|service-template) TEMPLATE_SUBFOLDER="service-template" ;;
+				*) echo "Error: --template must be service-template or dataflow-template" >&2; exit 2 ;;
+			esac; shift 2 ;;
+		--template=*)
+			case "${1#*=}" in
+				dataflow|dataflow-template) TEMPLATE_SUBFOLDER="dataflow-template" ;;
+				service|service-template) TEMPLATE_SUBFOLDER="service-template" ;;
+				*) echo "Error: --template must be service-template or dataflow-template" >&2; exit 2 ;;
+			esac; shift ;;
 		--workload)
 			need_value "$1" "${2:-}"; WORKLOAD="$REPLY"; shift 2 ;;
 		--workload=*)
@@ -166,6 +223,36 @@ while [[ $# -gt 0 ]]; do
 			KAFKA_SOURCE_SET=true; shift ;;
 		--no-kafka-source)
 			KAFKA_SOURCE_SET=false; shift ;;
+		--kafka-consumer)
+			need_value "$1" "${2:-}"; KAFKA_CONSUMER="$REPLY"; KAFKA_CONSUMER_SET=1; shift 2 ;;
+		--kafka-consumer=*)
+			KAFKA_CONSUMER="${1#*=}"; KAFKA_CONSUMER_SET=1; shift ;;
+		--direct-kafka)
+			KAFKA_CONSUMER="direct"; KAFKA_CONSUMER_SET=1; shift ;;
+		--timely-workers)
+			need_value "$1" "${2:-}"; TIMELY_WORKERS="$REPLY"; shift 2 ;;
+		--timely-workers=*)
+			TIMELY_WORKERS="${1#*=}"; shift ;;
+		--knative-min-scale)
+			need_value "$1" "${2:-}"; KNATIVE_MIN_SCALE="$REPLY"; shift 2 ;;
+		--knative-min-scale=*)
+			KNATIVE_MIN_SCALE="${1#*=}"; shift ;;
+		--knative-max-scale)
+			need_value "$1" "${2:-}"; KNATIVE_MAX_SCALE="$REPLY"; shift 2 ;;
+		--knative-max-scale=*)
+			KNATIVE_MAX_SCALE="${1#*=}"; shift ;;
+		--lakehouse)
+			LAKEHOUSE=true; LAKEHOUSE_SET=1; shift ;;
+		--no-lakehouse)
+			LAKEHOUSE=false; LAKEHOUSE_SET=1; shift ;;
+		--gravitino-uri)
+			need_value "$1" "${2:-}"; GRAVITINO_URI="$REPLY"; shift 2 ;;
+		--gravitino-uri=*)
+			GRAVITINO_URI="${1#*=}"; shift ;;
+		--lakehouse-warehouse)
+			need_value "$1" "${2:-}"; LAKEHOUSE_WAREHOUSE="$REPLY"; shift 2 ;;
+		--lakehouse-warehouse=*)
+			LAKEHOUSE_WAREHOUSE="${1#*=}"; shift ;;
 		--enable-flagger)
 			FLAGGER_SET=true; shift ;;
 		--no-flagger|--no-enable-flagger)
@@ -1167,79 +1254,212 @@ fi
 # Effective options (detected defaults + explicit flags + safety forced-offs)
 # ---------------------------------------------------------------------------
 
+DATAFLOW_MODE=false
+EVENT_TYPE=""
+INGESTION_DIRECT=false
 INCLUDE_REDIS=false
-[[ "$REDIS_PRESENT" == true ]] && INCLUDE_REDIS=true
-[[ -n "$REDIS_SET" ]] && INCLUDE_REDIS="$REDIS_SET"
-
-INCLUDE_POSTGRES=false
-[[ "$PG_CLUSTER_PRESENT" == true ]] && INCLUDE_POSTGRES=true
-[[ -n "$POSTGRES_SET" ]] && INCLUDE_POSTGRES="$POSTGRES_SET"
-
-INCLUDE_S3=false
-[[ "$APP_DATA_CLAIM" == true ]] && INCLUDE_S3=true
-[[ -n "$S3_SET" ]] && INCLUDE_S3="$S3_SET"
-
-KAFKA_PUBLISH=false
-[[ -n "$KAFKA_PUBLISH_SET" ]] && KAFKA_PUBLISH="$KAFKA_PUBLISH_SET"
-KAFKA_SOURCE=false
-[[ -n "$KAFKA_SOURCE_SET" ]] && KAFKA_SOURCE="$KAFKA_SOURCE_SET"
-ENABLE_FLAGGER=false
-[[ -n "$FLAGGER_SET" ]] && ENABLE_FLAGGER="$FLAGGER_SET"
 ENABLE_SERVICE_ACCOUNT=false
-[[ -n "$SERVICE_ACCOUNT_SET" ]] && ENABLE_SERVICE_ACCOUNT="$SERVICE_ACCOUNT_SET"
 SERVICE_ACCOUNT_CLUSTER_WIDE=false
-[[ -n "$SERVICE_ACCOUNT_CLUSTER_WIDE_SET" ]] && SERVICE_ACCOUNT_CLUSTER_WIDE="$SERVICE_ACCOUNT_CLUSTER_WIDE_SET"
 
-WORKLOAD_DEPLOYMENT=false
-[[ "$WORKLOAD" == "deployment" ]] && WORKLOAD_DEPLOYMENT=true
+if [[ "$TEMPLATE_SUBFOLDER" == "dataflow-template" ]]; then
+	DATAFLOW_MODE=true
+	INCLUDE_POSTGRES=false
+	INCLUDE_S3=false
+	[[ "$APP_DATA_CLAIM" == true ]] && INCLUDE_S3=true
+	[[ -n "$S3_SET" ]] && INCLUDE_S3="$S3_SET"
+	KAFKA_PUBLISH=false
+	ENABLE_FLAGGER=false
+	KAFKA_SOURCE=false
 
-if [[ -n "$KAFKA_BROKER_OVERRIDE" && ! "$KAFKA_BROKER_OVERRIDE" =~ ^[A-Za-z0-9._-]+:[0-9]+$ ]]; then
-	echo "Error: --kafka-broker must be <host:port> (got '$KAFKA_BROKER_OVERRIDE')" >&2
-	exit 1
-fi
+	WORKLOAD_DEPLOYMENT=false
+	[[ "$WORKLOAD" == "deployment" ]] && WORKLOAD_DEPLOYMENT=true
 
-if [[ "$INCLUDE_REDIS" == true && "$REDIS_PRESENT" != true ]]; then
-	echo "Error: --redis requested but no project-level Redis was detected" >&2
-	echo "Enable feature_redis in the platform project or pass --no-redis." >&2
-	exit 1
-fi
-if [[ "$INCLUDE_POSTGRES" == true && "$PG_CLUSTER_PRESENT" != true ]]; then
-	echo "Error: --postgres requested but no CloudNativePG Cluster was detected" >&2
-	echo "Enable feature_postgres in the platform project or pass --no-postgres." >&2
-	exit 1
-fi
-if [[ "$INCLUDE_POSTGRES" == true && "$CNPG_OPERATOR" != true ]]; then
-	echo "Error: --postgres requested but the CNPG operator manifests were not detected" >&2
-	exit 1
-fi
-if [[ "$INCLUDE_S3" == true && "$APP_DATA_CLAIM" != true ]]; then
-	echo "Error: --s3 requested but the project-level app-data claim was not detected" >&2
-	echo "Enable feature_s3 in the platform project or pass --no-s3." >&2
-	exit 1
-fi
-if [[ "$KAFKA_PUBLISH" == true || "$KAFKA_SOURCE" == true ]]; then
+	if [[ -n "$KAFKA_BROKER_OVERRIDE" && ! "$KAFKA_BROKER_OVERRIDE" =~ ^[A-Za-z0-9._-]+:[0-9]+$ ]]; then
+		echo "Error: --kafka-broker must be <host:port> (got '$KAFKA_BROKER_OVERRIDE')" >&2
+		exit 1
+	fi
+
+	local_consumer=""
+	if (( KAFKA_CONSUMER_SET == 1 )); then
+		case "$KAFKA_CONSUMER" in
+			direct|knative-source) local_consumer="$KAFKA_CONSUMER" ;;
+			*) echo "Error: --kafka-consumer must be 'direct' or 'knative-source' (got '$KAFKA_CONSUMER')" >&2; exit 2 ;;
+		esac
+		if [[ -n "$KAFKA_SOURCE_SET" ]]; then
+			if [[ "$KAFKA_SOURCE_SET" == true && "$local_consumer" != "knative-source" ]] ||
+				[[ "$KAFKA_SOURCE_SET" == false && "$local_consumer" != "direct" ]]; then
+				echo "Error: --kafka-consumer conflicts with --kafka-source/--no-kafka-source" >&2
+				exit 2
+			fi
+		fi
+	elif [[ -n "$KAFKA_SOURCE_SET" ]]; then
+		if [[ "$KAFKA_SOURCE_SET" == true ]]; then local_consumer="knative-source"; else local_consumer="direct"; fi
+	else
+		local_consumer="direct"
+	fi
+
+	case "$local_consumer" in
+		direct)
+			INGESTION_DIRECT=true
+			KAFKA_SOURCE=false
+			;;
+		knative-source)
+			INGESTION_DIRECT=false
+			KAFKA_SOURCE=true
+			;;
+	esac
+
+	if [[ "$WORKLOAD_DEPLOYMENT" == true && "$KAFKA_SOURCE" == true ]]; then
+		echo "Error: --kafka-consumer knative-source requires the Knative workload; Deployment mode cannot render a KafkaSource" >&2
+		echo "Use --kafka-consumer direct (the default) for Deployment." >&2
+		exit 1
+	fi
 	if [[ -z "$KAFKA_BROKER" ]]; then
-		echo "Error: Kafka was requested but no broker was detected" >&2
+		echo "Error: a dataflow service requires Kafka, but no broker was detected" >&2
 		echo "Pass --kafka-broker <host:port> or set KAFKA_BROKER_URL." >&2
 		exit 1
 	fi
-fi
-if [[ "$WORKLOAD_DEPLOYMENT" == true && "$KAFKA_SOURCE" == true ]]; then
+
+	if [[ ! "$TIMELY_WORKERS" =~ ^[1-9][0-9]*$ ]] || (( TIMELY_WORKERS > 128 )); then
+		echo "Error: --timely-workers must be an integer between 1 and 128" >&2
+		exit 1
+	fi
+	if [[ ! "$KNATIVE_MIN_SCALE" =~ ^[1-9][0-9]*$ ]]; then
+		echo "Error: --knative-min-scale must be >= 1 for stateful Timely workers" >&2
+		exit 1
+	fi
+	if [[ ! "$KNATIVE_MAX_SCALE" =~ ^[1-9][0-9]*$ ]]; then
+		echo "Error: --knative-max-scale must be >= 1" >&2
+		exit 1
+	fi
+	if (( KNATIVE_MAX_SCALE < KNATIVE_MIN_SCALE )); then
+		echo "Error: --knative-max-scale must be >= --knative-min-scale" >&2
+		exit 1
+	fi
+
+	KAFKA_TOPIC="${KAFKA_TOPIC_OVERRIDE:-${SLUG}-events}"
+	KAFKA_CONSUMER_GROUP="${KAFKA_CONSUMER_GROUP_OVERRIDE:-${SLUG}-consumers}"
+	KAFKA_SOURCE_TOPIC="${KAFKA_SOURCE_TOPIC_OVERRIDE:-$KAFKA_TOPIC}"
+	if [[ ! "$KAFKA_TOPIC" =~ ^[^[:space:]]+$ ]]; then
+		echo "Error: --kafka-topic must be a non-empty name without whitespace" >&2
+		exit 1
+	fi
+	if [[ ! "$KAFKA_CONSUMER_GROUP" =~ ^[^[:space:]]+$ ]]; then
+		echo "Error: --kafka-consumer-group must be a non-empty name without whitespace" >&2
+		exit 1
+	fi
+
+	if [[ "$LAKEHOUSE" == true ]]; then
+		if [[ "$APP_DATA_CLAIM" != true ]]; then
+			echo "Error: --lakehouse requires the project-level S3 app-data claim" >&2
+			echo "Enable feature_s3 in the platform project or pass --no-lakehouse." >&2
+			exit 1
+		fi
+		if [[ -n "$S3_SET" && "$S3_SET" == false ]]; then
+			echo "Error: --lakehouse cannot be combined with --no-s3 (Iceberg uses the project S3 claim)" >&2
+			exit 1
+		fi
+		INCLUDE_S3=true
+		if [[ ! "$GRAVITINO_URI" =~ ^https?:// ]]; then
+			echo "Error: --gravitino-uri must be an http:// or https:// URL" >&2
+			exit 1
+		fi
+		if [[ -n "$LAKEHOUSE_WAREHOUSE" && ! "$LAKEHOUSE_WAREHOUSE" =~ ^[A-Za-z][A-Za-z0-9+.-]*:// ]]; then
+			echo "Error: --lakehouse-warehouse must be a URI (e.g. s3://bucket/warehouse)" >&2
+			exit 1
+		fi
+	fi
+	LAKEHOUSE_WAREHOUSE="${LAKEHOUSE_WAREHOUSE:-s3://${PROJECT_SLUG}-app-data/warehouse}"
+
+	EVENT_TYPE="$(python3 - "$SLUG" <<'PYEVENT'
+import re
+import sys
+parts = re.split(r"[-_]+", sys.argv[1])
+name = "".join(part[:1].upper() + part[1:] for part in parts if part)
+if not name or name[0].isdigit():
+    name = "Dataflow" + name
+print(name + "Event")
+PYEVENT
+)"
+else
+	INCLUDE_REDIS=false
+	[[ "$REDIS_PRESENT" == true ]] && INCLUDE_REDIS=true
+	[[ -n "$REDIS_SET" ]] && INCLUDE_REDIS="$REDIS_SET"
+
+	INCLUDE_POSTGRES=false
+	[[ "$PG_CLUSTER_PRESENT" == true ]] && INCLUDE_POSTGRES=true
+	[[ -n "$POSTGRES_SET" ]] && INCLUDE_POSTGRES="$POSTGRES_SET"
+
+	INCLUDE_S3=false
+	[[ "$APP_DATA_CLAIM" == true ]] && INCLUDE_S3=true
+	[[ -n "$S3_SET" ]] && INCLUDE_S3="$S3_SET"
+
+	KAFKA_PUBLISH=false
+	[[ -n "$KAFKA_PUBLISH_SET" ]] && KAFKA_PUBLISH="$KAFKA_PUBLISH_SET"
 	KAFKA_SOURCE=false
-	warn "kafka_source forced off: a KafkaSource sink is Knative-only and the pinned chart rejects a Deployment sink"
-fi
-if [[ "$WORKLOAD_DEPLOYMENT" == true && "$ENABLE_FLAGGER" == true ]]; then
+	[[ -n "$KAFKA_SOURCE_SET" ]] && KAFKA_SOURCE="$KAFKA_SOURCE_SET"
 	ENABLE_FLAGGER=false
-	warn "enable_flagger forced off: Flagger canary promotion is Knative-only in this template"
-fi
-if [[ "$ENABLE_FLAGGER" == true && "$FLAGGER_OPERATOR" != true ]]; then
-	echo "Error: --enable-flagger requested but no Flagger operator manifests were detected" >&2
-	echo "Enable feature_flagger in the platform project or pass --no-flagger." >&2
-	exit 1
-fi
-if [[ "$SERVICE_ACCOUNT_CLUSTER_WIDE" == true && "$ENABLE_SERVICE_ACCOUNT" != true ]]; then
-	echo "Error: --service-account-cluster-wide requires --enable-service-account" >&2
-	exit 1
+	[[ -n "$FLAGGER_SET" ]] && ENABLE_FLAGGER="$FLAGGER_SET"
+	ENABLE_SERVICE_ACCOUNT=false
+	[[ -n "$SERVICE_ACCOUNT_SET" ]] && ENABLE_SERVICE_ACCOUNT="$SERVICE_ACCOUNT_SET"
+	SERVICE_ACCOUNT_CLUSTER_WIDE=false
+	[[ -n "$SERVICE_ACCOUNT_CLUSTER_WIDE_SET" ]] && SERVICE_ACCOUNT_CLUSTER_WIDE="$SERVICE_ACCOUNT_CLUSTER_WIDE_SET"
+
+	WORKLOAD_DEPLOYMENT=false
+	[[ "$WORKLOAD" == "deployment" ]] && WORKLOAD_DEPLOYMENT=true
+
+	if [[ -n "$KAFKA_BROKER_OVERRIDE" && ! "$KAFKA_BROKER_OVERRIDE" =~ ^[A-Za-z0-9._-]+:[0-9]+$ ]]; then
+		echo "Error: --kafka-broker must be <host:port> (got '$KAFKA_BROKER_OVERRIDE')" >&2
+		exit 1
+	fi
+
+	if [[ "$INCLUDE_REDIS" == true && "$REDIS_PRESENT" != true ]]; then
+		echo "Error: --redis requested but no project-level Redis was detected" >&2
+		echo "Enable feature_redis in the platform project or pass --no-redis." >&2
+		exit 1
+	fi
+	if [[ "$INCLUDE_POSTGRES" == true && "$PG_CLUSTER_PRESENT" != true ]]; then
+		echo "Error: --postgres requested but no CloudNativePG Cluster was detected" >&2
+		echo "Enable feature_postgres in the platform project or pass --no-postgres." >&2
+		exit 1
+	fi
+	if [[ "$INCLUDE_POSTGRES" == true && "$CNPG_OPERATOR" != true ]]; then
+		echo "Error: --postgres requested but the CNPG operator manifests were not detected" >&2
+		exit 1
+	fi
+	if [[ "$INCLUDE_S3" == true && "$APP_DATA_CLAIM" != true ]]; then
+		echo "Error: --s3 requested but the project-level app-data claim was not detected" >&2
+		echo "Enable feature_s3 in the platform project or pass --no-s3." >&2
+		exit 1
+	fi
+	if [[ "$KAFKA_PUBLISH" == true || "$KAFKA_SOURCE" == true ]]; then
+		if [[ -z "$KAFKA_BROKER" ]]; then
+			echo "Error: Kafka was requested but no broker was detected" >&2
+			echo "Pass --kafka-broker <host:port> or set KAFKA_BROKER_URL." >&2
+			exit 1
+		fi
+	fi
+	if [[ "$WORKLOAD_DEPLOYMENT" == true && "$KAFKA_SOURCE" == true ]]; then
+		KAFKA_SOURCE=false
+		warn "kafka_source forced off: a KafkaSource sink is Knative-only and the pinned chart rejects a Deployment sink"
+	fi
+	if [[ "$WORKLOAD_DEPLOYMENT" == true && "$ENABLE_FLAGGER" == true ]]; then
+		ENABLE_FLAGGER=false
+		warn "enable_flagger forced off: Flagger canary promotion is Knative-only in this template"
+	fi
+	if [[ "$ENABLE_FLAGGER" == true && "$FLAGGER_OPERATOR" != true ]]; then
+		echo "Error: --enable-flagger requested but no Flagger operator manifests were detected" >&2
+		echo "Enable feature_flagger in the platform project or pass --no-flagger." >&2
+		exit 1
+	fi
+	if [[ "$SERVICE_ACCOUNT_CLUSTER_WIDE" == true && "$ENABLE_SERVICE_ACCOUNT" != true ]]; then
+		echo "Error: --service-account-cluster-wide requires --enable-service-account" >&2
+		exit 1
+	fi
+
+	KAFKA_TOPIC="${KAFKA_TOPIC_OVERRIDE:-${SLUG}-events}"
+	KAFKA_CONSUMER_GROUP="${KAFKA_CONSUMER_GROUP_OVERRIDE:-${SLUG}-consumers}"
+	KAFKA_SOURCE_TOPIC="${KAFKA_SOURCE_TOPIC_OVERRIDE:-$KAFKA_TOPIC}"
 fi
 
 trim_value() {
@@ -1333,7 +1553,7 @@ kafka_topic_exists() {
 }
 
 EFFECTIVE_TOPICS=()
-if [[ "$KAFKA_PUBLISH" == true ]]; then
+if [[ "$KAFKA_PUBLISH" == true || "$DATAFLOW_MODE" == true ]]; then
 	EFFECTIVE_TOPICS+=("$KAFKA_TOPIC")
 fi
 if [[ "$KAFKA_SOURCE" == true ]]; then
@@ -1578,38 +1798,56 @@ if (( PROBE_CLUSTER == 1 )); then
 fi
 
 echo "== Service defaults =="
+emit template_subfolder "$TEMPLATE_SUBFOLDER" "cli"
 emit service_slug "$SLUG" "cli"
-emit generation_profile "$GENERATION_PROFILE" "$GENERATION_PROFILE_SRC"
-emit db_name "$DB_NAME" "derived"
-emit workload_deployment "$WORKLOAD_DEPLOYMENT" "cli"
-emit workload_strategy_type "$WORKLOAD_STRATEGY" "$([[ -n "$WORKLOAD_STRATEGY_SET" ]] && echo cli || echo default)"
-emit workload_pdb_enabled "$PDB_ENABLED" "$([[ -n "$PDB_SET" ]] && echo cli || echo default)"
-emit include_redis "$INCLUDE_REDIS" "$([[ -n "$REDIS_SET" ]] && echo cli || echo detected-default)"
-emit include_postgres "$INCLUDE_POSTGRES" "$([[ -n "$POSTGRES_SET" ]] && echo cli || echo detected-default)"
-emit include_s3 "$INCLUDE_S3" "$([[ -n "$S3_SET" ]] && echo cli || echo detected-default)"
-emit kafka_publish "$KAFKA_PUBLISH" "$([[ -n "$KAFKA_PUBLISH_SET" ]] && echo cli || echo default)"
-emit kafka_source "$KAFKA_SOURCE" "$([[ -n "$KAFKA_SOURCE_SET" ]] && echo cli || echo default)"
-emit enable_flagger "$ENABLE_FLAGGER" "$([[ -n "$FLAGGER_SET" ]] && echo cli || echo default)"
-emit enable_service_account "$ENABLE_SERVICE_ACCOUNT" "$([[ -n "$SERVICE_ACCOUNT_SET" ]] && echo cli || echo default)"
-emit service_account_cluster_wide "$SERVICE_ACCOUNT_CLUSTER_WIDE" "$([[ -n "$SERVICE_ACCOUNT_CLUSTER_WIDE_SET" ]] && echo cli || echo default)"
-emit service_account_api_group "${SERVICE_ACCOUNT_API_GROUP:-<core>}" "config"
-emit service_account_resources "$SERVICE_ACCOUNT_RESOURCES" "config"
-emit service_account_verbs "$SERVICE_ACCOUNT_VERBS" "config"
-emit enable_image_updates "$IMAGE_UPDATES" "repo"
-emit kafka_topic "$KAFKA_TOPIC" "$([[ -n "$KAFKA_TOPIC_OVERRIDE" ]] && echo cli || echo derived)"
-emit kafka_consumer_group "$KAFKA_CONSUMER_GROUP" "$([[ -n "$KAFKA_CONSUMER_GROUP_OVERRIDE" ]] && echo cli || echo derived)"
-emit kafka_source_topic "$KAFKA_SOURCE_TOPIC" "$([[ -n "$KAFKA_SOURCE_TOPIC_OVERRIDE" ]] && echo cli || echo derived)"
-emit replicas "${REPLICAS_OVERRIDE:-<per-env defaults>}" "$([[ -n "$REPLICAS_OVERRIDE" ]] && echo cli || echo default)"
-if [[ "$DISABLE_PDB_CLI" == 1 ]]; then
-	_pdb_src="cli"
-elif [[ "$PDB_ENABLED" == false && "$WORKLOAD_DEPLOYMENT" == true && "$REPLICAS_OVERRIDE" == "1" ]]; then
-	_pdb_src="derived"
+if [[ "$DATAFLOW_MODE" == true ]]; then
+	emit event_type "$EVENT_TYPE" "derived"
+	emit workload_deployment "$WORKLOAD_DEPLOYMENT" "cli"
+	emit ingestion_direct "$INGESTION_DIRECT" "cli"
+	emit kafka_source "$KAFKA_SOURCE" "cli"
+	emit include_s3 "$INCLUDE_S3" "$([[ -n "$S3_SET" ]] && echo cli || echo detected-default)"
+	emit lakehouse "$LAKEHOUSE" "$([[ -n "$LAKEHOUSE_SET" ]] && echo cli || echo default)"
+	emit enable_image_updates "$IMAGE_UPDATES" "repo"
+	emit kafka_topic "$KAFKA_TOPIC" "$([[ -n "$KAFKA_TOPIC_OVERRIDE" ]] && echo cli || echo derived)"
+	emit kafka_consumer_group "$KAFKA_CONSUMER_GROUP" "$([[ -n "$KAFKA_CONSUMER_GROUP_OVERRIDE" ]] && echo cli || echo derived)"
+	emit timely_workers "$TIMELY_WORKERS" "cli/default"
+	emit knative_min_scale "$KNATIVE_MIN_SCALE" "cli/default"
+	emit knative_max_scale "$KNATIVE_MAX_SCALE" "cli/default"
+	emit gravitino_uri "$GRAVITINO_URI" "cli/default"
+	emit lakehouse_warehouse "$LAKEHOUSE_WAREHOUSE" "cli/default"
 else
-	_pdb_src="default"
+	emit generation_profile "$GENERATION_PROFILE" "$GENERATION_PROFILE_SRC"
+	emit db_name "$DB_NAME" "derived"
+	emit workload_deployment "$WORKLOAD_DEPLOYMENT" "cli"
+	emit workload_strategy_type "$WORKLOAD_STRATEGY" "$([[ -n "$WORKLOAD_STRATEGY_SET" ]] && echo cli || echo default)"
+	emit workload_pdb_enabled "$PDB_ENABLED" "$([[ -n "$PDB_SET" ]] && echo cli || echo default)"
+	emit include_redis "$INCLUDE_REDIS" "$([[ -n "$REDIS_SET" ]] && echo cli || echo detected-default)"
+	emit include_postgres "$INCLUDE_POSTGRES" "$([[ -n "$POSTGRES_SET" ]] && echo cli || echo detected-default)"
+	emit include_s3 "$INCLUDE_S3" "$([[ -n "$S3_SET" ]] && echo cli || echo detected-default)"
+	emit kafka_publish "$KAFKA_PUBLISH" "$([[ -n "$KAFKA_PUBLISH_SET" ]] && echo cli || echo default)"
+	emit kafka_source "$KAFKA_SOURCE" "$([[ -n "$KAFKA_SOURCE_SET" ]] && echo cli || echo default)"
+	emit enable_flagger "$ENABLE_FLAGGER" "$([[ -n "$FLAGGER_SET" ]] && echo cli || echo default)"
+	emit enable_service_account "$ENABLE_SERVICE_ACCOUNT" "$([[ -n "$SERVICE_ACCOUNT_SET" ]] && echo cli || echo default)"
+	emit service_account_cluster_wide "$SERVICE_ACCOUNT_CLUSTER_WIDE" "$([[ -n "$SERVICE_ACCOUNT_CLUSTER_WIDE_SET" ]] && echo cli || echo default)"
+	emit service_account_api_group "${SERVICE_ACCOUNT_API_GROUP:-<core>}" "config"
+	emit service_account_resources "$SERVICE_ACCOUNT_RESOURCES" "config"
+	emit service_account_verbs "$SERVICE_ACCOUNT_VERBS" "config"
+	emit enable_image_updates "$IMAGE_UPDATES" "repo"
+	emit kafka_topic "$KAFKA_TOPIC" "$([[ -n "$KAFKA_TOPIC_OVERRIDE" ]] && echo cli || echo derived)"
+	emit kafka_consumer_group "$KAFKA_CONSUMER_GROUP" "$([[ -n "$KAFKA_CONSUMER_GROUP_OVERRIDE" ]] && echo cli || echo derived)"
+	emit kafka_source_topic "$KAFKA_SOURCE_TOPIC" "$([[ -n "$KAFKA_SOURCE_TOPIC_OVERRIDE" ]] && echo cli || echo derived)"
+	emit replicas "${REPLICAS_OVERRIDE:-<per-env defaults>}" "$([[ -n "$REPLICAS_OVERRIDE" ]] && echo cli || echo default)"
+	if [[ "$DISABLE_PDB_CLI" == 1 ]]; then
+		_pdb_src="cli"
+	elif [[ "$PDB_ENABLED" == false && "$WORKLOAD_DEPLOYMENT" == true && "$REPLICAS_OVERRIDE" == "1" ]]; then
+		_pdb_src="derived"
+	else
+		_pdb_src="default"
+	fi
+	emit pdb_enabled "$PDB_ENABLED" "$_pdb_src"
+	unset _pdb_src
+	emit service_account "${SERVICE_ACCOUNT:-<none>}" "$([[ -n "$SERVICE_ACCOUNT" ]] && echo cli || echo default)"
 fi
-emit pdb_enabled "$PDB_ENABLED" "$_pdb_src"
-unset _pdb_src
-emit service_account "${SERVICE_ACCOUNT:-<none>}" "$([[ -n "$SERVICE_ACCOUNT" ]] && echo cli || echo default)"
 echo
 
 echo "== Provenance summary =="
@@ -1640,9 +1878,9 @@ echo
 
 echo "== Planned cargo-generate command =="
 if [[ -d "$TEMPLATE_REPO_URL" ]]; then
-	printf 'cargo generate --path %q service-template' "$TEMPLATE_REPO_URL"
+	printf 'cargo generate --path %q %s' "$TEMPLATE_REPO_URL" "$TEMPLATE_SUBFOLDER"
 else
-	printf 'cargo generate --git %q service-template' "$TEMPLATE_REPO_URL"
+	printf 'cargo generate --git %q %s' "$TEMPLATE_REPO_URL" "$TEMPLATE_SUBFOLDER"
 fi
 printf ' --name %q --init --template-values-file %q --destination %q %s %q\n' \
 	"$SLUG" "/tmp/${SLUG}-service-values.toml" "services/$SLUG" "$REF_FLAG" "$TEMPLATE_REF"
@@ -1722,6 +1960,9 @@ write_service_values_snapshot() {
 		if [[ -n "$version" ]]; then
 			printf 'version = "%s"\n' "$(toml_q "$version")"
 		fi
+		if [[ "$TEMPLATE_SUBFOLDER" != "service-template" ]]; then
+			printf 'subfolder = "%s"\n' "$(toml_q "$TEMPLATE_SUBFOLDER")"
+		fi
 		printf 'name = "%s"\n\n' "$(toml_q "$slug")"
 		cat "$values_file"
 	} >"$target_dir/.cargo-generate/values.toml"
@@ -1734,48 +1975,77 @@ generate_and_register() {
 
 	{
 		printf '[values]\n'
-		toml_str service_slug "$SLUG"
-		toml_str generation_profile "$GENERATION_PROFILE"
-		toml_str db_name "$DB_NAME"
-		toml_str project_slug "$PROJECT_SLUG"
-		toml_str image_registry "$IMAGE_REGISTRY"
-		toml_str github_org "$GITHUB_ORG"
-		printf 'include_redis = %s\n' "$INCLUDE_REDIS"
-		printf 'include_postgres = %s\n' "$INCLUDE_POSTGRES"
-		printf 'include_s3 = %s\n' "$INCLUDE_S3"
-		printf 'kafka_publish = %s\n' "$KAFKA_PUBLISH"
-		printf 'kafka_source = %s\n' "$KAFKA_SOURCE"
-		printf 'workload_deployment = %s\n' "$WORKLOAD_DEPLOYMENT"
-		printf 'workload_strategy_type = "%s"\n' "$WORKLOAD_STRATEGY"
-		printf 'workload_pdb_enabled = %s\n' "$PDB_ENABLED"
-		printf 'enable_flagger = %s\n' "$ENABLE_FLAGGER"
-		printf 'enable_image_updates = %s\n' "$IMAGE_UPDATES"
-		printf 'enable_service_account = %s\n' "$ENABLE_SERVICE_ACCOUNT"
-		printf 'service_account_cluster_wide = %s\n' "$SERVICE_ACCOUNT_CLUSTER_WIDE"
-		toml_str service_account_api_group "$SERVICE_ACCOUNT_API_GROUP"
-		toml_str service_account_resources "$SERVICE_ACCOUNT_RESOURCES"
-		toml_str service_account_verbs "$SERVICE_ACCOUNT_VERBS"
-		toml_str target_namespace_dev "$NS_DEV"
-		toml_str target_namespace_staging "$NS_STAGING"
-		toml_str target_namespace_prod "$NS_PROD"
-		toml_str pg_cluster "$PG_CLUSTER"
-		toml_str pg_app_secret "$PG_APP_SECRET"
-		toml_str pg_ca_secret "$PG_CA_SECRET"
-		toml_str pg_pooler_host "$PG_POOLER_HOST"
-		toml_str redis_url "$REDIS_URL"
-		toml_str otel_endpoint "$OTEL_ENDPOINT"
-		toml_str kafka_bootstrap_servers "${KAFKA_DEV:-kafka.kafka.svc.cluster.local:9092}"
-		toml_str kafka_bootstrap_servers_staging "${KAFKA_STAGING:-kafka.staging.svc.cluster.local:9092}"
-		toml_str kafka_bootstrap_servers_prod "${KAFKA_PROD:-kafka.prod.svc.cluster.local:9092}"
-		toml_str kafka_topic "$KAFKA_TOPIC"
-		toml_str kafka_consumer_group "$KAFKA_CONSUMER_GROUP"
-		toml_str kafka_source_topic "$KAFKA_SOURCE_TOPIC"
-		toml_str replicas "$REPLICAS_OVERRIDE"
-		printf 'pdb_enabled = %s\n' "$PDB_ENABLED"
-		toml_str service_account "$SERVICE_ACCOUNT"
-		toml_str canary_prometheus_url_dev "$CANARY_DEV"
-		toml_str canary_prometheus_url_staging "$CANARY_STAGING"
-		toml_str canary_prometheus_url_prod "$CANARY_PROD"
+		if [[ "$DATAFLOW_MODE" == true ]]; then
+			toml_str service_slug "$SLUG"
+			toml_str event_type "$EVENT_TYPE"
+			toml_str project_slug "$PROJECT_SLUG"
+			toml_str image_registry "$IMAGE_REGISTRY"
+			toml_str github_org "$GITHUB_ORG"
+			printf 'workload_deployment = %s\n' "$WORKLOAD_DEPLOYMENT"
+			printf 'ingestion_direct = %s\n' "$INGESTION_DIRECT"
+			printf 'kafka_source = %s\n' "$KAFKA_SOURCE"
+			printf 'include_s3 = %s\n' "$INCLUDE_S3"
+			printf 'lakehouse = %s\n' "$LAKEHOUSE"
+			printf 'enable_image_updates = %s\n' "$IMAGE_UPDATES"
+			toml_str target_namespace_dev "$NS_DEV"
+			toml_str target_namespace_staging "$NS_STAGING"
+			toml_str target_namespace_prod "$NS_PROD"
+			toml_str redis_url "$REDIS_URL"
+			toml_str otel_endpoint "$OTEL_ENDPOINT"
+			toml_str kafka_bootstrap_servers "${KAFKA_DEV:-kafka.kafka.svc.cluster.local:9092}"
+			toml_str kafka_bootstrap_servers_staging "${KAFKA_STAGING:-kafka.staging.svc.cluster.local:9092}"
+			toml_str kafka_bootstrap_servers_prod "${KAFKA_PROD:-kafka.prod.svc.cluster.local:9092}"
+			toml_str kafka_topic "$KAFKA_TOPIC"
+			toml_str kafka_consumer_group "$KAFKA_CONSUMER_GROUP"
+			toml_str timely_workers "$TIMELY_WORKERS"
+			toml_str knative_min_scale "$KNATIVE_MIN_SCALE"
+			toml_str knative_max_scale "$KNATIVE_MAX_SCALE"
+			toml_str gravitino_uri "$GRAVITINO_URI"
+			toml_str lakehouse_warehouse "$LAKEHOUSE_WAREHOUSE"
+		else
+			toml_str service_slug "$SLUG"
+			toml_str generation_profile "$GENERATION_PROFILE"
+			toml_str db_name "$DB_NAME"
+			toml_str project_slug "$PROJECT_SLUG"
+			toml_str image_registry "$IMAGE_REGISTRY"
+			toml_str github_org "$GITHUB_ORG"
+			printf 'include_redis = %s\n' "$INCLUDE_REDIS"
+			printf 'include_postgres = %s\n' "$INCLUDE_POSTGRES"
+			printf 'include_s3 = %s\n' "$INCLUDE_S3"
+			printf 'kafka_publish = %s\n' "$KAFKA_PUBLISH"
+			printf 'kafka_source = %s\n' "$KAFKA_SOURCE"
+			printf 'workload_deployment = %s\n' "$WORKLOAD_DEPLOYMENT"
+			printf 'workload_strategy_type = "%s"\n' "$WORKLOAD_STRATEGY"
+			printf 'workload_pdb_enabled = %s\n' "$PDB_ENABLED"
+			printf 'enable_flagger = %s\n' "$ENABLE_FLAGGER"
+			printf 'enable_image_updates = %s\n' "$IMAGE_UPDATES"
+			printf 'enable_service_account = %s\n' "$ENABLE_SERVICE_ACCOUNT"
+			printf 'service_account_cluster_wide = %s\n' "$SERVICE_ACCOUNT_CLUSTER_WIDE"
+			toml_str service_account_api_group "$SERVICE_ACCOUNT_API_GROUP"
+			toml_str service_account_resources "$SERVICE_ACCOUNT_RESOURCES"
+			toml_str service_account_verbs "$SERVICE_ACCOUNT_VERBS"
+			toml_str target_namespace_dev "$NS_DEV"
+			toml_str target_namespace_staging "$NS_STAGING"
+			toml_str target_namespace_prod "$NS_PROD"
+			toml_str pg_cluster "$PG_CLUSTER"
+			toml_str pg_app_secret "$PG_APP_SECRET"
+			toml_str pg_ca_secret "$PG_CA_SECRET"
+			toml_str pg_pooler_host "$PG_POOLER_HOST"
+			toml_str redis_url "$REDIS_URL"
+			toml_str otel_endpoint "$OTEL_ENDPOINT"
+			toml_str kafka_bootstrap_servers "${KAFKA_DEV:-kafka.kafka.svc.cluster.local:9092}"
+			toml_str kafka_bootstrap_servers_staging "${KAFKA_STAGING:-kafka.staging.svc.cluster.local:9092}"
+			toml_str kafka_bootstrap_servers_prod "${KAFKA_PROD:-kafka.prod.svc.cluster.local:9092}"
+			toml_str kafka_topic "$KAFKA_TOPIC"
+			toml_str kafka_consumer_group "$KAFKA_CONSUMER_GROUP"
+			toml_str kafka_source_topic "$KAFKA_SOURCE_TOPIC"
+			toml_str replicas "$REPLICAS_OVERRIDE"
+			printf 'pdb_enabled = %s\n' "$PDB_ENABLED"
+			toml_str service_account "$SERVICE_ACCOUNT"
+			toml_str canary_prometheus_url_dev "$CANARY_DEV"
+			toml_str canary_prometheus_url_staging "$CANARY_STAGING"
+			toml_str canary_prometheus_url_prod "$CANARY_PROD"
+		fi
 	} > "$values_file"
 
 	if [[ -e "$TARGET_DIR" && -n "$(ls -A "$TARGET_DIR" 2>/dev/null)" ]]; then
@@ -1790,8 +2060,8 @@ generate_and_register() {
 	mkdir -p "$TARGET_DIR"
 
 	echo "== Generating services/${SLUG} (workload: $([[ "$WORKLOAD_DEPLOYMENT" == true ]] && echo Deployment || echo Knative)) =="
-	if [[ -f "${TEMPLATE_REPO_URL}/service-template/cargo-generate.toml" ]]; then
-		( cd "$ROOT" && cargo generate --path "${TEMPLATE_REPO_URL}" service-template \
+	if [[ -f "${TEMPLATE_REPO_URL}/${TEMPLATE_SUBFOLDER}/cargo-generate.toml" ]]; then
+		( cd "$ROOT" && cargo generate --path "${TEMPLATE_REPO_URL}" "$TEMPLATE_SUBFOLDER" \
 			--name "$SLUG" --init --template-values-file "$values_file" \
 			--destination "services/$SLUG" ) || return 1
 	elif [[ -f "${TEMPLATE_REPO_URL}/cargo-generate.toml" ]]; then
@@ -1799,7 +2069,7 @@ generate_and_register() {
 			--name "$SLUG" --init --template-values-file "$values_file" \
 			--destination "services/$SLUG" ) || return 1
 	else
-		( cd "$ROOT" && cargo generate --git "${TEMPLATE_REPO_URL}" service-template \
+		( cd "$ROOT" && cargo generate --git "${TEMPLATE_REPO_URL}" "$TEMPLATE_SUBFOLDER" \
 			--name "$SLUG" --init --template-values-file "$values_file" \
 			"$REF_FLAG" "$TEMPLATE_REF" --destination "services/$SLUG" ) || return 1
 	fi
@@ -1896,7 +2166,7 @@ PYFLUX
 	trap - EXIT
 
 	echo
-	echo "✓ Service '${SLUG}' generated at services/${SLUG}"
+	echo "✓ Service '${SLUG}' generated at services/${SLUG} (${TEMPLATE_SUBFOLDER})"
 	echo "  Workload: $([[ "$WORKLOAD_DEPLOYMENT" == true ]] && echo Deployment || echo Knative)"
 	echo "  Workspace member and dev/staging/prod overlay registration updated."
 	echo "  Generation inputs: services/${SLUG}/.cargo-generate/values.toml"

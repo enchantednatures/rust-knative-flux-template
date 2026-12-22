@@ -1,0 +1,81 @@
+# cargo-generate configuration for the Timely Dataflow service sub-template.
+#
+# Invoked POSITIONALLY from the platform template root by
+# scripts/add-dataflow-service.sh:
+#
+#   cargo generate --git <repo> dataflow-template \
+#     --name <service-slug> --init \
+#     --template-values-file <values.toml> \
+#     --destination <workspace>/services/<service-slug>
+#
+# Do NOT add `[template] sub_templates` anywhere: cargo-generate 0.23.x turns
+# it into an interactive chooser and breaks CI generation.
+
+[template]
+cargo_generate_version = ">=0.23.0"
+version = "1.3.0"
+ignore = ["README.author.md"]
+
+[placeholders]
+# ── Identity ──────────────────────────────────────────────────────────────
+service_slug = { prompt = "Service slug (kebab-case; used for all Kubernetes names)", type = "string", default = "example-dataflow" }
+event_type = { prompt = "Rust event struct name derived from the service slug", type = "string", default = "DataflowEvent" }
+project_slug = { prompt = "Platform project slug", type = "string", default = "example-app" }
+image_registry = { prompt = "Container image registry", type = "string", default = "ghcr.io" }
+github_org = { prompt = "GitHub organization or username", type = "string", default = "your-org" }
+
+# ── Workload and ingestion ────────────────────────────────────────────────
+workload_deployment = { prompt = "Use a plain Kubernetes Deployment instead of a Knative Service?", type = "bool", default = false }
+ingestion_direct = { prompt = "Consume Kafka records directly with rdkafka?", type = "bool", default = true }
+kafka_source = { prompt = "Consume Kafka events through a Knative KafkaSource (mutually exclusive with direct consumption)?", type = "bool", default = false }
+include_s3 = { prompt = "Reuse the project-level S3 bucket claim?", type = "bool", default = false }
+lakehouse = { prompt = "Enable the optional DataFusion + Iceberg REST + OpenDAL lakehouse path?", type = "bool", default = false }
+enable_image_updates = { prompt = "Add Flux image-update resources for this service?", type = "bool", default = false }
+
+# ── Per-environment targets ───────────────────────────────────────────────
+target_namespace_dev = { prompt = "Target namespace (dev)", type = "string", default = "default" }
+target_namespace_staging = { prompt = "Target namespace (staging)", type = "string", default = "default" }
+target_namespace_prod = { prompt = "Target namespace (prod)", type = "string", default = "default" }
+
+# ── Reused infrastructure ─────────────────────────────────────────────────
+redis_url = { prompt = "Redis URL used by the dev overlay", type = "string", default = "redis://redis.default.svc.cluster.local:6379" }
+otel_endpoint = { prompt = "OpenTelemetry OTLP endpoint", type = "string", default = "http://otel-collector.observability.svc.cluster.local:4317" }
+
+# ── Kafka and Timely ──────────────────────────────────────────────────────
+kafka_bootstrap_servers = { prompt = "Kafka bootstrap servers (dev)", type = "string", default = "kafka.kafka.svc.cluster.local:9092" }
+kafka_bootstrap_servers_staging = { prompt = "Kafka bootstrap servers (staging)", type = "string", default = "kafka.staging.svc.cluster.local:9092" }
+kafka_bootstrap_servers_prod = { prompt = "Kafka bootstrap servers (prod)", type = "string", default = "kafka.prod.svc.cluster.local:9092" }
+kafka_topic = { prompt = "Kafka topic consumed by this service", type = "string", default = "events" }
+kafka_consumer_group = { prompt = "Kafka consumer group owned by this service", type = "string", default = "events-consumers" }
+timely_workers = { prompt = "Timely worker threads per pod", type = "string", default = "1" }
+knative_min_scale = { prompt = "Knative minimum scale (stateful workers require >= 1)", type = "string", default = "1" }
+knative_max_scale = { prompt = "Knative maximum scale (keep 1 for in-memory per-pod state)", type = "string", default = "1" }
+
+# ── Optional lakehouse catalog ────────────────────────────────────────────
+gravitino_uri = { prompt = "Iceberg REST catalog URI (e.g. Gravitino http://gravitino:9001/iceberg/)", type = "string", default = "http://gravitino:9001/iceberg/" }
+lakehouse_warehouse = { prompt = "Iceberg warehouse URI", type = "string", default = "s3://example-app-app-data/warehouse" }
+
+# ── Conditional file pruning ──────────────────────────────────────────────
+[conditional.'!ingestion_direct']
+ignore = [
+  "src/consumer.rs",
+  "tests/consumer_test.rs",
+]
+
+[conditional.'!kafka_source']
+ignore = [
+  "src/handlers/events.rs",
+  "tests/source_test.rs",
+]
+
+[conditional.'!lakehouse']
+ignore = [
+  "src/lakehouse.rs",
+  "src/handlers/query.rs",
+  "tests/lakehouse_test.rs",
+]
+
+[conditional.'!enable_image_updates']
+ignore = [
+  "deploy/flux",
+]

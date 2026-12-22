@@ -1,0 +1,43 @@
+# Default configuration. Environment files and APP__* variables override it.
+
+[server]
+host = "0.0.0.0"
+port = 8080
+
+[redis]
+url = "redis://localhost:6379"
+
+[telemetry]
+service_name = "{{ service_slug }}"
+log_level = "info"
+sampler = "parentbased_always_on"
+
+[kafka]
+broker_url = "{{ kafka_bootstrap_servers }}"
+topic = "{{ kafka_topic }}"
+consumer_group = "{{ kafka_consumer_group }}"
+# Required by service-core's optional KafkaConfig deserializer; this dataflow
+# service consumes events and does not use the publisher path.
+event_name = "com.example.{{ service_slug | replace: "-", "." }}.event"
+auto_offset_reset = "earliest"
+
+[timely]
+worker_threads = {{ timely_workers }}
+queue_capacity = 1024
+batch_size = 64
+idle_tick_ms = 1000
+lateness_ms = 60000
+shutdown_timeout_ms = 10000
+
+{% if lakehouse %}
+[lakehouse]
+rest_uri = "{{ gravitino_uri }}"
+warehouse = "{{ lakehouse_warehouse }}"
+catalog_name = "gravitino"
+query_enabled = false
+query_token = ""
+query_max_rows = 1000
+query_timeout_ms = 10000
+query_concurrency = 2
+memory_limit_bytes = 268435456
+{% endif %}

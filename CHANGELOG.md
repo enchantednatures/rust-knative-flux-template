@@ -21,6 +21,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the replica count). The service sub-template supports the same strategy/PDB
   values, and `make add-service` exposes them through `--workload-strategy`
   and `--disable-pdb`/`--enable-pdb` (`WORKLOAD_STRATEGY` / `PDB` variables).
+- Timely Dataflow service generator (#285): `scripts/add-dataflow-service.sh`
+  and `make add-dataflow-service` render `dataflow-template/` through the shared
+  `add-service.sh` detection, overlay registration, and values-snapshot logic.
+  Generated services run Axum + a Timely worker group with bounded ingress,
+  direct `rdkafka` (manual commit after processing) or Knative `KafkaSource`
+  ingestion, `minScale >= 1` Knative defaults, and an optional `--lakehouse`
+  path (DataFusion 54.2 + Iceberg REST/Gravitino 0.11 + OpenDAL 0.58.2) whose
+  read-only `POST /query` endpoint is disabled unless explicitly enabled.
+  See `docs/DATAFLOW_SERVICE.md`.
 
 ### Changed
 

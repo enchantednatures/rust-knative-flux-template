@@ -106,6 +106,17 @@ if service_section:
     if service_version_match:
         service_version = service_version_match.group(1)
 
+dataflow_cfg_path = root / "dataflow-template" / "cargo-generate.toml"
+dataflow_cfg = dataflow_cfg_path.read_text(encoding="utf-8") if dataflow_cfg_path.is_file() else ""
+dataflow_section = re.search(r"(?ms)^\[template\][ \t]*$(.*?)(?=^\[|\Z)", dataflow_cfg)
+dataflow_version = None
+if dataflow_section:
+    dataflow_version_match = re.search(
+        r'(?m)^version[ \t]*=[ \t]*"([^"]*)"', dataflow_section.group(1)
+    )
+    if dataflow_version_match:
+        dataflow_version = dataflow_version_match.group(1)
+
 problems: list[str] = []
 
 missing = [name for name in placeholders if name not in hook_names]
@@ -140,6 +151,15 @@ elif service_version is None:
 elif service_version != template_version:
     problems.append(
         f"service-template version ({service_version}) does not match "
+        f"[template] version ({template_version}) in cargo-generate.toml"
+    )
+if not dataflow_cfg_path.is_file():
+    problems.append("dataflow-template/cargo-generate.toml is missing")
+elif dataflow_version is None:
+    problems.append("dataflow-template/cargo-generate.toml has no [template] version")
+elif dataflow_version != template_version:
+    problems.append(
+        f"dataflow-template version ({dataflow_version}) does not match "
         f"[template] version ({template_version}) in cargo-generate.toml"
     )
 if f'"{values_rel}"' not in hook:
@@ -196,6 +216,22 @@ if problems and fix:
                 1,
             )
         service_cfg_path.write_text(service_cfg, encoding="utf-8")
+
+    if dataflow_cfg_path.is_file():
+        if dataflow_version is None:
+            dataflow_cfg = re.sub(
+                r"(?m)^(\[template\][ \t]*$)",
+                lambda m: m.group(1) + f'\nversion = "{template_version}"',
+                dataflow_cfg,
+                count=1,
+            )
+        else:
+            dataflow_cfg = dataflow_cfg.replace(
+                f'version = "{dataflow_version}"',
+                f'version = "{template_version}"',
+                1,
+            )
+        dataflow_cfg_path.write_text(dataflow_cfg, encoding="utf-8")
 
     hook_path.write_text(hook, encoding="utf-8")
     for problem in problems:
