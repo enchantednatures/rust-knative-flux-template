@@ -684,6 +684,7 @@ def main():
 
             pdbs = [doc for doc in chart if kind_of(doc) == "PodDisruptionBudget"]
             pdb_expected = args.pdb == "on" and args.replicas != "1" and env != "dev"
+            if pdb_expected:
                 check(f"{prefix} PodDisruptionBudget present", len(pdbs) == 1, f"count={len(pdbs)}")
                 if pdbs:
                     spec = pdbs[0].get("spec") or {}

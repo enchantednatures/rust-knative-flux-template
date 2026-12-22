@@ -200,9 +200,9 @@ while [[ $# -gt 0 ]]; do
 		--workload-strategy=*)
 			WORKLOAD_STRATEGY="${1#*=}"; WORKLOAD_STRATEGY_SET=true; shift ;;
 		--disable-pdb|--no-pdb)
-			PDB_ENABLED=false; PDB_SET=true; shift ;;
+			DISABLE_PDB=1; DISABLE_PDB_CLI=1; PDB_ENABLED=false; PDB_SET=true; shift ;;
 		--enable-pdb|--pdb)
-			PDB_ENABLED=true; PDB_SET=true; shift ;;
+			DISABLE_PDB=0; PDB_ENABLED=true; PDB_SET=true; shift ;;
 		--redis)
 			REDIS_SET=true; shift ;;
 		--no-redis)
@@ -302,8 +302,6 @@ while [[ $# -gt 0 ]]; do
 			need_value "$1" "${2:-}"; REPLICAS_OVERRIDE="$REPLY"; shift 2 ;;
 		--replicas=*)
 			REPLICAS_OVERRIDE="${1#*=}"; shift ;;
-		--disable-pdb|--no-pdb)
-			DISABLE_PDB=1; DISABLE_PDB_CLI=1; shift ;;
 		--service-account)
 			need_value "$1" "${2:-}"; SERVICE_ACCOUNT="$REPLY"; shift 2 ;;
 		--service-account=*)
