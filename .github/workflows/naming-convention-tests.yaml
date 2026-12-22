@@ -11,6 +11,9 @@ on:
       - "**/*.liquid"
       - "deploy/**"
       - "scripts/dev/**"
+      - "scripts/cargo-generate-version.sh"
+      - "scripts/install-cargo-generate.sh"
+      - "scripts/check-cargo-generate-version.sh"
       - "Makefile"
       - "post-generate.rhai"
       - ".github/workflows/naming-convention-tests.yaml"
@@ -21,6 +24,9 @@ on:
       - "**/*.liquid"
       - "deploy/**"
       - "scripts/dev/**"
+      - "scripts/cargo-generate-version.sh"
+      - "scripts/install-cargo-generate.sh"
+      - "scripts/check-cargo-generate-version.sh"
       - "Makefile"
       - "post-generate.rhai"
       - ".github/workflows/naming-convention-tests.yaml"
@@ -69,8 +75,11 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
 
-      - name: Install cargo-generate
-        run: cargo install cargo-generate --locked
+      - name: Install pinned cargo-generate
+        run: |
+          ./scripts/install-cargo-generate.sh
+          ./scripts/check-cargo-generate-version.sh
+        shell: bash
 
       - name: Generate project with ${{ matrix.naming_style }} name
         run: |

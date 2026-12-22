@@ -359,6 +359,14 @@ if [[ ! -f "$ROOT/Cargo.toml" || ! -f "$ROOT/deploy/base/helmrelease.yaml" ]]; t
 	exit 1
 fi
 
+if (( DRY_RUN == 0 )); then
+	if [[ ! -f "$SCRIPT_DIR/check-cargo-generate-version.sh" ]]; then
+		echo "Error: scripts/check-cargo-generate-version.sh is missing; re-merge the template update to restore the tooling scripts." >&2
+		exit 1
+	fi
+	bash "$SCRIPT_DIR/check-cargo-generate-version.sh" || exit 1
+fi
+
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------

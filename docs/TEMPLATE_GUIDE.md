@@ -365,8 +365,8 @@ production surface.
 ### 1. Generate Test Project
 
 ```bash
-# Install cargo-generate if not already installed
-cargo install cargo-generate
+# Install the pinned cargo-generate CLI (0.25.1; minimum 0.23.14)
+./scripts/install-cargo-generate.sh
 
 # Generate a test project
 cargo generate --path ./rust-knative-flux-template --name test-service

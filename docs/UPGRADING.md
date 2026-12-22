@@ -37,6 +37,12 @@ cargo_generate_version = ">=0.23.14"   # minimum cargo-generate CLI
 bumped with each tagged release. `cargo_generate_version` is the minimum CLI
 version the config schema requires.
 
+The template CI pins and tests cargo-generate 0.25.1 (minimum 0.23.14). The
+single source of truth is `scripts/cargo-generate-version.sh`. Generated
+projects install it with `make bootstrap-cargo-generate`; `make template-update`
+and `make add-service` run the preflight and fail fast with that command when
+the CLI is missing or older than 0.23.14.
+
 The release version is mirrored in two additional places, kept in sync by
 `scripts/check-template-values.sh` (run it in CI and before tagging):
 
@@ -293,8 +299,10 @@ If the template added a placeholder that has no default, the render fails with a
 "missing default value" hint: add that key to `.cargo-generate/values.toml` and
 re-run.
 
-Requires `git` and `cargo-generate >= 0.23`. The script refuses to write over a
-dirty worktree unless you pass `ARGS='--force'`, and it never commits.
+Requires `git` and `cargo-generate >= 0.23.14` (pinned tested version 0.25.1;
+install it with `make bootstrap-cargo-generate`). The script checks the version
+before rendering, refuses to write over a dirty worktree unless you pass
+`ARGS='--force'`, and never commits.
 
 ### Option 2: Re-generate and diff by hand
 

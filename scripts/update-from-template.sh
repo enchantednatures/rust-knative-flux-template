@@ -38,7 +38,7 @@
 #   TEMPLATE_REF            Template ref (root and services)
 #   SERVICE_TEMPLATE_REF    Service template ref (services only)
 #
-# Requires: bash, git, cargo-generate >= 0.23.
+# Requires: bash, git, cargo-generate >= 0.23.14.
 #
 # Exit status: 0 when the merge completed (conflicts are reported, not fatal),
 # 1 on setup or render failures, 2 on usage errors.
@@ -660,9 +660,10 @@ cleanup() {
 trap cleanup EXIT
 
 command -v cargo >/dev/null 2>&1 || die "cargo is required"
-if ! cargo generate --version >/dev/null 2>&1; then
-	die "cargo-generate is required: cargo install cargo-generate --locked"
+if [[ ! -f "$SCRIPT_DIR/check-cargo-generate-version.sh" ]]; then
+	die "scripts/check-cargo-generate-version.sh is missing; re-merge the template update to restore the tooling scripts"
 fi
+bash "$SCRIPT_DIR/check-cargo-generate-version.sh" || exit 1
 command -v git >/dev/null 2>&1 || die "git is required"
 
 require_snapshot

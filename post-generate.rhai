@@ -1,7 +1,7 @@
 // Post-generation hook: format the generated project.
 //
 // Runs after template expansion while the output still lives in
-// cargo-generate's working copy (cargo-generate >= 0.23). Every command is
+// cargo-generate's working copy (cargo-generate >= 0.23.14). Every command is
 // wrapped in try/catch: failures are printed as warnings but never abort
 // generation.
 //

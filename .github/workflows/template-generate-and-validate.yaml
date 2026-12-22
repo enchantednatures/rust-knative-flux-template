@@ -244,8 +244,11 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-cargo-
 
-      - name: Install cargo-generate
-        run: cargo install cargo-generate --locked
+      - name: Install pinned cargo-generate
+        run: |
+          ./scripts/install-cargo-generate.sh
+          ./scripts/check-cargo-generate-version.sh
+        shell: bash
 
       - name: Assert the committed ksvc chart lock is valid
         run: |
@@ -554,6 +557,9 @@ jobs:
             scripts/check-template-values.sh \
             scripts/test-template-values.sh \
             template-values-minimal.toml \
+            scripts/check-cargo-generate-pin.sh \
+            scripts/test-cargo-generate-tooling.sh \
+            scripts/generate-project.sh \
             generated \
             .github/workflows/dev-setup-validation.yaml \
             .github/workflows/opencode-self.yaml \
@@ -1525,8 +1531,10 @@ jobs:
         with:
           components: rustfmt
 
-      - name: Install cargo-generate
-        run: cargo install cargo-generate --locked
+      - name: Install pinned cargo-generate
+        run: |
+          ./scripts/install-cargo-generate.sh
+          ./scripts/check-cargo-generate-version.sh
         shell: bash
 
       - name: Generate namespace-managed and cluster-managed projects
@@ -1680,8 +1688,11 @@ jobs:
           yq --version
         shell: bash
 
-      - name: Install cargo-generate
-        run: cargo install cargo-generate --locked
+      - name: Install pinned cargo-generate
+        run: |
+          ./scripts/install-cargo-generate.sh
+          ./scripts/check-cargo-generate-version.sh
+        shell: bash
 
       - name: Generate managed-Kafka project
         run: |
@@ -2281,6 +2292,12 @@ jobs:
         run: bash scripts/check-template-values.sh
         shell: bash
 
+      - name: Verify the central cargo-generate pin
+        run: |
+          bash scripts/check-cargo-generate-pin.sh
+          bash scripts/test-cargo-generate-tooling.sh
+        shell: bash
+
   template-values-flow:
     name: "Generation inputs flow"
     runs-on: ubuntu-latest
@@ -2310,8 +2327,10 @@ jobs:
           kubectl version --client
         shell: bash
 
-      - name: Install cargo-generate
-        run: cargo install cargo-generate --locked
+      - name: Install pinned cargo-generate
+        run: |
+          ./scripts/install-cargo-generate.sh
+          ./scripts/check-cargo-generate-version.sh
         shell: bash
 
       - name: Verify add-service collision safety
@@ -2358,8 +2377,10 @@ jobs:
           yq --version
         shell: bash
 
-      - name: Install cargo-generate
-        run: cargo install cargo-generate --locked
+      - name: Install pinned cargo-generate
+        run: |
+          ./scripts/install-cargo-generate.sh
+          ./scripts/check-cargo-generate-version.sh
         shell: bash
 
       - name: Generate, render, and compile dataflow variants
@@ -2394,8 +2415,10 @@ jobs:
           sudo chmod +x /usr/local/bin/yq
         shell: bash
 
-      - name: Install cargo-generate
-        run: cargo install cargo-generate --locked
+      - name: Install pinned cargo-generate
+        run: |
+          ./scripts/install-cargo-generate.sh
+          ./scripts/check-cargo-generate-version.sh
         shell: bash
 
       - name: Compile the lakehouse variant
@@ -2440,8 +2463,11 @@ jobs:
           yq --version
         shell: bash
 
-      - name: Install cargo-generate
-        run: cargo install cargo-generate --locked
+      - name: Install pinned cargo-generate
+        run: |
+          ./scripts/install-cargo-generate.sh
+          ./scripts/check-cargo-generate-version.sh
+        shell: bash
 
       - name: Render service-template matrix
         run: |
@@ -2835,6 +2861,9 @@ jobs:
             scripts/check-template-values.sh \
             scripts/test-template-values.sh \
             template-values-minimal.toml \
+            scripts/check-cargo-generate-pin.sh \
+            scripts/test-cargo-generate-tooling.sh \
+            scripts/generate-project.sh \
             generated \
             .github/workflows/dev-setup-validation.yaml \
             .github/workflows/opencode-self.yaml \
@@ -2902,6 +2931,9 @@ jobs:
             .github/workflows/naming-convention-tests.yaml
             ci/template-values-full.toml
             scripts/README.md
+            scripts/check-cargo-generate-pin.sh
+            scripts/test-cargo-generate-tooling.sh
+            scripts/generate-project.sh
             template-values.toml
             template-values-minimal.toml
           )
@@ -2949,8 +2981,11 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-cargo-
 
-      - name: Install cargo-generate
-        run: cargo install cargo-generate --locked
+      - name: Install pinned cargo-generate
+        run: |
+          ./scripts/install-cargo-generate.sh
+          ./scripts/check-cargo-generate-version.sh
+        shell: bash
 
       - name: Generate all-features project
         run: |
