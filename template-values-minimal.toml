@@ -1,0 +1,38 @@
+# Non-interactive generation example: the minimal profile with every optional
+# feature disabled. It keeps the core production surface (health, metrics,
+# tracing, graceful shutdown, config, and deploy manifests) and omits optional
+# scaffolding: Pact contract tests, Criterion benches, property tests,
+# OpenAPI/Swagger, and the demo `/hello` handler.
+#
+#   cargo generate --path . --name my-service \
+#     --template-values-file template-values-minimal.toml --silent --allow-commands
+#
+# For the full default profile see `template-values.toml`; for all features see
+# `ci/template-values-full.toml`.
+[values]
+project_name = "example-app"
+project_author = "Your Name <you@example.com>"
+generation_profile = "minimal"
+workload_type = "Knative"
+feature_s3 = false
+feature_postgres = false
+feature_kafka = false
+event_source_kafka = false
+feature_cron = false
+feature_flagger = false
+feature_gha_runner = false
+feature_opencode_ci = false
+feature_cluster_smoke = false
+feature_grafana_dashboards = false
+enable_image_updates = false
+target_namespace = "default"
+github_org = "your-org"
+github_repo = "your-repo"
+default_branch = "main"
+image_registry = "ghcr.io"
+git_auth_secret = ""
+image_pull_secret = ""
+custom_domain = ""
+network_policy_allow_all = false
+use_default_scaling = true
+kafka_managed_cluster = false

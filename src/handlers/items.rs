@@ -11,13 +11,15 @@ use axum::{
 use serde::{Deserialize, Serialize};
 use sqlx::types::chrono::{DateTime, Utc};
 use tracing::{Instrument, instrument};
+{%- if generation_profile != "minimal" %}
 use utoipa::ToSchema;
+{%- endif %}
 use validator::Validate;
 
 use crate::{error::AppError, state::AppState};
 
 /// Row shape of the `demo_items` table
-#[derive(Debug, Serialize, sqlx::FromRow, ToSchema)]
+#[derive(Debug, Serialize, sqlx::FromRow{% if generation_profile != "minimal" %}, ToSchema{% endif %})]
 pub struct DemoItem {
     pub id: i64,
     pub key: String,
@@ -25,7 +27,9 @@ pub struct DemoItem {
     // `serialize_with` keeps this type serializable without requiring the
     // `chrono/serde` feature, which the template does not enable directly.
     #[serde(serialize_with = "serialize_updated_at")]
+    {%- if generation_profile != "minimal" %}
     #[schema(value_type = String)]
+    {%- endif %}
     pub updated_at: DateTime<Utc>,
 }
 
@@ -36,7 +40,7 @@ where
     serializer.serialize_str(&value.to_rfc3339())
 }
 
-#[derive(Debug, Deserialize, ToSchema, Validate)]
+#[derive(Debug, Deserialize{% if generation_profile != "minimal" %}, ToSchema{% endif %}, Validate)]
 pub struct UpsertItemRequest {
     #[validate(length(
         min = 1,
@@ -80,6 +84,7 @@ fn require_pool(state: &AppState) -> Result<&sqlx::PgPool, AppError> {
 /// `ON CONFLICT (key) DO UPDATE` makes retries idempotent: a repeated
 /// submission for the same key overwrites the value, refreshes `updated_at`,
 /// and returns the stored row in a single round trip.
+{%- if generation_profile != "minimal" %}
 #[utoipa::path(
     post,
     path = "/api/v1/items",
@@ -91,6 +96,7 @@ fn require_pool(state: &AppState) -> Result<&sqlx::PgPool, AppError> {
         (status = 500, description = "Database or configuration error")
     )
 )]
+{%- endif %}
 #[instrument(
     name = "handler.upsert_item",
     skip(state, payload),
@@ -140,6 +146,7 @@ pub async fn upsert_item(
 }
 
 /// Fetch a single demo item by its natural key
+{%- if generation_profile != "minimal" %}
 #[utoipa::path(
     get,
     path = "/api/v1/items/{key}",
@@ -153,6 +160,7 @@ pub async fn upsert_item(
         (status = 500, description = "Database or configuration error")
     )
 )]
+{%- endif %}
 #[instrument(
     name = "handler.get_item",
     skip(state),

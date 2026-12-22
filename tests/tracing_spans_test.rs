@@ -119,12 +119,15 @@ async fn handler_spans_are_children_of_the_http_span() {
         .expect("liveness response");
     assert_eq!(response.status(), 200);
 
+{%- if generation_profile != "minimal" %}
+
     let response = app
         .clone()
         .oneshot(request("/api/v1/hello"))
         .await
         .expect("hello response");
     assert_eq!(response.status(), 200);
+{%- endif %}
 
     // Prometheus scrapes must not create `http.request` spans.
     let response = app
@@ -142,9 +145,25 @@ async fn handler_spans_are_children_of_the_http_span() {
         .collect();
     assert_eq!(
         http_spans.len(),
-        2,
-        "expected one span each for /health/live and /api/v1/hello, got {http_spans:#?}"
+        {% if generation_profile == "minimal" %}1{% else %}2{% endif %},
+        "{% if generation_profile == "minimal" %}expected one span for /health/live, got {http_spans:#?}{% else %}expected one span each for /health/live and /api/v1/hello, got {http_spans:#?}{% endif %}"
     );
+
+{%- if generation_profile == "minimal" %}
+    let handler = spans
+        .iter()
+        .find(|span| span.name == "health.liveness")
+        .expect("missing health.liveness span");
+    let parent = spans
+        .iter()
+        .find(|span| Some(&span.id) == handler.parent.as_ref())
+        .expect("health.liveness has no captured parent");
+
+    assert_eq!(
+        parent.name, "http.request",
+        "health.liveness should be a child of http.request"
+    );
+{%- else %}
 
     for handler_name in ["health.liveness", "handler.hello"] {
         let handler = spans
@@ -161,6 +180,7 @@ async fn handler_spans_are_children_of_the_http_span() {
             "{handler_name} should be a child of http.request"
         );
     }
+{%- endif %}
 }
 
 #[tokio::test]

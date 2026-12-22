@@ -5,11 +5,15 @@
 |----------|--------|---------|----------|
 | `/health/live` | GET | Liveness probe (always succeeds) | Required |
 | `/health/ready` | GET | Readiness probe ({% if feature_redis %}checks Redis{% if feature_postgres %} and PostgreSQL{% endif %}{% elsif feature_postgres %}checks PostgreSQL{% else %}no external dependencies{% endif %}) | Required |
+{%- if generation_profile != "minimal" %}
 | `/api/v1/hello` | GET | Example versioned endpoint | Example |
+{%- endif %}
 | `/` | POST | CloudEvents sink (Kafka, HTTP sources) | Built-in |
 | `/api/v1/storage/example` | POST | S3 storage demo | Optional (S3 feature) |
 | `/metrics` | GET | Prometheus metrics | Built-in |
+{%- if generation_profile != "minimal" %}
 | `/swagger-ui` | GET | OpenAPI documentation | Built-in |
+{%- endif %}
 
 ## Core Features
 

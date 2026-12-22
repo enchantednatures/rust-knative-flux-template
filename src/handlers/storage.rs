@@ -6,21 +6,23 @@
 use axum::{Json, extract::State, http::StatusCode};
 use serde::{Deserialize, Serialize};
 use tracing::{Instrument, instrument};
+{%- if generation_profile != "minimal" %}
 use utoipa::ToSchema;
+{%- endif %}
 
 use crate::{error::AppError, state::AppState};
 {%- if feature_kafka %}
 use std::sync::Arc;
 {%- endif %}
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq{% if generation_profile != "minimal" %}, ToSchema{% endif %})]
 pub struct StorageTestData {
     pub message: String,
     pub timestamp: String,
     pub test_id: String,
 }
 
-#[derive(Serialize, ToSchema)]
+#[derive(Serialize{% if generation_profile != "minimal" %}, ToSchema{% endif %})]
 pub struct StorageExampleResponse {
     pub success: bool,
     pub write_key: String,
@@ -37,6 +39,7 @@ pub struct StorageExampleResponse {
 /// 3. Reads it back
 /// 4. Verifies integrity
 /// 5. Cleans up test file
+{%- if generation_profile != "minimal" %}
 #[utoipa::path(
     post,
     path = "/api/v1/storage/example",
@@ -46,6 +49,7 @@ pub struct StorageExampleResponse {
         (status = 500, description = "Storage operation failed")
     )
 )]
+{%- endif %}
 #[instrument(
     name = "handler.storage_example",
     skip(state),

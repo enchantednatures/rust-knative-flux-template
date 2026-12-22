@@ -19,12 +19,16 @@ serde = { workspace = true }
 tokio = { workspace = true }
 tower-http = { workspace = true }
 tracing = { workspace = true }
+{%- if generation_profile != "minimal" %}
 utoipa = { workspace = true }
+{%- endif %}
 
-# Rate limiting and the OpenAPI UI are service-only dependencies; they are not
-# part of the platform workspace dependency table.
+# Rate limiting is a service-only dependency; it is not part of the platform
+# workspace dependency table.
 tower_governor = "0.7"
+{%- if generation_profile != "minimal" %}
 utoipa-swagger-ui = { version = "9", features = ["axum"] }
+{%- endif %}
 
 # Shared infrastructure: config, error, state, observability, middleware,
 # health endpoints, Kafka publisher, and startup bootstrap.

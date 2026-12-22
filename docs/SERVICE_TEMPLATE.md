@@ -83,7 +83,7 @@ overrides in the wrapper.
 
 | Group | Placeholders |
 | --- | --- |
-| Identity | `service_slug`, `db_name`, `project_slug`, `image_registry`, `github_org` |
+| Identity | `service_slug`, `generation_profile`, `db_name`, `project_slug`, `image_registry`, `github_org` |
 | Features | `include_redis`, `include_postgres`, `include_s3`, `kafka_publish`, `kafka_source`, `workload_deployment`, `workload_strategy_type`, `workload_pdb_enabled`, `enable_flagger`, `enable_image_updates` |
 | Environments | `target_namespace_dev`, `target_namespace_staging`, `target_namespace_prod` |
 | Reused infrastructure | `pg_cluster`, `pg_app_secret`, `pg_ca_secret`, `pg_pooler_host`, `otel_endpoint` (plus `redis_url` when `include_redis = true`) |
@@ -93,7 +93,19 @@ overrides in the wrapper.
 `service_slug` is kebab-case and is used for every Kubernetes, Flux, and image name.
 cargo-generate derives the snake-case crate name from `--name`. `db_name` is a
 separate PostgreSQL-safe identifier (<= 63 bytes) so a kebab service slug never
-becomes an invalid database name.
+becomes an invalid database name. `generation_profile` is inherited by
+`scripts/add-service.sh` from the platform project's
+`.cargo-generate/values.toml` (`default` when the snapshot has no value).
+
+## Minimal profile services
+
+When the platform project was generated with `generation_profile = "minimal"`,
+added services use the same profile: they omit OpenAPI/Swagger (`utoipa`,
+`utoipa-swagger-ui`, `/swagger-ui`, `/api-docs/openapi.json`) and the demo
+`/api/v1/hello` handler, matching the root service and the platform workspace's
+dependency table (the minimal workspace has no `utoipa` entry). If you invoke
+the service template directly on a minimal project, pass
+`generation_profile = "minimal"` in the values file.
 
 ## Workload choice and feature support
 

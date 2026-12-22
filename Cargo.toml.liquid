@@ -38,8 +38,11 @@ serde_json = "1.0"
 # Configuration
 figment = { version = "0.10", features = ["toml", "env", "test"] }
 
+{%- if generation_profile != "minimal" %}
+
 # OpenAPI
 utoipa = { version = "5", features = ["axum_extras"] }
+{%- endif %}
 
 # CloudEvents support (public git repository; see docs/CRATES.md)
 axum-cloudevents = { git = "https://github.com/enchantednatures/axum-cloudevents", tag = "v0.1.2" }
@@ -87,15 +90,21 @@ tower-http = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 
+{%- if feature_postgres or generation_profile != "minimal" %}
+
 # Validation
 validator = { version = "0.20", features = ["derive"] }
+{%- endif %}
 
 # Rate Limiting
 tower_governor = "0.7"
 
+{%- if generation_profile != "minimal" %}
+
 # OpenAPI
 utoipa = { workspace = true }
 utoipa-swagger-ui = { version = "9", features = ["axum"] }
+{%- endif %}
 
 # CloudEvents support (public git repository; see docs/CRATES.md)
 axum-cloudevents = { workspace = true }
@@ -146,8 +155,10 @@ uuid = { workspace = true }
 
 # Utilities
 anyhow = { workspace = true }
+{%- if generation_profile != "minimal" %}
 regex = "1.0"
 once_cell = "1.0"
+{%- endif %}
 
 [dev-dependencies]
 axum-test = "17"
@@ -157,16 +168,26 @@ tower = { workspace = true }
 # PostgreSQL integration testing
 sqlx = { version = "0.9", features = ["runtime-tokio", "tls-rustls-ring", "postgres", "json"] }
 {% endif %}
+{%- if generation_profile != "minimal" %}
 # Property-based testing
 proptest = "1.0"
 # Contract testing
 pact_consumer = "1.4"
+{%- endif %}
+{%- if generation_profile != "minimal" or workload_type == "Deployment" %}
+{%- if generation_profile == "minimal" %}
+# HTTP client for streaming tests
+{%- else %}
 # HTTP client for contract testing
+{%- endif %}
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream"] }
+{%- endif %}
+{%- if generation_profile != "minimal" %}
 # Benchmarking
 criterion = { version = "0.5", features = ["async_tokio"] }
 # Rate limiter used by benchmarks
 governor = "0.8"
+{%- endif %}
 # Metrics exporter types used by tests
 metrics-exporter-prometheus = { workspace = true }
 {% if feature_redis %}
@@ -184,7 +205,10 @@ codegen-units = 1
 panic = "abort"
 strip = true
 
+{%- if generation_profile != "minimal" %}
+
 # Benchmark configuration
 [[bench]]
 name = "handler_benchmarks"
 harness = false
+{%- endif %}

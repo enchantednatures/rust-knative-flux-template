@@ -109,7 +109,7 @@ kubectl logs -n {{ project_name }} -l serving.knative.dev/service={{ project_nam
 
 1. Open Jaeger UI: http://localhost:16686
 2. Select Service: `{{ project_name }}`
-3. Select Operation: `GET /api/v1/hello`, `handler.hello`, `GET /health/ready`, etc.
+3. Select Operation: {% if generation_profile != "minimal" %}`GET /api/v1/hello`, `handler.hello`, {% endif %}`GET /health/ready`, etc.
 4. Click "Find Traces"
 5. Click on a trace to view details
 

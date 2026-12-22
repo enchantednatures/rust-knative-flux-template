@@ -103,6 +103,7 @@ async fn test_upsert_item_rejects_empty_key() {
     assert_eq!(response.status_code(), 400);
 }
 
+{%- if generation_profile != "minimal" %}
 #[tokio::test]
 #[ignore = "requires live infra (test state connection); run with --ignored"]
 async fn test_openapi_documents_items_routes() {
@@ -125,6 +126,7 @@ async fn test_openapi_documents_items_routes() {
         body
     );
 }
+{%- endif %}
 
 #[tokio::test]
 #[ignore = "requires live PostgreSQL via DATABASE_URL"]

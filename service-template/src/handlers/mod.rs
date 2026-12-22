@@ -1,4 +1,6 @@
+{%- if generation_profile != "minimal" %}
 pub mod api;
+{%- endif %}
 {%- if kafka_source %}
 pub mod events;
 {%- endif %}

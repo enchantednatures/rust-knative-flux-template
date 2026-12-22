@@ -499,7 +499,12 @@ pub fn routes() -> Router {
 }
 ```
 
+{%- if generation_profile == "minimal" %}
+Create a handler module (for example `src/handlers/custom.rs`), declare
+`pub mod custom;` in `src/handlers/mod.rs`, and add the handlers:
+{%- else %}
 Edit `src/handlers/api.rs`:
+{%- endif %}
 ```rust
 pub async fn hello() -> impl IntoResponse {
     Json(json!({"message": "Hello, World!"}))
@@ -572,7 +577,9 @@ Too Many Requests
 `x-ratelimit-after` is the number of seconds to wait before retrying.
 
 Health (`/health/live`, `/health/ready`), `/metrics`, `/` (CloudEvents sink)
-and the Swagger UI are **not** rate limited, so probes and {% if workload_type == "Deployment" %}CloudEvents{% else %}Knative event{% endif %}
+{%- if generation_profile != "minimal" %}
+and the Swagger UI
+{%- endif %} are **not** rate limited, so probes and {% if workload_type == "Deployment" %}CloudEvents{% else %}Knative event{% endif %}
 delivery are never throttled.
 
 `AppError::RateLimit` exists for handlers that apply their own admission

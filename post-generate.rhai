@@ -95,6 +95,7 @@ fn template_values_escape(value) {
 const TEMPLATE_VALUES_PLACEHOLDERS = [
     "project_name",
     "project_author",
+    "generation_profile",
     "template_repo_url",
     "template_ref",
     "workload_type",

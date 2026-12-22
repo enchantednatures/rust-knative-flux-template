@@ -55,6 +55,7 @@ fn heartbeat_event(seq: u64, uptime: Duration) -> Event {
 /// connection stays open indefinitely (until the client disconnects or the pod
 /// is terminated), which is not possible through Knative's default 300s
 /// request timeout. Clients should reconnect on disconnect.
+{%- if generation_profile != "minimal" %}
 #[utoipa::path(
     get,
     path = "/api/v1/stream",
@@ -63,6 +64,7 @@ fn heartbeat_event(seq: u64, uptime: Duration) -> Event {
         (status = 200, description = "Server-Sent Events heartbeat stream", content_type = "text/event-stream")
     )
 )]
+{%- endif %}
 #[instrument(name = "handler.stream")]
 pub async fn stream() -> impl IntoResponse {
     let started = Instant::now();

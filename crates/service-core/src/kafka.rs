@@ -24,7 +24,7 @@ pub struct CloudEvent {
     #[serde(rename = "type")]
     pub type_: String,
 
-    /// Origin of the event (e.g., "/api/v1/hello")
+    /// Origin of the event (e.g., "{% if generation_profile == "minimal" %}/api/v1/your-handler{% else %}/api/v1/hello{% endif %}")
     pub source: String,
 
     /// Unique identifier for the event

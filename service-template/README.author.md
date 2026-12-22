@@ -42,7 +42,7 @@ these values from the generated project's local manifests:
 
 | Group | Placeholders |
 | --- | --- |
-| Identity | `service_slug`, `db_name`, `project_slug`, `image_registry`, `github_org` |
+| Identity | `service_slug`, `generation_profile`, `db_name`, `project_slug`, `image_registry`, `github_org` |
 | Features | `include_redis`, `include_postgres`, `include_s3`, `kafka_publish`, `kafka_source`, `workload_deployment`, `workload_strategy_type`, `workload_pdb_enabled`, `enable_flagger`, `enable_image_updates` |
 | Environments | `target_namespace_dev`, `target_namespace_staging`, `target_namespace_prod` |
 | Reused infrastructure | `pg_cluster`, `pg_app_secret`, `pg_ca_secret`, `pg_pooler_host`, `redis_url`, `otel_endpoint` (Redis fields are used only when `include_redis = true`) |
@@ -82,6 +82,9 @@ package. `db_name` must be a PostgreSQL-safe identifier (<= 63 bytes) and must n
   Added services never declare `objectBuckets`.
 - `enable_image_updates` adds per-service Flux image resources; the shared
   `ImageUpdateAutomation` in `deploy/flux/` remains the only automation.
+- `generation_profile = "minimal"` prunes `src/handlers/api.rs` and omits the
+  OpenAPI/Swagger route and demo `/hello` handler (the minimal workspace has no
+  `utoipa`). The wrapper inherits the profile from the platform snapshot.
 
 ## Deploy file layout
 

@@ -50,6 +50,8 @@ async fn test_readiness_endpoint() {
     {% endif %}
 }
 
+{%- if generation_profile != "minimal" %}
+
 #[tokio::test]
 async fn test_api_v1_hello_endpoint() {
     // Create test state
@@ -72,6 +74,7 @@ async fn test_api_v1_hello_endpoint() {
     let json: serde_json::Value = response.json();
     assert_eq!(json["message"], "Hello, Rust!");
 }
+{%- endif %}
 
 #[tokio::test]
 async fn test_metrics_endpoint() {
@@ -84,7 +87,9 @@ async fn test_metrics_endpoint() {
     // These should increment the http_requests_total counter
     let _ = server.get("/health/live").await;
     let _ = server.get("/health/ready").await;
+{%- if generation_profile != "minimal" %}
     let _ = server.get("/api/v1/hello").await;
+{%- endif %}
 
     // Test metrics endpoint
     let response = server.get("/metrics").await;
@@ -134,7 +139,7 @@ async fn test_metrics_endpoint() {
         metrics_text
     );
 
-    // Verify the counter has a non-zero value (at least 4: live, ready, hello, metrics)
+    // Verify the counter has a non-zero value ({% if generation_profile == "minimal" %}live, ready, metrics{% else %}at least 4: live, ready, hello, metrics{% endif %})
     assert!(
         metrics_text.contains("http_requests_total") && metrics_text.contains(char::is_numeric),
         "HTTP request counter should have a numeric value. Got: {}",
