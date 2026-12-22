@@ -37,28 +37,43 @@ jobs:
 
       - name: Generate project from template
         run: |
+          set -euo pipefail
+          VALUES_FILE="$(mktemp)"
+          cat > "$VALUES_FILE" <<EOF
+          [values]
+          project_name = "${PROJECT_NAME}"
+          project_author = "CI Bot <ci@github.com>"
+          workload_type = "Knative"
+          feature_s3 = true
+          feature_kafka = false
+          feature_postgres = false
+          feature_flagger = false
+          feature_gha_runner = false
+          feature_opencode_ci = false
+          feature_cluster_smoke = false
+          feature_grafana_dashboards = false
+          event_source_kafka = true
+          feature_cron = false
+          enable_image_updates = false
+          target_namespace = "default"
+          github_org = "test-org"
+          github_repo = "${PROJECT_NAME}"
+          default_branch = "main"
+          image_registry = "ghcr.io"
+          git_auth_secret = ""
+          image_pull_secret = ""
+          custom_domain = ""
+          network_policy_allow_all = false
+          use_default_scaling = true
+          kafka_topic = "events"
+          kafka_consumer_group = "${PROJECT_NAME}-consumers"
+          kafka_bootstrap_servers_staging = "kafka.staging.svc.cluster.local:9092"
+          kafka_bootstrap_servers_prod = "kafka.prod.svc.cluster.local:9092"
+          EOF
+
           cargo generate --path . \
             --name "${PROJECT_NAME}" \
-            --define "project_name=${PROJECT_NAME}" \
-            --define "project_author=CI Bot <ci@github.com>" \
-            --define "workload_type=Knative" \
-            --define "feature_s3=true" \
-            --define "feature_kafka=false" \
-            --define "feature_postgres=false" \
-            --define "feature_flagger=false" \
-            --define "feature_gha_runner=false" \
-            --define "event_source_kafka=true" \
-            --define "enable_image_updates=false" \
-            --define "target_namespace=default" \
-            --define "github_org=test-org" \
-            --define "github_repo=${PROJECT_NAME}" \
-            --define "default_branch=main" \
-            --define "image_registry=ghcr.io" \
-            --define "use_default_scaling=true" \
-            --define "kafka_topic=events" \
-            --define "kafka_consumer_group=${PROJECT_NAME}-consumers" \
-            --define "kafka_bootstrap_servers_staging=kafka.staging.svc.cluster.local:9092" \
-            --define "kafka_bootstrap_servers_prod=kafka.prod.svc.cluster.local:9092" \
+            --values-file "$VALUES_FILE" \
             --silent \
             --allow-commands
 

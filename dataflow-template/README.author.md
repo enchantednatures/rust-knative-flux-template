@@ -10,7 +10,7 @@ Invocation:
 ```bash
 cargo generate --git <repo> dataflow-template \
   --name <service-slug> --init \
-  --template-values-file <values.toml> \
+  --values-file <values.toml> \
   --destination <workspace>/services/<service-slug>
 ```
 

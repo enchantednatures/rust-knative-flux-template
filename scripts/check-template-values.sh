@@ -15,11 +15,19 @@
 #   2. the hook's TEMPLATE_VALUES_VERSION equals `[template] version`;
 #   3. the hook writes `.cargo-generate/values.toml`;
 #   4. `.cargo-generate/.gitkeep` exists (it creates the directory the hook
-#      writes into, because Rhai's file module cannot create directories).
+#      writes into, because Rhai's file module cannot create directories);
+#   5. checked-in generation values files (`template-values*.toml`,
+#      `ci/template-values*.toml`, `presets/*.toml`) use TOML with a non-empty
+#      `[values]` table;
+#   6. active docs, workflows, and scripts do not use the legacy
+#      `--template-values-file` flag spelling.
 #
 # Usage:
 #   scripts/check-template-values.sh          # verify (CI + pre-commit)
 #   scripts/check-template-values.sh --fix    # rewrite the hook list/version
+#
+# `--fix` repairs checks 1-4 (placeholder/version drift and the .gitkeep file);
+# checks 5-6 still fail the run if they find a problem.
 #
 # Requires: bash, python3. Template-only; not shipped to generated projects.
 
@@ -38,6 +46,7 @@ exec python3 - "$ROOT" "$MODE" <<'PY'
 import pathlib
 import re
 import sys
+import tomllib
 
 root = pathlib.Path(sys.argv[1])
 fix = sys.argv[2] == "--fix"
@@ -118,6 +127,63 @@ if dataflow_section:
         dataflow_version = dataflow_version_match.group(1)
 
 problems: list[str] = []
+guard_problems: list[str] = []
+
+# Standardized values-file flag and format (docs/GENERATION.md): checked-in
+# presets must be TOML with a [values] table, and active docs/workflows/scripts
+# must not use the legacy --template-values-file flag spelling.
+values_patterns = (
+    "template-values*.toml",
+    "ci/template-values*.toml",
+    "presets/*.toml",
+)
+values_paths = sorted(
+    {
+        path
+        for pattern in values_patterns
+        for path in root.glob(pattern)
+        if path.is_file()
+    }
+)
+if not values_paths:
+    guard_problems.append(
+        "no checked-in values files found (expected template-values*.toml, "
+        "ci/template-values*.toml, or presets/*.toml)"
+    )
+for path in values_paths:
+    rel = path.relative_to(root).as_posix()
+    try:
+        data = tomllib.loads(path.read_text(encoding="utf-8"))
+    except tomllib.TOMLDecodeError as exc:
+        guard_problems.append(f"{rel} is not valid TOML: {exc}")
+        continue
+    values_table = data.get("values")
+    if not isinstance(values_table, dict) or not values_table:
+        guard_problems.append(f"{rel} must contain a non-empty [values] table")
+
+legacy_flag = "--" + "template-values-file"
+legacy_allowed = {
+    "docs/GENERATION.md",
+    "CHANGELOG.md",
+    "scripts/check-template-values.sh",
+}
+for path in sorted(root.rglob("*")):
+    if not path.is_file():
+        continue
+    rel_path = path.relative_to(root)
+    if any(part in {".git", "target", "generated", "specs"} for part in rel_path.parts):
+        continue
+    rel = rel_path.as_posix()
+    if rel in legacy_allowed:
+        continue
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (UnicodeDecodeError, OSError):
+        continue
+    if legacy_flag in text:
+        guard_problems.append(
+            f"{rel} uses legacy {legacy_flag}; use --values-file instead"
+        )
 
 missing = [name for name in placeholders if name not in hook_names]
 extra = [name for name in hook_names if name not in placeholders]
@@ -237,6 +303,17 @@ if problems and fix:
     for problem in problems:
         print(f"⚙  fixed: {problem}")
     print(f"✓ post-generate.rhai now records all {len(placeholders)} placeholders")
+
+if guard_problems:
+    for problem in guard_problems:
+        print(f"✗ {problem}", file=sys.stderr)
+    print(
+        "\nUse --values-file with a TOML [values] file; see docs/GENERATION.md.",
+        file=sys.stderr,
+    )
+    sys.exit(1)
+
+if problems and fix:
     sys.exit(0)
 
 for name in placeholders:
@@ -247,4 +324,5 @@ print(
     f"✓ generation inputs snapshot: {len(placeholders)} placeholders, "
     f"template version {template_version}"
 )
+print("✓ values-file invocation: --values-file with TOML [values] presets")
 PY

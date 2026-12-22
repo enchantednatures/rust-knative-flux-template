@@ -1,3 +1,9 @@
+# All-features non-interactive values file. Standard invocation:
+#
+#   cargo generate --path . --name test-app-full \
+#     --values-file ci/template-values-full.toml --silent --allow-commands
+#
+# Uses the TOML `[values]` format documented in docs/GENERATION.md.
 [values]
 project_name = "test-app-full"
 project_author = "CI Bot <ci@github.com>"

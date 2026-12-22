@@ -1,8 +1,10 @@
 # Non-interactive generation example: a lean project with every optional
 # feature disabled (the same shape as answering "no" to every feature prompt).
 #
-#   cargo generate --path . --name my-service --template-values-file template-values.toml
+#   cargo generate --path . --name my-service --values-file template-values.toml
 #
+# Standardized invocation: `--values-file` with TOML `[values]` format, as
+# documented in docs/GENERATION.md.
 # Every placeholder is provided explicitly, so cargo-generate never prompts and
 # the command works in a non-interactive shell. For the stripped-down minimal
 # profile see `template-values-minimal.toml`; for an all-features example see

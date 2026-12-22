@@ -5,7 +5,7 @@
 # OpenAPI/Swagger, and the demo `/hello` handler.
 #
 #   cargo generate --path . --name my-service \
-#     --template-values-file template-values-minimal.toml --silent --allow-commands
+#     --values-file template-values-minimal.toml --silent --allow-commands
 #
 # For the full default profile see `template-values.toml`; for all features see
 # `ci/template-values-full.toml`.

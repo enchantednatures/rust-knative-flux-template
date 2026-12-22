@@ -35,7 +35,9 @@ cargo_generate_version = ">=0.23.14"   # minimum cargo-generate CLI
 
 `version` is template metadata (cargo-generate ignores unknown keys), and is
 bumped with each tagged release. `cargo_generate_version` is the minimum CLI
-version the config schema requires.
+version the config schema requires. The CLI flag and values-file format are
+standardized in [docs/GENERATION.md](GENERATION.md): use `--values-file` with a
+TOML `[values]` table.
 
 The template CI pins and tests cargo-generate 0.25.1 (minimum 0.23.14). The
 single source of truth is `scripts/cargo-generate-version.sh`. Generated
@@ -68,15 +70,15 @@ Generate non-interactively from a values file:
 ```bash
 # Lean project (every feature off); see template-values.toml in the template repo
 cargo generate --path <template> --name my-service \
-  --template-values-file template-values.toml --silent --allow-commands
+  --values-file template-values.toml --silent --allow-commands
 
 # Minimal profile (no optional scaffolding; see below)
 cargo generate --path <template> --name my-service \
-  --template-values-file template-values-minimal.toml --silent --allow-commands
+  --values-file template-values-minimal.toml --silent --allow-commands
 
 # All features; see ci/template-values-full.toml
 cargo generate --path <template> --name my-service \
-  --template-values-file ci/template-values-full.toml --silent --allow-commands
+  --values-file ci/template-values-full.toml --silent --allow-commands
 ```
 
 ### Minimal Generation Profile
@@ -144,13 +146,15 @@ feature_postgres = true
 # …every answered placeholder, including the conditional ones
 ```
 
-The file is ordinary TOML and is read by `cargo generate --template-values-file`,
-so a project can always be re-rendered non-interactively:
+The file is ordinary TOML with a `[values]` table (plus metadata in `[template]`
+that cargo-generate ignores) and is read by `cargo generate --values-file`, so a
+project can always be re-rendered non-interactively (see
+[docs/GENERATION.md](GENERATION.md)):
 
 ```bash
 cargo generate --path <template> \
   --name "$(awk -F'"' '/^name = /{print $2}' .cargo-generate/values.toml)" \
-  --template-values-file .cargo-generate/values.toml \
+  --values-file .cargo-generate/values.toml \
   --silent --allow-commands --destination /tmp/regenerated
 ```
 
@@ -300,8 +304,9 @@ If the template added a placeholder that has no default, the render fails with a
 re-run.
 
 Requires `git` and `cargo-generate >= 0.23.14` (pinned tested version 0.25.1;
-install it with `make bootstrap-cargo-generate`). The script checks the version
-before rendering, refuses to write over a dirty worktree unless you pass
+install it with `make bootstrap-cargo-generate`; CI pins `0.25.1`, see
+[docs/GENERATION.md](GENERATION.md)). The script checks the version before
+rendering, refuses to write over a dirty worktree unless you pass
 `ARGS='--force'`, and never commits.
 
 ### Option 2: Re-generate and diff by hand
@@ -312,7 +317,7 @@ base tag is unavailable.
 ```bash
 cargo generate --path <template> \
   --name "$(awk -F'"' '/^name = /{print $2}' .cargo-generate/values.toml)" \
-  --template-values-file .cargo-generate/values.toml \
+  --values-file .cargo-generate/values.toml \
   --silent --allow-commands --destination /tmp/regenerated
 
 diff -ruN --exclude=.git --exclude=target /tmp/regenerated/my-service .

@@ -4,7 +4,7 @@
 #
 #   cargo generate --git <repo> service-template \
 #     --name <service-slug> --init \
-#     --template-values-file <values.toml> \
+#     --values-file <values.toml> \
 #     --destination <workspace>/services/<service-slug>
 #
 # NOTE: do NOT add `[template] sub_templates` here or in the root template.
@@ -17,6 +17,7 @@
 # itself, so service generation never needs `--allow-commands`.
 
 [template]
+# Minimum supported CLI (see docs/GENERATION.md).
 cargo_generate_version = ">=0.23.14"
 # Template release (metadata only; bumped with the root cargo-generate.toml).
 # Recorded in each service snapshot as the merge base for template updates.

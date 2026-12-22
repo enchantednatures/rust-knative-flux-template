@@ -51,8 +51,11 @@ make dev-restart
 make local-down
 ```
 
-See the [main README](../README.md) for every Makefile target and
-[docs/DEVELOPMENT.md](../docs/DEVELOPMENT.md) for the workflow.
+See the [main README](../README.md) for every Makefile target,
+[docs/DEVELOPMENT.md](../docs/DEVELOPMENT.md) for the workflow, and
+[docs/GENERATION.md](../docs/GENERATION.md) for the pinned cargo-generate
+version, `--values-file` flag, and TOML `[values]` format used by every
+generation script.
 
 ## Script Documentation
 
@@ -112,7 +115,9 @@ result into the checkout. Preview by default; `--apply` writes it. Driven by the
 `make template-update` target. Template-only companion scripts (not shipped):
 
 - `check-template-values.sh` — CI guard: the hook's placeholder list and the
-  version constants match `cargo-generate.toml`; `--fix` regenerates them.
+  version constants match `cargo-generate.toml`, checked-in values files use the
+  TOML `[values]` format, and no active docs/workflows/scripts use the legacy
+  values-file flag; `--fix` regenerates the hook list/versions.
 - `test-template-values.sh` — end-to-end test for the snapshot and update flow.
 
 ### Development Scripts

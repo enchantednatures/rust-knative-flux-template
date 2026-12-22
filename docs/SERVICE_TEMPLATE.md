@@ -95,7 +95,7 @@ mkdir -p services/orders-api
 cargo generate --git <template-repo> service-template \
   --name orders-api \
   --init \
-  --template-values-file /tmp/orders-api-values.toml \
+  --values-file /tmp/orders-api-values.toml \
   --destination services/orders-api
 ```
 
@@ -105,7 +105,7 @@ The same form works with a local checkout:
 cargo generate --path <template-root> service-template \
   --name orders-api \
   --init \
-  --template-values-file /tmp/orders-api-values.toml \
+  --values-file /tmp/orders-api-values.toml \
   --destination services/orders-api
 ```
 
@@ -113,8 +113,9 @@ Requirements proven during the template probes:
 
 - The destination directory must already exist; create it with `mkdir -p` first.
 - `--init` writes the service directly into the destination (no nested `.git`).
-- `--template-values-file` (alias `--values-file`) must be TOML with a `[values]`
-  table.
+- `--values-file` must point to TOML with a `[values]` table. See
+  [docs/GENERATION.md](GENERATION.md) for the pinned CLI version, flag, and
+  format.
 - Supply every placeholder in the values file for non-interactive runs; defaults are
   used only in `--silent` mode.
 - Do not run `cargo generate` at the template root without `service-template`: the
@@ -238,7 +239,7 @@ namespace even in projects whose overlays do not use a global Kustomize
 
 **Direct cargo-generate invocation** bypasses the `add-service.sh` validation
 and the Liquid template cannot reject values on its own. Before rendering with
-`cargo generate --template-values-file`, enforce the same least-privilege
+`cargo generate --values-file`, enforce the same least-privilege
 constraints: `service_account_api_group` must be empty or a lowercase Kubernetes
 API group; `service_account_resources` and `service_account_verbs` must be
 non-empty comma-separated lowercase names with no `*` wildcards; the slug must

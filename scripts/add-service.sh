@@ -1890,7 +1890,7 @@ if [[ -d "$TEMPLATE_REPO_URL" ]]; then
 else
 	printf 'cargo generate --git %q %s' "$TEMPLATE_REPO_URL" "$TEMPLATE_SUBFOLDER"
 fi
-printf ' --name %q --init --template-values-file %q --destination %q %s %q\n' \
+printf ' --name %q --init --values-file %q --destination %q %s %q\n' \
 	"$SLUG" "/tmp/${SLUG}-service-values.toml" "services/$SLUG" "$REF_FLAG" "$TEMPLATE_REF"
 echo
 
@@ -2070,15 +2070,15 @@ generate_and_register() {
 	echo "== Generating services/${SLUG} (workload: $([[ "$WORKLOAD_DEPLOYMENT" == true ]] && echo Deployment || echo Knative)) =="
 	if [[ -f "${TEMPLATE_REPO_URL}/${TEMPLATE_SUBFOLDER}/cargo-generate.toml" ]]; then
 		( cd "$ROOT" && cargo generate --path "${TEMPLATE_REPO_URL}" "$TEMPLATE_SUBFOLDER" \
-			--name "$SLUG" --init --template-values-file "$values_file" \
+			--name "$SLUG" --init --values-file "$values_file" \
 			--destination "services/$SLUG" ) || return 1
 	elif [[ -f "${TEMPLATE_REPO_URL}/cargo-generate.toml" ]]; then
 		( cd "$ROOT" && cargo generate --path "${TEMPLATE_REPO_URL}" \
-			--name "$SLUG" --init --template-values-file "$values_file" \
+			--name "$SLUG" --init --values-file "$values_file" \
 			--destination "services/$SLUG" ) || return 1
 	else
 		( cd "$ROOT" && cargo generate --git "${TEMPLATE_REPO_URL}" "$TEMPLATE_SUBFOLDER" \
-			--name "$SLUG" --init --template-values-file "$values_file" \
+			--name "$SLUG" --init --values-file "$values_file" \
 			"$REF_FLAG" "$TEMPLATE_REF" --destination "services/$SLUG" ) || return 1
 	fi
 

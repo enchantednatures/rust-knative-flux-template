@@ -99,7 +99,7 @@ EOF
 
 mkdir -p "$WORKDIR/generated"
 cargo generate --path "$SNAP" --name df-test \
-	--template-values-file "$WORKDIR/platform-values.toml" \
+	--values-file "$WORKDIR/platform-values.toml" \
 	--destination "$WORKDIR/generated" --silent --allow-commands \
 	>"$WORKDIR/generate-platform.log" 2>&1 || {
 	tail -40 "$WORKDIR/generate-platform.log" >&2
@@ -352,7 +352,7 @@ after="$(cd "$PROJECT" && find . -type f -not -path './target/*' -print0 | sort 
 RT="$WORKDIR/roundtrip"
 mkdir -p "$RT"
 if cargo generate --path "$TEMPLATE_PATH" --name stream-direct --init \
-	--template-values-file "$PROJECT/services/stream-direct/.cargo-generate/values.toml" \
+	--values-file "$PROJECT/services/stream-direct/.cargo-generate/values.toml" \
 	--destination "$RT" --silent >"$WORKDIR/roundtrip.log" 2>&1; then
 	if diff -r --exclude=.cargo-generate "$PROJECT/services/stream-direct" "$RT" >/dev/null; then
 		pass "snapshot re-renders dataflow service"

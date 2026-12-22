@@ -20,7 +20,7 @@
      not count. -->
 
 ```bash
-cargo generate --path . --name scratch --template-values-file ci/template-values-full.toml --allow-commands
+cargo generate --path . --name scratch --values-file ci/template-values-full.toml --allow-commands
 cd scratch
 cargo fmt --all -- --check
 cargo clippy --all-targets --all-features -- -D warnings
