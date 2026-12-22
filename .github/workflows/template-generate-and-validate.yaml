@@ -1531,8 +1531,10 @@ jobs:
         with:
           components: rustfmt
 
-      - name: Install cargo-generate
-        run: cargo install cargo-generate --locked
+      - name: Install pinned cargo-generate
+        run: |
+          ./scripts/install-cargo-generate.sh
+          ./scripts/check-cargo-generate-version.sh
         shell: bash
 
       - name: Generate namespace-managed and cluster-managed projects
@@ -2375,8 +2377,10 @@ jobs:
           yq --version
         shell: bash
 
-      - name: Install cargo-generate
-        run: cargo install cargo-generate --locked
+      - name: Install pinned cargo-generate
+        run: |
+          ./scripts/install-cargo-generate.sh
+          ./scripts/check-cargo-generate-version.sh
         shell: bash
 
       - name: Generate, render, and compile dataflow variants
@@ -2411,8 +2415,10 @@ jobs:
           sudo chmod +x /usr/local/bin/yq
         shell: bash
 
-      - name: Install cargo-generate
-        run: cargo install cargo-generate --locked
+      - name: Install pinned cargo-generate
+        run: |
+          ./scripts/install-cargo-generate.sh
+          ./scripts/check-cargo-generate-version.sh
         shell: bash
 
       - name: Compile the lakehouse variant
