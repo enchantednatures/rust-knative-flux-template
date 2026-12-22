@@ -86,6 +86,10 @@ gates and the chart's k6 load test disabled.
 {%- endif %}
 {% endif %}
 
+Set `services.app.serviceAccountName` in the HelmRelease values to run under an
+existing Kubernetes ServiceAccount (both workload modes); omitting it keeps the
+default ServiceAccount. The chart does not create the ServiceAccount or RBAC.
+
 ### Chart 1.2.1 limitations
 
 - No HorizontalPodAutoscaler is rendered for Deployment workloads.

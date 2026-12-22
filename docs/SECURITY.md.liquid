@@ -227,8 +227,8 @@ cosign verify --key cosign.pub {{ image_registry }}/{{ github_org }}/{{ project_
 apiVersion: v1
 kind: ServiceAccount
 metadata:
-  name: {{ project_name }}
-  namespace: {{ project_name }}
+  name: {{ project_name | replace: "_", "-" }}
+  namespace: {{ project_name | replace: "_", "-" }}
 ```
 
 **Create Role**:
@@ -236,8 +236,8 @@ metadata:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
-  name: {{ project_name }}
-  namespace: {{ project_name }}
+  name: {{ project_name | replace: "_", "-" }}
+  namespace: {{ project_name | replace: "_", "-" }}
 rules:
 - apiGroups: [""]
   resources: ["configmaps"]
@@ -245,7 +245,7 @@ rules:
 - apiGroups: [""]
   resources: ["secrets"]
   verbs: ["get"]
-  resourceNames: ["{{ project_name }}-secrets"]
+  resourceNames: ["{{ project_name | replace: "_", "-" }}-secrets"]
 ```
 
 **Create RoleBinding**:
@@ -253,16 +253,30 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
-  name: {{ project_name }}
-  namespace: {{ project_name }}
+  name: {{ project_name | replace: "_", "-" }}
+  namespace: {{ project_name | replace: "_", "-" }}
 subjects:
 - kind: ServiceAccount
-  name: {{ project_name }}
+  name: {{ project_name | replace: "_", "-" }}
 roleRef:
   kind: Role
-  name: {{ project_name }}
+  name: {{ project_name | replace: "_", "-" }}
   apiGroup: rbac.authorization.k8s.io
 ```
+
+**Attach the ServiceAccount to the workload** (both Knative Service and
+Deployment workloads) via the chart value:
+
+```yaml
+services:
+  app:
+    serviceAccountName: "{{ project_name | replace: "_", "-" }}"
+```
+
+The chart does not create the ServiceAccount or RBAC resources; it only sets
+`spec.template.spec.serviceAccountName` on the rendered workload. Omit the value
+to keep the default ServiceAccount. If you generate a service-scoped
+ServiceAccount/RBAC, set this value to that generated ServiceAccount's name.
 
 ### Pod Security Standards
 

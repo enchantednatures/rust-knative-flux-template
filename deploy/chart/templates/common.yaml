@@ -1,1 +1,78 @@
-{% raw %}{{- include "ksvc.loader.generate" . }}{% endraw %}
+{% raw %}{{- $rendered := include "ksvc.loader.generate" . -}}
+{{- /*
+The pinned ksvc library chart (2.0.0) has no per-service serviceAccountName
+value and its values schema sets additionalProperties: false on serviceEntry.
+Helm currently does not enforce library-chart schemas, so this wrapper adds
+services.<key>.serviceAccountName for Knative Service and Deployment workloads.
+Revisit this if ksvc adds a native field or starts enforcing its schema.
+
+Apply the value to the rendered workload pod template for both Knative Service
+and Deployment workloads; when unset, emit the library output unchanged so the
+default ServiceAccount behavior is preserved. Only null/unset and "" mean
+unset; any other non-string value is rejected instead of treated as unset.
+*/ -}}
+{{- $hasServiceAccount := false -}}
+{{- range $key, $svc := .Values.services -}}
+  {{- if and (kindIs "map" $svc) (hasKey $svc "serviceAccountName") -}}
+    {{- $sa := index $svc "serviceAccountName" -}}
+    {{- if not (kindIs "invalid" $sa) -}}
+      {{- if not (kindIs "string" $sa) -}}
+        {{- fail (printf "services.%s.serviceAccountName must be a string (got %v)" $key $sa) -}}
+      {{- end -}}
+      {{- if ne $sa "" -}}
+        {{- if gt (len $sa) 253 -}}
+          {{- fail (printf "services.%s.serviceAccountName must be a valid Kubernetes ServiceAccount name (got %s)" $key $sa) -}}
+        {{- end -}}
+        {{- range $label := splitList "." $sa -}}
+          {{- if or (eq $label "") (gt (len $label) 63) (not (regexMatch "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$" $label)) -}}
+            {{- fail (printf "services.%s.serviceAccountName must be a valid Kubernetes ServiceAccount name (got %s)" $key $sa) -}}
+          {{- end -}}
+        {{- end -}}
+        {{- $hasServiceAccount = true -}}
+      {{- end -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+{{- if not $hasServiceAccount -}}
+{{- $rendered -}}
+{{- else -}}
+{{- $parts := regexSplit "(?m)^---[[:space:]]*$" $rendered -1 -}}
+{{- $out := list -}}
+{{- range $part := $parts -}}
+  {{- $mutated := false -}}
+  {{- if trim $part -}}
+    {{- $doc := fromYaml $part -}}
+    {{- if kindIs "map" $doc -}}
+      {{- $kind := $doc.kind | default "" -}}
+      {{- $api := $doc.apiVersion | default "" -}}
+      {{- $name := (($doc.metadata | default dict).name) | default "" -}}
+      {{- range $key, $svc := $.Values.services -}}
+        {{- $sa := "" -}}
+        {{- if kindIs "map" $svc -}}
+          {{- if hasKey $svc "serviceAccountName" -}}
+            {{- $candidate := index $svc "serviceAccountName" -}}
+            {{- if and (kindIs "string" $candidate) (ne $candidate "") -}}
+              {{- $sa = $candidate -}}
+            {{- end -}}
+          {{- end -}}
+        {{- end -}}
+        {{- if $sa -}}
+          {{- $svcName := include "ksvc.serviceName" (dict "root" $ "key" $key "svc" $svc) -}}
+          {{- $isKnative := and (eq $svc.workload.type "Knative") (eq $kind "Service") (eq $api "serving.knative.dev/v1") -}}
+          {{- $isDeployment := and (eq $svc.workload.type "Deployment") (eq $kind "Deployment") (eq $api "apps/v1") -}}
+          {{- if and (eq $name $svcName) (or $isKnative $isDeployment) -}}
+            {{- $podSpec := index $doc "spec" "template" "spec" -}}
+            {{- $_ := set $podSpec "serviceAccountName" $sa -}}
+            {{- $out = append $out (trim (toYaml $doc)) -}}
+            {{- $mutated = true -}}
+          {{- end -}}
+        {{- end -}}
+      {{- end -}}
+    {{- end -}}
+  {{- end -}}
+  {{- if not $mutated -}}
+    {{- $out = append $out $part -}}
+  {{- end -}}
+{{- end -}}
+{{- join "\n---\n" $out -}}
+{{- end -}}{% endraw %}

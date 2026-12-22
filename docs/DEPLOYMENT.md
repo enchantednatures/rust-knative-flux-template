@@ -248,6 +248,31 @@ for SSE/WebSockets work without template changes. See
 `docs/LONG_RUNNING_WORKLOADS.md` for examples.
 
 {% endif %}
+
+### Workload ServiceAccount
+
+To run the workload under an existing Kubernetes ServiceAccount, set
+`services.app.serviceAccountName` in the HelmRelease values:
+
+```yaml
+services:
+  app:
+    serviceAccountName: "{{ project_name | replace: "_", "-" }}-sa"
+```
+
+This works for both Knative Service and Deployment workloads; the local wrapper
+chart (`deploy/chart/templates/common.yaml`) writes the value to
+`spec.template.spec.serviceAccountName` on the rendered workload. Leaving the
+value unset (the default) renders no field, so Kubernetes/Knative uses the
+namespace's `default` ServiceAccount.
+
+The chart does **not** create ServiceAccounts, Roles, or RoleBindings. Create
+the account and any RBAC separately in the same namespace, then reference its
+name here. When you generate a service-scoped ServiceAccount/RBAC (for example
+with `make add-service`), point `serviceAccountName` at that generated name.
+This replaces the older HelmRelease `postRenderers` JSON patch for the common
+case.
+
 ---
 
 ## FluxCD GitOps Deployment

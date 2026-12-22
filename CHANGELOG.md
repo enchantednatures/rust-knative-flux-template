@@ -69,11 +69,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- First-class `services.<key>.serviceAccountName` chart value. The local wrapper
+  chart injects it into `spec.template.spec.serviceAccountName` for both Knative
+  Service and Deployment workloads, validates the name, and leaves the rendered
+  output unchanged when unset (default ServiceAccount behavior). The chart does
+  not create ServiceAccount/RBAC resources; users can reference an existing or
+  generated account without a HelmRelease post-renderer patch. Docs cover the
+  Knative, Deployment, security, and per-service deploy contract. CI render
+  tests assert both workload types, the unset default, and invalid/falsy
+  rejection.
+
 - `manage_namespace` generation option (default `true`). When `false`,
   `deploy/overlays/{dev,staging,prod}/namespace.yaml` is omitted and the
   generated overlays apply no Namespace resource or namespace-level metadata,
-  so a cluster-managed namespace is never clobbered. The overlays' kustomize
-  `namespace:` field still targets `target_namespace` for all app resources.
+  so a cluster-managed namespace is never clobbered. App resources keep their explicit `namespace:
+  {{ target_namespace }}` declarations.
   `manage_namespace = true` preserves the previous output.
 - Generation-input snapshots. Every generated project records its answers in
   `.cargo-generate/values.toml` (hook-written, committed) and every service added

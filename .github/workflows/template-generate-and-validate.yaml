@@ -971,6 +971,47 @@ jobs:
           assert_eq "Ingress TLS secret" "long-running-tls" \
             "$(yq 'select(.kind == "Ingress") | .spec.tls[0].secretName' "$RENDERED" | head -1)"
 
+          # Unset serviceAccountName preserves the default ServiceAccount behavior.
+          assert_eq "default Deployment ServiceAccount unset" "" \
+            "$(yq 'select(.kind == "Deployment") | .spec.template.spec.serviceAccountName // ""' "$RENDERED" | head -1)"
+
+          # services.app.serviceAccountName is wired into the Deployment pod spec.
+          yq eval -i '.spec.values.services.app.serviceAccountName = "custom-sa"' \
+            deploy/base/helmrelease.yaml
+          yq eval '.spec.values' deploy/base/helmrelease.yaml > "$VALUES_FILE"
+          helm template "$PROJECT_NAME" deploy/chart -f "$VALUES_FILE" -n default > "$RENDERED"
+          assert_eq "Deployment serviceAccountName" "custom-sa" \
+            "$(yq 'select(.kind == "Deployment") | .spec.template.spec.serviceAccountName // ""' "$RENDERED" | head -1)"
+          yq eval -i 'del(.spec.values.services.app.serviceAccountName)' \
+            deploy/base/helmrelease.yaml
+          yq eval '.spec.values' deploy/base/helmrelease.yaml > "$VALUES_FILE"
+          helm template "$PROJECT_NAME" deploy/chart -f "$VALUES_FILE" -n default > "$RENDERED"
+
+          # Invalid names and non-string values (including falsy ones) are rejected.
+          assert_sa_rejected() {
+            local description="$1" rhs="$2" err
+            yq eval -i ".spec.values.services.app.serviceAccountName = ${rhs}" \
+              deploy/base/helmrelease.yaml
+            yq eval '.spec.values' deploy/base/helmrelease.yaml > "$VALUES_FILE"
+            if err=$(helm template "$PROJECT_NAME" deploy/chart -f "$VALUES_FILE" -n default 2>&1 >/dev/null); then
+              echo "FAIL: $description was accepted (expected rejection)"
+              exit 1
+            fi
+            grep -q 'serviceAccountName' <<<"$err" \
+              || { echo "FAIL: $description failed for an unexpected reason: $err"; exit 1; }
+            echo "PASS: $description rejected"
+            yq eval -i 'del(.spec.values.services.app.serviceAccountName)' \
+              deploy/base/helmrelease.yaml
+          }
+          assert_sa_rejected "empty label in serviceAccountName" '"a..b"'
+          assert_sa_rejected "leading hyphen in serviceAccountName label" '"a.-b"'
+          assert_sa_rejected "trailing hyphen in serviceAccountName label" '"a-.b"'
+          assert_sa_rejected "overlong serviceAccountName label" '"abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghij12"'
+          assert_sa_rejected "falsy non-string serviceAccountName (false)" 'false'
+          assert_sa_rejected "falsy non-string serviceAccountName (empty list)" '[]'
+          yq eval '.spec.values' deploy/base/helmrelease.yaml > "$VALUES_FILE"
+          helm template "$PROJECT_NAME" deploy/chart -f "$VALUES_FILE" -n default > "$RENDERED"
+
           # Annotations are a pass-through map: add one and re-render.
           yq eval -i \
             '.spec.values.ingress.annotations["nginx.ingress.kubernetes.io/proxy-read-timeout"] = "3600"' \
@@ -2027,6 +2068,54 @@ jobs:
           yq eval '.spec.values' deploy/base/helmrelease.yaml > "$VALUES_FILE"
 
           RENDERED=$(mktemp)
+          helm template test-app-full deploy/chart -f "$VALUES_FILE" -n default > "$RENDERED"
+
+          # Unset serviceAccountName preserves the default ServiceAccount behavior.
+          DEFAULT_SA=$(yq eval 'select(.kind == "Service" and .apiVersion == "serving.knative.dev/v1" and .metadata.name == "test-app-full") | .spec.template.spec.serviceAccountName // ""' "$RENDERED")
+          [ -z "$DEFAULT_SA" ] \
+            || { echo "FAIL: default Knative Service ServiceAccount is '$DEFAULT_SA', expected unset"; exit 1; }
+
+          # services.app.serviceAccountName is wired into the Knative Service pod
+          # template; the chart-generated DLQ service is left unchanged.
+          yq eval -i '.spec.values.services.app.serviceAccountName = "custom-sa"' \
+            deploy/base/helmrelease.yaml
+          yq eval '.spec.values' deploy/base/helmrelease.yaml > "$VALUES_FILE"
+          SA_RENDERED=/tmp/knative-sa-render.yaml
+          helm template test-app-full deploy/chart -f "$VALUES_FILE" -n default > "$SA_RENDERED"
+          APP_SA=$(yq eval 'select(.kind == "Service" and .apiVersion == "serving.knative.dev/v1" and .metadata.name == "test-app-full") | .spec.template.spec.serviceAccountName' "$SA_RENDERED")
+          [ "$APP_SA" = "custom-sa" ] \
+            || { echo "FAIL: Knative Service ServiceAccount is '$APP_SA', expected custom-sa"; exit 1; }
+          DLQ_SA=$(yq eval 'select(.kind == "Service" and .apiVersion == "serving.knative.dev/v1" and .metadata.name == "test-app-full-events-dlq") | .spec.template.spec.serviceAccountName // ""' "$SA_RENDERED")
+          [ -z "$DLQ_SA" ] \
+            || { echo "FAIL: DLQ Service ServiceAccount is '$DLQ_SA', expected unset"; exit 1; }
+          yq eval -i 'del(.spec.values.services.app.serviceAccountName)' \
+            deploy/base/helmrelease.yaml
+          yq eval '.spec.values' deploy/base/helmrelease.yaml > "$VALUES_FILE"
+          helm template test-app-full deploy/chart -f "$VALUES_FILE" -n default > "$RENDERED"
+
+          # Invalid names and non-string values (including falsy ones) are rejected.
+          assert_sa_rejected() {
+            local description="$1" rhs="$2" err
+            yq eval -i ".spec.values.services.app.serviceAccountName = ${rhs}" \
+              deploy/base/helmrelease.yaml
+            yq eval '.spec.values' deploy/base/helmrelease.yaml > "$VALUES_FILE"
+            if err=$(helm template test-app-full deploy/chart -f "$VALUES_FILE" -n default 2>&1 >/dev/null); then
+              echo "FAIL: $description was accepted (expected rejection)"
+              exit 1
+            fi
+            grep -q 'serviceAccountName' <<<"$err" \
+              || { echo "FAIL: $description failed for an unexpected reason: $err"; exit 1; }
+            echo "PASS: $description rejected"
+            yq eval -i 'del(.spec.values.services.app.serviceAccountName)' \
+              deploy/base/helmrelease.yaml
+          }
+          assert_sa_rejected "empty label in serviceAccountName" '"a..b"'
+          assert_sa_rejected "leading hyphen in serviceAccountName label" '"a.-b"'
+          assert_sa_rejected "trailing hyphen in serviceAccountName label" '"a-.b"'
+          assert_sa_rejected "overlong serviceAccountName label" '"abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghij12"'
+          assert_sa_rejected "falsy non-string serviceAccountName (false)" 'false'
+          assert_sa_rejected "falsy non-string serviceAccountName (empty list)" '[]'
+          yq eval '.spec.values' deploy/base/helmrelease.yaml > "$VALUES_FILE"
           helm template test-app-full deploy/chart -f "$VALUES_FILE" -n default > "$RENDERED"
 
           grep -q 'KafkaSource' "$RENDERED" \
