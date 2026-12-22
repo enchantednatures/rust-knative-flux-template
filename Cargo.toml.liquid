@@ -187,6 +187,7 @@ reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"
 criterion = { version = "0.5", features = ["async_tokio"] }
 # Rate limiter used by benchmarks
 governor = "0.8"
+{%- endif %}
 # Metrics exporter types used by tests
 metrics-exporter-prometheus = { workspace = true }
 {% if feature_redis %}
@@ -197,7 +198,6 @@ redis = { workspace = true }
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 # UUID helpers used by benchmarks and feature tests
 uuid = { workspace = true }
-{%- endif %}
 
 [profile.release]
 lto = true
