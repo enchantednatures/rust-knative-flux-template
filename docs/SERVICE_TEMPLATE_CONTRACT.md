@@ -215,3 +215,32 @@ kubectl kustomize deploy/dev/app-overlay
 The first service's dev/staging/prod renders are validated by the template CI
 against the pinned chart; loader whitespace for unused blocks does not change
 functional fields.
+
+## 9. Resource-name collision safety
+
+Because each service's chart resources are named from its slug
+(`global.fullnameOverride`), generated names are service-scoped. `add-service`
+must still guard against collisions with existing manifests before generating,
+since Flux/Kustomize pruning can delete or overwrite a colliding resource:
+
+- Resolve the planned resource names from the effective options, applying the
+  pinned chart's 63-character truncation: `<slug>` (and chart-rendered
+  resources), the Kafka topic and KafkaSource/DLQ/Trigger names when Kafka is
+  enabled, and `<project>-<slug>` / `<project>-<slug>-release` Flux image
+  resources when image updates are enabled.
+- Scan existing manifests under `deploy/` and `services/*/deploy/` (excluding
+  Helm chart sources/templates, `*.example` files, and `*.sops.yaml` encrypted
+  manifests that cannot be parsed without the key) plus a non-empty
+  `services/<slug>/` directory. App resources are compared within the target
+  app namespaces (and namespace-less base manifests, which overlays may
+  transform into a target namespace); Flux image resources are compared within
+  `flux-system`. Matching is intentionally conservative across kinds within
+  those namespaces (any manifest with a planned name counts as a collision, so
+  use `--force` for a deliberate reuse). Unparseable manifests are skipped with
+  a warning, never silently.
+- On a collision, refuse before generating or writing (including in `--dry-run`)
+  and print the conflicting file, kind, and name, explaining the pruning risk
+  and suggesting a different slug.
+- With `--force`, warn about the colliding resources and the pruning risk and
+  continue deliberately (also allowing an explicit overwrite of a non-empty
+  service directory).

@@ -34,8 +34,9 @@
 #   --probe-cluster               Probe the current cluster read-only (opt-in)
 #   --no-probe                    Compatibility no-op (probing is off by default)
 #   --dry-run                     Print the plan; change nothing
-#   --force                       Allow a planned overwrite of a non-empty
-#                                 services/<slug> directory
+#   --force                       Proceed despite resource-name collisions
+#                                 (existing resources may be pruned) and allow
+#                                 overwriting a non-empty services/<slug> dir
 #   --help                        Show this help
 #
 # Environment overrides:
@@ -69,7 +70,7 @@ DRY_RUN=0
 FORCE=0
 
 usage() {
-	sed -n '2,48p' "$0" | sed 's/^# \{0,1\}//'
+	sed -n '2,49p' "$0" | sed 's/^# \{0,1\}//'
 }
 
 need_value() {
@@ -956,12 +957,9 @@ if [[ -e "$TARGET_DIR" && ! -d "$TARGET_DIR" ]]; then
 	echo "Error: services/$SLUG exists and is not a directory" >&2
 	exit 1
 fi
+TARGET_DIR_NONEMPTY=0
 if [[ -d "$TARGET_DIR" ]] && [[ -n "$(ls -A "$TARGET_DIR" 2>/dev/null)" ]]; then
-	if (( FORCE == 0 )); then
-		echo "Error: services/$SLUG is not empty; pass --force only for a deliberate overwrite" >&2
-		exit 1
-	fi
-	warn "services/$SLUG is not empty; --force requested an explicit overwrite"
+	TARGET_DIR_NONEMPTY=1
 fi
 
 # ---------------------------------------------------------------------------
@@ -1032,6 +1030,154 @@ KAFKA_CONSUMER_GROUP="${SLUG}-consumers"
 TOPIC_EXISTS=false
 if [[ -n "$(yq_get "select(.kind == \"HelmRelease\") | .spec.values.kafka.sources.\"$KAFKA_TOPIC\"" "$BASE_HR")" ]]; then
 	TOPIC_EXISTS=true
+fi
+
+# ---------------------------------------------------------------------------
+# Resource-name collision guard
+#
+# Flux reconciles these overlays with prune enabled. If a new service declares
+# a resource with the same name as an existing resource, Kustomize/Flux can
+# replace or prune the old object (for example another service's ServiceAccount
+# or RBAC). Detect collisions against the manifests in this repository before
+# generating anything; --force is required to proceed deliberately.
+# ---------------------------------------------------------------------------
+
+declare -A PLANNED_NAMES=()
+declare -A PLANNED_SCOPES=()
+declare -A COLLISION_SEEN=()
+COLLISION_LINES=()
+
+planned_add() {
+	local name="$1" description="$2" scope="${3:-app}"
+	[[ -n "$name" ]] || return 0
+	if [[ -z "${PLANNED_NAMES[$name]+x}" ]]; then
+		PLANNED_NAMES["$name"]="$description"
+	fi
+	local scopes="${PLANNED_SCOPES[$name]:-}"
+	case ",$scopes," in
+		*",$scope,"*) ;;
+		*) PLANNED_SCOPES["$name"]="${scopes:+$scopes,}$scope" ;;
+	esac
+}
+
+# Match the chart's `trunc 63 | trimSuffix "-"` resource-name limit.
+chart_truncate() {
+	local value="$1"
+	if (( ${#value} > 63 )); then
+		value="${value:0:63}"
+		value="${value%-}"
+	fi
+	printf '%s' "$value"
+}
+
+# Match `ksvc.kafkaTopicName` (lowercase, underscores to dashes, then trunc).
+chart_topic_name() {
+	local value="${1,,}"
+	value="${value//_/-}"
+	chart_truncate "$value"
+}
+
+# Names the service template or the chart-owned resources derive from the slug.
+# Chart resources are prefixed with fullnameOverride (= the slug) and truncated
+# to 63 characters by the pinned ksvc chart. Scope app resources to the app
+# target namespaces so names reused by observability/infra namespaces do not
+# cause false positives; namespace-less base manifests may be transformed into
+# any target namespace and are always considered.
+planned_add "$SLUG" "workload/HelmRelease/Database resources" app
+if [[ "$IMAGE_UPDATES" == true ]]; then
+	planned_add "${PROJECT_SLUG}-${SLUG}" "Flux ImageRepository/ImagePolicy" flux
+	planned_add "${PROJECT_SLUG}-${SLUG}-release" "Flux release ImagePolicy" flux
+fi
+if [[ "$KAFKA_PUBLISH" == true || "$KAFKA_SOURCE" == true ]]; then
+	planned_add "$(chart_topic_name "$KAFKA_TOPIC")" "Kafka topic" app
+fi
+if [[ "$KAFKA_SOURCE" == true && "$WORKLOAD_DEPLOYMENT" != true ]]; then
+	planned_add "$(chart_truncate "${SLUG}-${KAFKA_TOPIC}-kafka-source")" "KafkaSource" app
+	planned_add "$(chart_truncate "${SLUG}-${KAFKA_TOPIC}-dlq")" "KafkaSource DLQ Service" app
+	planned_add "$(chart_truncate "${SLUG}-${KAFKA_TOPIC}-trigger")" "Kafka Trigger" app
+	planned_add "$(chart_truncate "${SLUG}-${KAFKA_TOPIC}-trigger-dlq")" "Kafka Trigger DLQ Service" app
+fi
+
+planned_scope_matches() {
+	local name="$1" ns="$2" scopes=",${PLANNED_SCOPES[$name]:-app},"
+	# Namespace-less base manifests can be transformed into any target namespace.
+	[[ -z "$ns" ]] && return 0
+	if [[ "$scopes" == *",app,"* ]]; then
+		[[ "$ns" == "$NS_DEV" || "$ns" == "$NS_STAGING" || "$ns" == "$NS_PROD" ]] && return 0
+	fi
+	if [[ "$scopes" == *",flux,"* ]]; then
+		[[ "$ns" == "flux-system" ]] && return 0
+	fi
+	return 1
+}
+
+add_collision() {
+	local key="$1" line="$2"
+	[[ -n "${COLLISION_SEEN[$key]+x}" ]] && return 0
+	COLLISION_SEEN["$key"]=1
+	COLLISION_LINES+=("$line")
+}
+
+if (( TARGET_DIR_NONEMPTY == 1 )); then
+	add_collision "target-dir:${SLUG}" "services/${SLUG}/: directory already contains service manifests (would be overwritten)"
+fi
+
+# Collect YAML manifests from the generated project's deploy trees. Skip the
+# Helm chart sources/templates (not plain Kubernetes manifests), example files,
+# and SOPS-encrypted manifests (which cannot be parsed without the key).
+# Unparseable manifests are skipped with a warning rather than silently.
+scan_manifest_file() {
+	local file="$1"
+	local rel="${file#"$ROOT"/}"
+	local parsed api kind ns name line err_file
+	err_file="$(mktemp "${TMPDIR:-/tmp}/add-service-scan.XXXXXX")"
+	if ! parsed="$(yq e -r 'select(.kind != null and (.metadata.name? // "") != "") | [.apiVersion, .kind, (.metadata.namespace // ""), .metadata.name] | join("|")' "$file" 2>"$err_file")"; then
+		warn "unable to parse manifest ${rel}; skipping collision check for it: $(tr '\n' ' ' < "$err_file")"
+		rm -f "$err_file"
+		return 0
+	fi
+	rm -f "$err_file"
+	while IFS='|' read -r api kind ns name; do
+		[[ -n "$name" ]] || continue
+		if [[ -n "${PLANNED_NAMES[$name]+x}" ]] && planned_scope_matches "$name" "$ns"; then
+			line="$rel: ${kind} ${ns:+${ns}/}${name} (collides with new ${PLANNED_NAMES[$name]})"
+			add_collision "$file|$api|$kind|$ns|$name" "$line"
+		fi
+	done <<<"$parsed"
+}
+
+COLLISION_SCAN_ROOTS=("$ROOT/deploy")
+for _deploy_dir in "$ROOT"/services/*/deploy; do
+	[[ -d "$_deploy_dir" ]] && COLLISION_SCAN_ROOTS+=("$_deploy_dir")
+done
+if [[ -d "${COLLISION_SCAN_ROOTS[0]}" ]]; then
+	while IFS= read -r -d '' _manifest; do
+		scan_manifest_file "$_manifest"
+	done < <(find "${COLLISION_SCAN_ROOTS[@]}" -type f \( -name '*.yaml' -o -name '*.yml' \) \
+		! -path '*/chart/*' ! -path '*/templates/*' ! -name '*.example' \
+		! -name '*.sops.yaml' -print0 2>/dev/null | sort -z)
+fi
+
+if (( ${#COLLISION_LINES[@]} > 0 )); then
+	if (( FORCE == 1 )); then
+		warn "resource-name collision(s) detected for '${SLUG}'; --force continues and existing resources may be pruned:"
+		for _line in "${COLLISION_LINES[@]}"; do
+			echo "  - $_line" >&2
+		done
+	else
+		{
+			echo "Error: refusing to generate service '${SLUG}': resource-name collision(s) detected."
+			echo
+			echo "The new service would use names that already belong to existing resources:"
+			for _line in "${COLLISION_LINES[@]}"; do
+				echo "  - $_line"
+			done
+			echo
+			echo "Flux/Kustomize pruning can delete or overwrite those resources when this service is applied."
+			echo "Choose a different --name (generated names are service-scoped to the slug), or re-run with --force to proceed deliberately."
+		} >&2
+		exit 1
+	fi
 fi
 
 # ---------------------------------------------------------------------------
@@ -1141,6 +1287,17 @@ echo
 echo "== Template ref =="
 emit template_ref_kind "$REF_KIND" "derived"
 emit cargo_generate_ref_flag "$REF_FLAG $TEMPLATE_REF" "derived"
+echo
+
+echo "== Resource collision check =="
+if (( ${#COLLISION_LINES[@]} == 0 )); then
+	echo "No resource-name collisions detected for '$SLUG'."
+else
+	echo "Collision(s) detected for '$SLUG' (continuing because --force was passed):"
+	for _line in "${COLLISION_LINES[@]}"; do
+		echo "  - $_line"
+	done
+fi
 echo
 
 echo "== Planned cargo-generate command =="

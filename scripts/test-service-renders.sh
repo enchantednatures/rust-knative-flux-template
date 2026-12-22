@@ -1035,6 +1035,55 @@ else
 	fail "negative add-service reports workload_deployment=true"
 fi
 
+# ── Collision safety: existing manifests, --force override, clean names ───
+cat >"$FULL_PLATFORM/deploy/base/legacy-collision-probe.yaml" <<'EOF'
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: legacy-processor
+  namespace: default
+EOF
+
+collision_out="$(
+	cd "$FULL_PLATFORM" && bash scripts/add-service.sh \
+		--name legacy-processor --dry-run 2>&1
+)" && collision_rc=0 || collision_rc=$?
+if [[ "$collision_rc" -ne 0 ]] &&
+	grep -q "resource-name collision" <<<"$collision_out" &&
+	grep -q "legacy-collision-probe.yaml" <<<"$collision_out" &&
+	grep -q -- "--force" <<<"$collision_out"; then
+	pass "add-service refuses a collision with an existing manifest"
+else
+	fail "add-service did not refuse an existing-manifest collision"
+	printf '%s\n' "$collision_out" >&2
+fi
+
+force_out="$(
+	cd "$FULL_PLATFORM" && bash scripts/add-service.sh \
+		--name legacy-processor --dry-run --force 2>&1
+)" && force_rc=0 || force_rc=$?
+if [[ "$force_rc" -eq 0 ]] &&
+	grep -q "may be pruned" <<<"$force_out" &&
+	grep -q -- "--force" <<<"$force_out"; then
+	pass "add-service --force proceeds with a pruning warning"
+else
+	fail "add-service --force did not warn and continue on a collision"
+	printf '%s\n' "$force_out" >&2
+fi
+
+clean_out="$(
+	cd "$FULL_PLATFORM" && bash scripts/add-service.sh \
+		--name fresh-service --dry-run 2>&1
+)" && clean_rc=0 || clean_rc=$?
+if [[ "$clean_rc" -eq 0 ]] &&
+	grep -q "No resource-name collisions detected" <<<"$clean_out"; then
+	pass "add-service allows a non-colliding service name"
+else
+	fail "add-service rejected or misreported a non-colliding service name"
+	printf '%s\n' "$clean_out" >&2
+fi
+rm -f "$FULL_PLATFORM/deploy/base/legacy-collision-probe.yaml"
+
 printf '\nTOTAL variants=%s pass=%s fail=%s\n' "$VARIANTS" "$PASS" "$FAIL"
 if [[ "$FAIL" -ne 0 ]]; then
 	exit 1
