@@ -315,6 +315,7 @@ section "service snapshot"
 if command -v yq >/dev/null 2>&1; then
 	TEMPLATE_GIT_URL="$TEMPLATE_SRC" SERVICE_TEMPLATE_REF=main \
 		bash "$PROJECT/scripts/add-service.sh" --name payments-api \
+		--workload deployment --workload-strategy Recreate --disable-pdb \
 		>"$WORKDIR/add-service.log" 2>&1 ||
 		{
 			tail -40 "$WORKDIR/add-service.log" >&2
@@ -333,6 +334,12 @@ if command -v yq >/dev/null 2>&1; then
 		fail "service snapshot did not record [template] name"
 	[[ "$(toml_get "$SERVICE_SNAPSHOT" template version)" == "$VERSION" ]] ||
 		fail "service snapshot did not record the template version"
+	[[ "$(toml_get "$SERVICE_SNAPSHOT" values workload_deployment)" == "true" ]] ||
+		fail "service snapshot did not record workload_deployment=true"
+	[[ "$(toml_get "$SERVICE_SNAPSHOT" values workload_strategy_type)" == "Recreate" ]] ||
+		fail "service snapshot did not record workload_strategy_type=Recreate"
+	[[ "$(toml_get "$SERVICE_SNAPSHOT" values workload_pdb_enabled)" == "false" ]] ||
+		fail "service snapshot did not record workload_pdb_enabled=false"
 
 	SERVICE_ROUNDTRIP="$WORKDIR/service-roundtrip"
 	mkdir -p "$SERVICE_ROUNDTRIP"

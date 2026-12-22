@@ -50,6 +50,9 @@ kafka_publish = { prompt = "Publish events to Kafka from this service?", type = 
 kafka_source = { prompt = "Consume Kafka events via a Knative KafkaSource (Knative only)?", type = "bool", default = false }
 # false = Knative Service (scale-to-zero); true = plain Kubernetes Deployment.
 workload_deployment = { prompt = "Use a plain Kubernetes Deployment instead of a Knative Service?", type = "bool", default = false }
+# Deployment-only workload tuning (ignored for Knative Services).
+workload_strategy_type = { prompt = "Deployment update strategy (Recreate stops the old pod before starting the new one; useful for single-replica services)", choices = ["RollingUpdate", "Recreate"], default = "RollingUpdate", type = "string" }
+workload_pdb_enabled = { prompt = "Render a PodDisruptionBudget for multi-replica Deployments? (auto-disabled in environments with replicas = 1)", type = "bool", default = true }
 # Knative only: forced off for Deployment mode by the conditional ignore below.
 enable_flagger = { prompt = "Enable Flagger canary promotion (Knative only)?", type = "bool", default = false }
 enable_image_updates = { prompt = "Add Flux image-update resources for this service?", type = "bool", default = false }

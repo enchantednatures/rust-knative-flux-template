@@ -170,6 +170,8 @@ include_s3 = $V_S3_BOOL
 kafka_publish = $V_PUB_BOOL
 kafka_source = $V_SRC_BOOL
 workload_deployment = $V_DEPLOY_BOOL
+workload_strategy_type = "$V_STRATEGY"
+workload_pdb_enabled = $V_PDB_BOOL
 enable_flagger = $V_FLAGGER_BOOL
 enable_image_updates = $V_IMG_BOOL
 target_namespace_dev = "$V_PROJECT-dev"
@@ -320,6 +322,8 @@ write_verifier() {
 
 import argparse
 import os
+import shutil
+import subprocess
 import sys
 
 import yaml
@@ -394,6 +398,7 @@ def main():
     parser.add_argument("--flagger", type=int, default=0)
     parser.add_argument("--image-updates", type=int, default=0)
     parser.add_argument("--pdb", choices=("on", "off"), default="on")
+    parser.add_argument("--strategy", choices=("RollingUpdate", "Recreate"), default="RollingUpdate")
     parser.add_argument("--ns-dev", required=True)
     parser.add_argument("--ns-staging", required=True)
     parser.add_argument("--ns-prod", required=True)
@@ -447,6 +452,36 @@ def main():
         if not releases:
             continue
         release = releases[0]
+        patched_chart = None
+        post_patches = [
+            patch
+            for renderer in (release.get("spec", {}).get("postRenderers") or [])
+            for patch in ((renderer.get("kustomize") or {}).get("patches") or [])
+        ]
+        post_dir = os.path.join(args.render_dir, env, "post")
+        os.makedirs(post_dir, exist_ok=True)
+        shutil.copyfile(chart_path, os.path.join(post_dir, "manifest.yaml"))
+        with open(os.path.join(post_dir, "kustomization.yaml"), "w", encoding="utf-8") as handle:
+            yaml.safe_dump(
+                {
+                    "apiVersion": "kustomize.config.k8s.io/v1beta1",
+                    "kind": "Kustomization",
+                    "resources": ["manifest.yaml"],
+                    "patches": post_patches,
+                },
+                handle,
+            )
+        try:
+            applied = subprocess.run(
+                ["kubectl", "kustomize", post_dir],
+                check=True,
+                capture_output=True,
+                text=True,
+            ).stdout
+            patched_chart = [doc for doc in yaml.safe_load_all(applied) if isinstance(doc, dict) and doc]
+            check(f"{prefix} postRenderers apply via kustomize", True)
+        except Exception as exc:  # noqa: BLE001 - report the render failure
+            check(f"{prefix} postRenderers apply via kustomize", False, repr(exc))
         values = release.get("spec", {}).get("values", {}) or {}
         app = (values.get("services") or {}).get("app") or {}
         env_entries = app.get("env") or []
@@ -544,7 +579,9 @@ def main():
                 check(f"{prefix} core Service targetPort 8080", ports.get("targetPort") == 8080, ports.get("targetPort"))
 
             pdbs = [doc for doc in chart if kind_of(doc) == "PodDisruptionBudget"]
-            if args.pdb == "on":
+            # Dev runs a single replica, so the template auto-disables the PDB
+            # there even when workload_pdb_enabled=true.
+            if args.pdb == "on" and env != "dev":
                 check(f"{prefix} PodDisruptionBudget present", len(pdbs) == 1, f"count={len(pdbs)}")
                 if pdbs:
                     spec = pdbs[0].get("spec") or {}
@@ -556,6 +593,33 @@ def main():
                     )
             else:
                 check(f"{prefix} no PodDisruptionBudget", len(pdbs) == 0, f"count={len(pdbs)}")
+
+            strategy_patch = None
+            for renderer in release.get("spec", {}).get("postRenderers") or []:
+                for patch in (renderer.get("kustomize") or {}).get("patches") or []:
+                    target = patch.get("target") or {}
+                    if target.get("kind") == "Deployment":
+                        strategy_patch = patch
+            if args.strategy == "Recreate":
+                check(
+                    f"{prefix} Recreate postRenderer target",
+                    bool(strategy_patch) and (strategy_patch.get("target") or {}).get("name") == args.svc,
+                    strategy_patch,
+                )
+                body = (strategy_patch or {}).get("patch")
+                check(
+                    f"{prefix} Recreate postRenderer replaces strategy",
+                    isinstance(body, str)
+                    and "/spec/strategy" in body
+                    and "type: Recreate" in body,
+                    body,
+                )
+            else:
+                check(
+                    f"{prefix} no Deployment strategy postRenderer",
+                    strategy_patch is None,
+                    strategy_patch,
+                )
 
             if deployments:
                 workload = deployments[0]
@@ -569,6 +633,26 @@ def main():
                     not any(key.startswith("autoscaling.knative.dev") for key in annotations),
                     annotations,
                 )
+
+            applied_deployments = [
+                doc
+                for doc in (patched_chart or [])
+                if kind_of(doc) == "Deployment" and api_of(doc) == "apps/v1"
+            ]
+            if args.strategy == "Recreate":
+                check(f"{prefix} applied Recreate Deployment present", len(applied_deployments) == 1, f"count={len(applied_deployments)}")
+                if applied_deployments:
+                    strategy = (applied_deployments[0].get("spec") or {}).get("strategy") or {}
+                    check(f"{prefix} applied Recreate strategy", strategy.get("type") == "Recreate", strategy)
+                    check(f"{prefix} applied Recreate drops rollingUpdate", "rollingUpdate" not in strategy, strategy)
+            elif patched_chart is not None:
+                applied_deployments = [
+                    doc for doc in patched_chart if kind_of(doc) == "Deployment" and api_of(doc) == "apps/v1"
+                ]
+                check(f"{prefix} applied RollingUpdate Deployment present", len(applied_deployments) == 1, f"count={len(applied_deployments)}")
+                if applied_deployments:
+                    strategy = (applied_deployments[0].get("spec") or {}).get("strategy") or {}
+                    check(f"{prefix} applied RollingUpdate strategy", strategy.get("type") == "RollingUpdate", strategy)
 
         pod_spec = {}
         container = {}
@@ -749,6 +833,8 @@ def main():
                     f"{prefix} DLQ raw env needs postRenderer",
                     any((entry.get("valueFrom") or {}).get("fieldRef") for entry in dlq_env.values()),
                 )
+        elif args.kind == "deployment" and args.strategy == "Recreate":
+            check(f"{prefix} no kafka.sources values", not sources)
         else:
             check(f"{prefix} no kafka.sources values", not sources)
             check(f"{prefix} no postRenderers", not post_renderers)
@@ -876,6 +962,7 @@ run_verifier() {
 		--flagger "$V_FLAGGER" \
 		--image-updates "$V_IMG" \
 		--pdb "$V_PDB" \
+		--strategy "$V_STRATEGY" \
 		--ns-dev "$V_PROJECT-dev" \
 		--ns-staging "$V_PROJECT-staging" \
 		--ns-prod "$V_PROJECT-prod" \
@@ -915,6 +1002,7 @@ run_variant() {
 	V_DEPLOY_BOOL="$(bool "$V_DEPLOY")"
 	V_FLAGGER_BOOL="$(bool "$V_FLAGGER")"
 	V_IMG_BOOL="$(bool "$V_IMG")"
+	V_PDB_BOOL="$(if [[ "$V_PDB" == "on" ]]; then printf 'true'; else printf 'false'; fi)"
 
 	local values="$WORKDIR/values/$V_NAME.toml"
 	local platform_dir="$V_PLATFORM/services/$V_SVC_DIR"
@@ -927,14 +1015,6 @@ run_variant() {
 		return
 	fi
 
-	# The service-template hardcodes PDB enabled; the off case is a deliberate
-	# values override on the generated fixture (the chart exposes no toggle in
-	# the template placeholder contract).
-	if [[ "$V_PDB" == "off" ]]; then
-		yq -i '.spec.values.services.app.podDisruptionBudget.enabled = false' \
-			"$platform_dir/deploy/base/helmrelease.yaml"
-	fi
-
 	if ! render_variant "$V_PLATFORM" "$V_SVC_DIR" "$render_dir"; then
 		fail "variant $V_NAME (render)"
 		return
@@ -943,7 +1023,7 @@ run_variant() {
 	run_verifier "$render_dir" "$platform_dir"
 }
 
-# v <name> <platform> <svc-dir> <svc-slug> <project> <db> <pg> <s3> <pub> <src> <deploy> <flagger> <img> <pdb>
+# v <name> <platform> <svc-dir> <svc-slug> <project> <db> <pg> <s3> <pub> <src> <deploy> <flagger> <img> <pdb> [strategy]
 v() {
 	V_NAME="$1"
 	V_PLATFORM="$2"
@@ -959,6 +1039,7 @@ v() {
 	V_FLAGGER="${12}"
 	V_IMG="${13}"
 	V_PDB="${14}"
+	V_STRATEGY="${15:-RollingUpdate}"
 	run_variant
 }
 
@@ -996,9 +1077,10 @@ v knative-kafka-publish "$FULL_PLATFORM" svc-knative-pub svc-knative-pub test-ap
 v knative-kafka-source "$FULL_PLATFORM" svc-knative-src svc-knative-src test-app-full svc_knative_src 0 0 1 1 0 0 0 off
 v knative-flagger "$FULL_PLATFORM" svc-knative-canary svc-knative-canary test-app-full svc_knative_canary 0 0 0 0 0 1 0 off
 
-# Deployment x optional infrastructure, including PDB on/off.
+# Deployment x optional infrastructure, including PDB on/off and Recreate.
 v deploy-pdb-on "$FULL_PLATFORM" svc-deploy-pdb svc-deploy-pdb test-app-full svc_deploy_pdb 0 0 0 0 1 0 0 on
 v deploy-pdb-off "$FULL_PLATFORM" svc-deploy-nopdb svc-deploy-nopdb test-app-full svc_deploy_nopdb 0 0 0 0 1 0 0 off
+v deploy-recreate "$FULL_PLATFORM" svc-deploy-recreate svc-deploy-recreate test-app-full svc_deploy_recreate 0 0 0 0 1 0 0 off Recreate
 v deploy-postgres "$FULL_PLATFORM" svc-deploy-pg svc-deploy-pg test-app-full svc_deploy_pg 1 0 0 0 1 0 0 on
 v deploy-s3 "$FULL_PLATFORM" svc-deploy-s3 svc-deploy-s3 test-app-full svc_deploy_s3 0 1 0 0 1 0 0 on
 v deploy-kafka-publish "$FULL_PLATFORM" svc-deploy-pub svc-deploy-pub test-app-full svc_deploy_pub 0 0 1 0 1 0 0 on
@@ -1084,6 +1166,21 @@ else
 	printf '%s\n' "$clean_out" >&2
 fi
 rm -f "$FULL_PLATFORM/deploy/base/legacy-collision-probe.yaml"
+add_service_flags_out="$(
+	cd "$FULL_PLATFORM" && bash scripts/add-service.sh \
+		--name probe --workload deployment --workload-strategy Recreate \
+		--disable-pdb --dry-run 2>&1
+)" || true
+if grep -Eq 'workload_strategy_type[[:space:]]*=[[:space:]]*Recreate' <<<"$add_service_flags_out"; then
+	pass "add-service reports workload_strategy_type=Recreate"
+else
+	fail "add-service reports workload_strategy_type=Recreate"
+fi
+if grep -Eq 'workload_pdb_enabled[[:space:]]*=[[:space:]]*false' <<<"$add_service_flags_out"; then
+	pass "add-service reports workload_pdb_enabled=false"
+else
+	fail "add-service reports workload_pdb_enabled=false"
+fi
 
 printf '\nTOTAL variants=%s pass=%s fail=%s\n' "$VARIANTS" "$PASS" "$FAIL"
 if [[ "$FAIL" -ne 0 ]]; then

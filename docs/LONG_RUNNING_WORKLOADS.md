@@ -4,7 +4,7 @@ This project was generated with `workload_type = "Deployment"`. Instead of a
 Knative Service, the chart renders a standard Kubernetes workload that keeps
 connections open for as long as the client needs them:
 
-- `apps/v1 Deployment` with fixed replicas and a rolling update strategy
+- `apps/v1 Deployment` with fixed replicas and a rolling update or `Recreate` strategy
 - core `v1 Service` (ClusterIP by default)
 - optional `policy/v1 PodDisruptionBudget`
 - optional `networking.k8s.io/v1 Ingress`
@@ -35,6 +35,9 @@ services:
     workload:
       type: Deployment
       replicas: 2
+      # ksvc 2.0.0 renders RollingUpdate from these fields. Selecting the
+      # Recreate strategy adds a HelmRelease postRenderer that replaces the
+      # rendered strategy block with `type: Recreate`.
       strategy:
         maxUnavailable: "0"
         maxSurge: "1"
@@ -54,10 +57,25 @@ Per-environment replicas are patched by the overlays: dev and staging default to
 min/max/target values are ignored in Deployment mode (CPU and memory sizing
 still applies); use `workload_replicas_*` for replica counts.
 
-### Rolling updates and connection draining
+Generation prompts:
 
-- `strategy.maxUnavailable: 0` and `maxSurge: 1` start a new pod before removing
-  an old one.
+- `workload_strategy_type` (`RollingUpdate`, the default, or `Recreate`). With
+  `Recreate`, existing pods are stopped before new pods start. This is required
+  for a true singleton deployment (for example a SQLite/ReadWriteOnce workload)
+  because a RollingUpdate strategy that cannot surge will fail or churn.
+- `workload_pdb_enabled` (default `true`) controls the PDB for multi-replica
+  environments.
+- `workload_pdb_min_available` sets `minAvailable` (default `"1"`).
+
+### RollingUpdate and Recreate strategies
+
+- **RollingUpdate** (default): `strategy.maxUnavailable: 0` and `maxSurge: 1`
+  start a new pod before removing an old one.
+- **Recreate**: supported through a Flux HelmRelease `postRenderers` patch
+  because the pinned `ksvc` 2.0.0 chart hardcodes `strategy.type: RollingUpdate`.
+  Flux and `scripts/dev/build-and-deploy.sh` apply the patch; a plain
+  `helm install deploy/chart` does not. `maxUnavailable` and `maxSurge` are
+  ignored when Recreate is selected (the chart values still require them).
 - `preStopSleepSeconds` delays SIGTERM so the Service endpoints can be updated
   first. It requires `/bin/sh` and `sleep` in the image; set it to `0` for
   distroless images.
@@ -69,9 +87,21 @@ still applies); use `workload_replicas_*` for replica counts.
 ### PodDisruptionBudget
 
 `podDisruptionBudget.enabled` defaults to `true` with `minAvailable: "1"`. With
-two or more replicas, a voluntary node drain can evict at most one pod. If you
-set `replicas: 1`, set `minAvailable: "0"` and `maxUnavailable: "1"` (or disable
-the PDB) so node drains are not blocked.
+two or more replicas, a voluntary node drain can evict at most one pod.
+
+Single-replica environments automatically disable the PDB, even when
+`workload_pdb_enabled = true`; the dev/staging/prod overlays each replace
+`podDisruptionBudget.enabled` with `false` when that environment's
+`workload.replicas` is `1`. A `minAvailable: "1"` PDB on one replica would allow
+zero voluntary disruptions and block node drains. The wrapper chart also rejects
+a PDB whose `minAvailable` leaves zero voluntary disruptions for any replica
+count, including numeric strings (`replicas: 2`, `minAvailable: "2"`) and
+percentages that round up to the replica count (`replicas: 2`, `"100%"` or
+`"99%"`), so manually edited values fail at render time with a clear error.
+For a single replica, set `workload_pdb_enabled = false` (or set that
+environment's replicas to 1 so it is disabled automatically); multi-replica
+environments keep the existing PDB behavior unless `workload_pdb_enabled` is
+explicitly `false`.
 
 ### Sticky sessions
 
@@ -205,7 +235,9 @@ handlers and keep this Deployment for the long-lived HTTP surface.
 
 `make local-up` skips the Knative Serving install for this workload. The
 application is reachable through `make dev-forward` at
-`http://localhost:8080`.
+`http://localhost:8080`. `scripts/dev/build-and-deploy.sh` renders the chart
+locally and also applies the HelmRelease `postRenderers`, so the Recreate
+strategy matches what Flux deploys.
 
 ```bash
 make local-up

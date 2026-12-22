@@ -38,6 +38,11 @@ patches:
       - op: replace
         path: /spec/values/services/app/workload/replicas
         value: {{ workload_replicas_staging }}
+      # Auto-disable the PDB for single-replica environments; a minAvailable=1
+      # PDB on one pod blocks node drains. Multi-replica envs follow the prompt.
+      - op: replace
+        path: /spec/values/services/app/podDisruptionBudget/enabled
+        value: {% if workload_replicas_staging == "1" %}false{% else %}{{ workload_pdb_enabled }}{% endif %}
       {% else %}
       - op: replace
         path: /spec/values/services/app/scaling

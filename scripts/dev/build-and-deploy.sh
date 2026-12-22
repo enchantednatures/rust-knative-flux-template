@@ -237,7 +237,8 @@ fi
 
 VALUES_FILE=$(mktemp /tmp/helm-values-XXXXXX.yaml)
 MANIFEST_FILE=$(mktemp /tmp/helm-manifest-XXXXXX.yaml)
-trap 'rm -f "${VALUES_FILE}" "${MANIFEST_FILE}"' EXIT
+POST_DIR=""
+trap 'rm -f "${VALUES_FILE}" "${MANIFEST_FILE}" "${MANIFEST_FILE}.patched"; [ -z "${POST_DIR}" ] || rm -rf "${POST_DIR}"' EXIT
 
 printf '%s\n' "${HR_DOC}" | yq eval '.spec.values' - >"${VALUES_FILE}"
 HR_NAMESPACE=$(printf '%s\n' "${HR_DOC}" | yq eval '.metadata.namespace // "default"' -)
@@ -268,6 +269,25 @@ if ! helm template "${SERVICE}" "${CHART_DIR}" \
 	-n "${HR_NAMESPACE}" >"${MANIFEST_FILE}"; then
 	echo -e "${RED}✗ Error: Failed to render Helm chart${NC}"
 	exit 1
+fi
+
+# Apply HelmRelease postRenderers (for example the Recreate strategy patch,
+# since ksvc 2.0.0 renders RollingUpdate unconditionally). Flux applies these
+# in-cluster; local dev renders the chart directly so mirror them here.
+POST_COUNT=$(printf '%s\n' "${HR_DOC}" | yq eval '.spec.postRenderers // [] | length' -)
+if [[ "${POST_COUNT}" != "0" && "${POST_COUNT}" != "null" ]]; then
+	echo -e "${YELLOW}→${NC} Applying HelmRelease postRenderers..."
+	POST_DIR=$(mktemp -d /tmp/helm-postrender-XXXXXX)
+	cp "${MANIFEST_FILE}" "${POST_DIR}/manifest.yaml"
+	if ! printf '%s\n' "${HR_DOC}" | yq eval '{"apiVersion": "kustomize.config.k8s.io/v1beta1", "kind": "Kustomization", "resources": ["manifest.yaml"], "patches": [.spec.postRenderers[].kustomize.patches[]]}' - >"${POST_DIR}/kustomization.yaml"; then
+		echo -e "${RED}✗ Error: Failed to render HelmRelease postRenderers${NC}"
+		exit 1
+	fi
+	if ! kubectl kustomize "${POST_DIR}" >"${MANIFEST_FILE}.patched"; then
+		echo -e "${RED}✗ Error: Failed to apply HelmRelease postRenderers${NC}"
+		exit 1
+	fi
+	mv "${MANIFEST_FILE}.patched" "${MANIFEST_FILE}"
 fi
 
 if [[ "${DRY_RUN}" == "true" ]]; then

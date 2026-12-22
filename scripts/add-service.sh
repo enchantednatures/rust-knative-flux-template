@@ -21,6 +21,11 @@
 # Options:
 #   --name <slug>                 Service slug (kebab-case; required)
 #   --workload knative|deployment Workload kind (default: knative)
+#   --workload-strategy <type>    Deployment update strategy: RollingUpdate
+#                                 (default) or Recreate (Deployment only)
+#   --disable-pdb / --no-pdb     Disable the PodDisruptionBudget for
+#                                 multi-replica Deployments (Deployment only)
+#   --enable-pdb / --pdb          Enable the PodDisruptionBudget (default)
 #   --postgres / --no-postgres    Reuse the CNPG cluster
 #   --s3 / --no-s3                Reuse the project app-data bucket claim
 #   --kafka-publish / --no-kafka-publish
@@ -59,6 +64,10 @@ ROOT="$(dirname "$SCRIPT_DIR")"
 
 NAME=""
 WORKLOAD="knative"
+WORKLOAD_STRATEGY="RollingUpdate"
+WORKLOAD_STRATEGY_SET=""
+PDB_ENABLED=true
+PDB_SET=""
 POSTGRES_SET=""
 S3_SET=""
 KAFKA_PUBLISH_SET=""
@@ -70,7 +79,7 @@ DRY_RUN=0
 FORCE=0
 
 usage() {
-	sed -n '2,49p' "$0" | sed 's/^# \{0,1\}//'
+	sed -n '2,54p' "$0" | sed 's/^# \{0,1\}//'
 }
 
 need_value() {
@@ -93,6 +102,14 @@ while [[ $# -gt 0 ]]; do
 			need_value "$1" "${2:-}"; WORKLOAD="$REPLY"; shift 2 ;;
 		--workload=*)
 			WORKLOAD="${1#*=}"; shift ;;
+		--workload-strategy)
+			need_value "$1" "${2:-}"; WORKLOAD_STRATEGY="$REPLY"; WORKLOAD_STRATEGY_SET=true; shift 2 ;;
+		--workload-strategy=*)
+			WORKLOAD_STRATEGY="${1#*=}"; WORKLOAD_STRATEGY_SET=true; shift ;;
+		--disable-pdb|--no-pdb)
+			PDB_ENABLED=false; PDB_SET=true; shift ;;
+		--enable-pdb|--pdb)
+			PDB_ENABLED=true; PDB_SET=true; shift ;;
 		--postgres)
 			POSTGRES_SET=true; shift ;;
 		--no-postgres)
@@ -140,6 +157,14 @@ case "$WORKLOAD" in
 	knative|deployment) ;;
 	*)
 		echo "Error: --workload must be 'knative' or 'deployment' (got '$WORKLOAD')" >&2
+		exit 2 ;;
+esac
+
+case "$WORKLOAD_STRATEGY" in
+	RollingUpdate|rollingupdate|rolling-update|rolling_update) WORKLOAD_STRATEGY="RollingUpdate" ;;
+	Recreate|recreate) WORKLOAD_STRATEGY="Recreate" ;;
+	*)
+		echo "Error: --workload-strategy must be 'RollingUpdate' or 'Recreate' (got '$WORKLOAD_STRATEGY')" >&2
 		exit 2 ;;
 esac
 
@@ -1271,6 +1296,8 @@ echo "== Service defaults =="
 emit service_slug "$SLUG" "cli"
 emit db_name "$DB_NAME" "derived"
 emit workload_deployment "$WORKLOAD_DEPLOYMENT" "cli"
+emit workload_strategy_type "$WORKLOAD_STRATEGY" "$([[ -n "$WORKLOAD_STRATEGY_SET" ]] && echo cli || echo default)"
+emit workload_pdb_enabled "$PDB_ENABLED" "$([[ -n "$PDB_SET" ]] && echo cli || echo default)"
 emit include_postgres "$INCLUDE_POSTGRES" "$([[ -n "$POSTGRES_SET" ]] && echo cli || echo detected-default)"
 emit include_s3 "$INCLUDE_S3" "$([[ -n "$S3_SET" ]] && echo cli || echo detected-default)"
 emit kafka_publish "$KAFKA_PUBLISH" "$([[ -n "$KAFKA_PUBLISH_SET" ]] && echo cli || echo default)"
@@ -1408,6 +1435,8 @@ generate_and_register() {
 		printf 'kafka_publish = %s\n' "$KAFKA_PUBLISH"
 		printf 'kafka_source = %s\n' "$KAFKA_SOURCE"
 		printf 'workload_deployment = %s\n' "$WORKLOAD_DEPLOYMENT"
+		printf 'workload_strategy_type = "%s"\n' "$WORKLOAD_STRATEGY"
+		printf 'workload_pdb_enabled = %s\n' "$PDB_ENABLED"
 		printf 'enable_flagger = %s\n' "$ENABLE_FLAGGER"
 		printf 'enable_image_updates = %s\n' "$IMAGE_UPDATES"
 		toml_str target_namespace_dev "$NS_DEV"

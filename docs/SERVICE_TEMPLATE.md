@@ -7,7 +7,7 @@ can be a scale-to-zero Knative Service or a plain Kubernetes Deployment.
 The normal path is:
 
 ```bash
-make add-service --name orders-api --workload knative
+make add-service NAME=orders-api WORKLOAD=knative
 ```
 
 `make add-service` is backed by `scripts/add-service.sh`. It detects the
@@ -15,6 +15,25 @@ existing project's PostgreSQL cluster, S3 bucket claim, Redis/telemetry endpoint
 Kafka broker, namespaces, and image-update settings from local manifests, computes
 the template values, runs the service template, and registers the new service in the
 per-environment overlays.
+
+Deployment-specific options are also exposed through the wrapper (and recorded
+in the service snapshot):
+
+```bash
+# Singleton Deployment with Recreate rollouts and no PDB
+make add-service NAME=orders-api WORKLOAD=deployment \
+  WORKLOAD_STRATEGY=Recreate PDB=0
+
+# Equivalent direct wrapper invocation
+./scripts/add-service.sh --name orders-api --workload deployment \
+  --workload-strategy Recreate --disable-pdb
+```
+
+`make` passes the options as variables (`WORKLOAD_STRATEGY=RollingUpdate|Recreate`
+and `PDB=1|0`; `PDB=0` passes `--disable-pdb`). The script also accepts
+`--workload-strategy Recreate` and `--disable-pdb` directly. `--enable-pdb`/`--pdb`
+restores the default; `--no-pdb` is an alias for `--disable-pdb`. Both options
+are ignored for Knative services.
 
 ## Direct cargo-generate invocation
 
@@ -65,7 +84,7 @@ overrides in the wrapper.
 | Group | Placeholders |
 | --- | --- |
 | Identity | `service_slug`, `db_name`, `project_slug`, `image_registry`, `github_org` |
-| Features | `include_postgres`, `include_s3`, `kafka_publish`, `kafka_source`, `workload_deployment`, `enable_flagger`, `enable_image_updates` |
+| Features | `include_postgres`, `include_s3`, `kafka_publish`, `kafka_source`, `workload_deployment`, `workload_strategy_type`, `workload_pdb_enabled`, `enable_flagger`, `enable_image_updates` |
 | Environments | `target_namespace_dev`, `target_namespace_staging`, `target_namespace_prod` |
 | Reused infrastructure | `pg_cluster`, `pg_app_secret`, `pg_ca_secret`, `pg_pooler_host`, `redis_url`, `otel_endpoint` |
 | Kafka | `kafka_bootstrap_servers`, `kafka_bootstrap_servers_staging`, `kafka_bootstrap_servers_prod`, `kafka_topic`, `kafka_consumer_group` |
@@ -81,6 +100,8 @@ becomes an invalid database name.
 | Option | Knative Service | Kubernetes Deployment |
 | --- | --- | --- |
 | `workload_deployment = false` / `true` | scale-to-zero Service | Deployment + Service (+ optional PDB values) |
+| `workload_strategy_type` | ignored | `RollingUpdate` (default) or `Recreate` (single-replica rollouts) |
+| `workload_pdb_enabled` | ignored | PDB for multi-replica envs; dev (1 replica) auto-disables it |
 | `kafka_publish` | supported | supported |
 | `kafka_source` | supported (KafkaSource) | not supported (forced off) |
 | `enable_flagger` | supported | not supported (forced off) |

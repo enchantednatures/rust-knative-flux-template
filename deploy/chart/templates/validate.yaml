@@ -1,0 +1,24 @@
+{% raw %}{{- if and .Values.services (kindIs "map" .Values.services) }}
+{{- range $key, $svc := .Values.services }}
+{{- if and (kindIs "map" $svc) $svc.workload (eq $svc.workload.type "Deployment") $svc.podDisruptionBudget $svc.podDisruptionBudget.enabled }}
+{{- $replicas := int ($svc.workload.replicas | default 1) }}
+{{- $minAvailable := $svc.podDisruptionBudget.minAvailable }}
+{{- $minStr := trim (toString $minAvailable) }}
+{{- $blocksDrain := false }}
+{{- if hasSuffix "%" $minStr }}
+  {{- $pct := trimSuffix "%" $minStr | float64 }}
+  {{- $required := ceil (divf (mulf $pct (float64 $replicas)) 100) }}
+  {{- if ge $required (float64 $replicas) }}
+    {{- $blocksDrain = true }}
+  {{- end }}
+{{- else if gt (float64 $minStr) 0.0 }}
+  {{- if ge (float64 $minStr) (float64 $replicas) }}
+    {{- $blocksDrain = true }}
+  {{- end }}
+{{- end }}
+{{- if and (gt $replicas 0) $blocksDrain }}
+{{- fail (printf "services.%s: podDisruptionBudget.enabled=true with workload.replicas=%d and minAvailable=%v leaves zero voluntary disruptions and blocks node drains; set podDisruptionBudget.enabled=false (or lower minAvailable/use maxUnavailable) for this Deployment" $key $replicas $minAvailable) }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}{% endraw %}

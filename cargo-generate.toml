@@ -157,11 +157,12 @@ workload_replicas = { prompt = "Deployment replicas (base)", type = "string", de
 workload_replicas_dev = { prompt = "Deployment replicas (dev)", type = "string", default = "2" }
 workload_replicas_staging = { prompt = "Deployment replicas (staging)", type = "string", default = "2" }
 workload_replicas_prod = { prompt = "Deployment replicas (prod)", type = "string", default = "3" }
-workload_max_unavailable = { prompt = "Rolling update maxUnavailable (integer or percentage, e.g. 0 or 25%)", type = "string", default = "0" }
-workload_max_surge = { prompt = "Rolling update maxSurge (integer or percentage, e.g. 1 or 25%)", type = "string", default = "1" }
+workload_strategy_type = { prompt = "Deployment update strategy (Recreate stops the old pod before starting the new one; useful for single-replica/singleton deployments)", choices = ["RollingUpdate", "Recreate"], default = "RollingUpdate", type = "string" }
+workload_max_unavailable = { prompt = "Rolling update maxUnavailable (ignored for Recreate; integer or percentage, e.g. 0 or 25%)", type = "string", default = "0" }
+workload_max_surge = { prompt = "Rolling update maxSurge (ignored for Recreate; integer or percentage, e.g. 1 or 25%)", type = "string", default = "1" }
 workload_termination_grace_period_seconds = { prompt = "terminationGracePeriodSeconds (connection drain window)", type = "string", default = "300" }
 workload_prestop_sleep_seconds = { prompt = "preStop sleep seconds (must be lower than terminationGracePeriodSeconds)", type = "string", default = "10" }
-workload_pdb_enabled = { prompt = "Render a PodDisruptionBudget?", type = "bool", default = true }
+workload_pdb_enabled = { prompt = "Render a PodDisruptionBudget for multi-replica Deployments? (automatically disabled when an environment has replicas = 1)", type = "bool", default = true }
 workload_pdb_min_available = { prompt = "PodDisruptionBudget minAvailable (integer or percentage; must be <= replicas)", type = "string", default = "1" }
 workload_service_type = { prompt = "Service type", choices = ["ClusterIP", "NodePort", "LoadBalancer"], default = "ClusterIP", type = "string" }
 workload_service_port = { prompt = "Service port", type = "string", default = "80" }

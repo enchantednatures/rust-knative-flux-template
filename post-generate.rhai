@@ -149,6 +149,7 @@ const TEMPLATE_VALUES_PLACEHOLDERS = [
     "workload_replicas_dev",
     "workload_replicas_staging",
     "workload_replicas_prod",
+    "workload_strategy_type",
     "workload_max_unavailable",
     "workload_max_surge",
     "workload_termination_grace_period_seconds",

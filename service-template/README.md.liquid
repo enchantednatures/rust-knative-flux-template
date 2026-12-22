@@ -47,7 +47,7 @@ This service owns its complete deploy subtree under
 `services/{{ service_slug }}/deploy/`:
 
 - `base/` - one Flux `HelmRelease` for `{{ service_slug }}`, rendering the
-  project's local `deploy/chart` (pinned `ksvc` chart 1.2.1). The sourceRef is
+  project's local `deploy/chart` (pinned `ksvc` chart 2.0.0). The sourceRef is
   the platform `GitRepository` (`{{ project_slug }}` in `flux-system`).
 {%- if include_postgres %}
 - `base/database.yaml` - a CloudNativePG `Database` CR for `{{ db_name }}` on
@@ -70,10 +70,13 @@ This service owns its complete deploy subtree under
 
 {% if workload_deployment %}
 This service renders a plain Kubernetes `Deployment` plus a core `Service` and
-a `PodDisruptionBudget` (chart 1.2.1). It emits no Knative Service, no
-`autoscaling.knative.dev` annotations, and no HPA. Exposure follows
-`services.app.service.type` (`ClusterIP` by default; `NodePort` and
-`LoadBalancer` are supported by the chart) - there is no Knative URL/ingress.
+a `PodDisruptionBudget` for multi-replica environments (the dev overlay runs one
+replica and disables the PDB automatically). Select
+`workload_strategy_type = "Recreate"` for a single-replica Recreate rollout; the
+HelmRelease postRenderer replaces the chart's RollingUpdate strategy. It emits
+no Knative Service, no `autoscaling.knative.dev` annotations, and no HPA.
+Exposure follows `services.app.service.type` (`ClusterIP` by default; `NodePort`
+and `LoadBalancer` are supported by the chart) - there is no Knative URL/ingress.
 {% else %}
 This service renders a Knative `Service` with the chart's scaling settings.
 {%- if kafka_source %}
@@ -90,14 +93,14 @@ Set `services.app.serviceAccountName` in the HelmRelease values to run under an
 existing Kubernetes ServiceAccount (both workload modes); omitting it keeps the
 default ServiceAccount. The chart does not create the ServiceAccount or RBAC.
 
-### Chart 1.2.1 limitations
+### Chart 2.0.0 limitations
 
 - No HorizontalPodAutoscaler is rendered for Deployment workloads.
 - Flagger canaries target Knative Services only; the chart fails closed for a
   Deployment.
 - KafkaSource sinks must reference a Knative Service, so Deployment services can
   publish to Kafka but cannot consume through a KafkaSource.
-- The 1.2.1 `pingsources` feature is not used by this template.
+- The 2.0.0 `pingsources` feature is not used by this template.
 
 ## Run locally
 

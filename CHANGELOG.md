@@ -8,6 +8,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Deployment workloads can now use a single-replica `Recreate` strategy
+  (`workload_strategy_type = "Recreate"`), plus an explicit PDB toggle
+  (`workload_pdb_enabled`). The `ksvc` 2.0.0 chart hardcodes RollingUpdate, so
+  the template applies `strategy.type: Recreate` through a HelmRelease
+  postRenderer (also honored by `scripts/dev/build-and-deploy.sh`). PDBs are
+  automatically disabled in environments with `replicas = 1` and the wrapper
+  chart rejects any enabled PDB whose `minAvailable` leaves zero voluntary
+  disruptions (single-replica, numeric strings, and percentages rounded up to
+  the replica count). The service sub-template supports the same strategy/PDB
+  values, and `make add-service` exposes them through `--workload-strategy`
+  and `--disable-pdb`/`--enable-pdb` (`WORKLOAD_STRATEGY` / `PDB` variables).
+
 ### Changed
 
 - Removed unused Cargo manifest dependencies and features from generated

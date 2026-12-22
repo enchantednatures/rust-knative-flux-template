@@ -11,7 +11,7 @@ spec:
   chart:
     spec:
       # Resolved from the platform GitRepository root. Every service renders the
-      # same local wrapper chart, which depends on the pinned ksvc chart (1.2.1).
+      # same local wrapper chart, which depends on the pinned ksvc chart (2.0.0).
       chart: ./deploy/chart
       sourceRef:
         # FULL sourceRef: the PLATFORM GitRepository, never this service.
@@ -19,11 +19,15 @@ spec:
         name: {{ project_slug }}
         namespace: flux-system
       reconcileStrategy: Revision
-  {% if kafka_source and workload_deployment == false %}
-  # Knative >=1.23 rejects valueFrom.fieldRef env vars and the ksvc chart's DLQ
-  # service hardcodes POD_NAME/POD_NAMESPACE via fieldRef. Strip the env list
-  # post-render; the event_display image does not need it.
+  {% assign has_post_renderers = false %}
+  {% if kafka_source and workload_deployment == false %}{% assign has_post_renderers = true %}{% endif %}
+  {% if workload_deployment and workload_strategy_type == "Recreate" %}{% assign has_post_renderers = true %}{% endif %}
+  {% if has_post_renderers %}
   postRenderers:
+    {% if kafka_source and workload_deployment == false %}
+    # Knative >=1.23 rejects valueFrom.fieldRef env vars and the ksvc chart's DLQ
+    # service hardcodes POD_NAME/POD_NAMESPACE via fieldRef. Strip the env list
+    # post-render; the event_display image does not need it.
     - kustomize:
         patches:
           - target:
@@ -33,6 +37,23 @@ spec:
               - op: replace
                 path: /spec/template/spec/containers/0/env
                 value: []
+    {% endif %}
+    {% if workload_deployment and workload_strategy_type == "Recreate" %}
+    # ksvc 2.0.0 renders `strategy.type: RollingUpdate` unconditionally. Patch
+    # the rendered Deployment to Recreate so a singleton rollout stops the old
+    # pod before starting the new one. Flux and the local deploy script apply
+    # HelmRelease postRenderers; plain `helm install` of deploy/chart does not.
+    - kustomize:
+        patches:
+          - target:
+              kind: Deployment
+              name: "{{ service_name }}"
+            patch: |-
+              - op: replace
+                path: /spec/strategy
+                value:
+                  type: Recreate
+    {% endif %}
   {% endif %}
   values:
     global:
@@ -51,10 +72,14 @@ spec:
           tag: "latest"  # {"$imagepolicy": "flux-system:{{ project_slug }}-{{ service_name }}:tag"}
         {% if workload_deployment %}
         # Plain Deployment workload. Knative autoscaling annotations and HPA are
-        # never rendered in this mode (chart 1.2.1 has no HPA support).
+        # never rendered in this mode (chart 2.0.0 has no HPA support).
         workload:
           type: Deployment
           replicas: 2
+          # ksvc 2.0.0 renders `type: RollingUpdate` from these fields. When
+          # workload_strategy_type is Recreate, the HelmRelease postRenderer
+          # above replaces the strategy block; maxUnavailable/maxSurge are
+          # then ignored (the chart schema still requires them).
           strategy:
             maxUnavailable: 0
             maxSurge: 1
@@ -66,9 +91,10 @@ spec:
           type: ClusterIP
           port: 80
           sessionAffinity: None
-        # Exactly one of minAvailable/maxUnavailable may be non-zero.
+        # Exactly one of minAvailable/maxUnavailable may be non-zero. The dev
+        # overlay disables the PDB because it runs a single replica.
         podDisruptionBudget:
-          enabled: true
+          enabled: {{ workload_pdb_enabled }}
           minAvailable: 1
         {% else %}
         workload:
@@ -210,7 +236,7 @@ spec:
                   path: ca.crt
         {% endif %}
         {% if enable_flagger and workload_deployment == false %}
-        # Canary is Knative-only in chart 1.2.1. The template also prunes this
+        # Canary is Knative-only in chart 2.0.0. The template also prunes this
         # file for Deployment mode; the Liquid guard is defence in depth.
         # Disable the chart's k6 webhook and query the environment's Prometheus.
         flagger:
