@@ -13,6 +13,8 @@
 project_name = "example-app"
 project_author = "Your Name <you@example.com>"
 generation_profile = "default"
+template_repo_url = "https://github.com/enchantednatures/rust-knative-flux-template"
+template_ref = "main"
 workload_type = "Knative"
 feature_redis = false
 feature_s3 = false
@@ -38,4 +40,3 @@ image_pull_secret = ""
 custom_domain = ""
 network_policy_allow_all = false
 use_default_scaling = true
-kafka_managed_cluster = false

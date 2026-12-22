@@ -70,6 +70,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Generation values presets are complete and validated against
+  `cargo-generate.toml`. `ci/template-values-full.toml` now supplies the active
+  Kafka, PostgreSQL/Barman, and template-origin values (`kafka_consumer_group`,
+  `kafka_managed_provider`, `kafka_event_name`, `barman_plugin_installed`,
+  `template_repo_url`, `template_ref`) and uses a real boolean for
+  `postgres_pooler`; `template-values.toml` supplies the active template origin
+  keys too. `scripts/check-template-values.sh` now resolves conditional
+  placeholders for each preset, rejects unknown keys, wrong types, invalid
+  choices/regexes, and inactive array values, and fails CI when a new active
+  placeholder is missing from a preset. `--values <file>` validates one values
+  file directly. `scripts/update-from-template.sh` reports missing no-default
+  placeholders by name with the exact key to add instead of only dumping an
+  opaque render failure. Template version is `1.3.0`.
+
 - Service-template review follow-up: `add-service.sh` dry-run Kafka guidance now
   checks and prints every effective topic (deduped) using the sanitized
   `kafka.sources` key, so `--kafka-source-topic` and split publish/source topics
@@ -89,8 +103,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   OpenAPI/Swagger and the demo `/api/v1/hello` handler. CI adds a
   `minimal-deployment` matrix scenario covering Deployment plus feature-gated
   handlers, docs no longer reference a nonexistent `/api/v1/events` route, and
-  the template version is bumped to `1.2.2`.
-- Bucket-notification review follow-up. The generation-input snapshot now
+  the template version is bumped to `1.2.2`.- Bucket-notification review follow-up. The generation-input snapshot now
   records array placeholders, so `make template-update` keeps a multi-event
   `bucket_notification_events` list instead of reverting to `["put"]`; an array
   round-trip test covers it. `bucket_notifications_received_total` labels are

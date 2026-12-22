@@ -97,6 +97,11 @@ touch the prompt surface:
 
 - Add/rename/remove a placeholder, then run
   `scripts/check-template-values.sh --fix`.
+- Update the checked-in presets (`template-values.toml` and
+  `ci/template-values-full.toml`) with every placeholder active for their
+  answers. `scripts/check-template-values.sh` validates both in CI and reports
+  missing keys by name; test an individual values file with
+  `scripts/check-template-values.sh --values <file>`.
 - Bump the release in all three places the guard checks:
   `[template] version` (`cargo-generate.toml`), `TEMPLATE_VALUES_VERSION`
   (`post-generate.rhai`), and `service-template/cargo-generate.toml`.

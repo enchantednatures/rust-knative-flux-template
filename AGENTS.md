@@ -1242,6 +1242,14 @@ GitHub event (workflow_dispatch / pull_request / /oc comment)
   absence when the feature is off.
 
 ## Recent Changes
+- template-values-validation: `ci/template-values-full.toml` and
+  `template-values.toml` now supply every active placeholder (including the
+  conditional Kafka keys and template origin refs), and
+  `scripts/check-template-values.sh` validates both presets against
+  `cargo-generate.toml` (conditionals resolved, types/choices/regexes checked,
+  unknown keys rejected, `--values <file>` for one file).
+  `scripts/update-from-template.sh` names a missing no-default placeholder key
+  concisely in its render error. Template version is `1.3.0`.
 - service-account-rbac: Added opt-in service-scoped ServiceAccount/RBAC generation
   to the service template and `scripts/add-service.sh`
   (`--enable-service-account`, `--service-account-cluster-wide`,
@@ -1310,8 +1318,7 @@ GitHub event (workflow_dispatch / pull_request / /oc comment)
   namespaced resources that relied on the removed transformer need explicit
   `metadata.namespace`; migration is documented in `docs/UPGRADING.md`,
   `CHANGELOG.md`, and generated overlay comments. CI Flagger/Postgres harnesses
-  no longer inject a temporary `namespace:` transformer.
-- bucket-notification-review: Follow-up fixes from the #240 review. The
+  no longer inject a temporary `namespace:` transformer.- bucket-notification-review: Follow-up fixes from the #240 review. The
   generation-input hook writes `type = "array"` values (so
   `bucket_notification_events` survives `make template-update`), with an array
   round-trip in `scripts/test-template-values.sh`. The
