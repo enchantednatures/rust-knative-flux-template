@@ -34,9 +34,6 @@ patches:
       {% if workload_deployment %}
       - op: replace
         path: /spec/values/services/app/workload/replicas
-      {% if workload_deployment %}
-      - op: replace
-        path: /spec/values/services/app/workload/replicas
         value: {% if replicas != "" %}{{ replicas }}{% else %}1{% endif %}
       # A minAvailable=1 PDB on a single replica blocks node drains.
       - op: replace
