@@ -965,7 +965,7 @@ entirely absent when the prompt answers `false`.
 ## Active Technologies
 - Rust 1.92+ (existing template), YAML manifests for Kubernetes resources + CloudNativePG Operator 1.28.0 (Kubernetes CRDs), Barman Cloud Plugin (barman-cloud.cloudnative-pg.io), FluxCD for GitOps deploymen (001-cloudnative-postgres-backups)
 - PostgreSQL (deployed via CloudNativePG operator), S3-compatible object storage backed by chart-provisioned ObjectBucketClaims (Ceph RGW in dev/staging/prod, RustFS for local Kind) (001-cloudnative-postgres-backups)
-- Flagger >=1.41.0 (optional, `flagger` feature flag — 1.41 introduced the Knative provider), flagger-loadtester >=0.34.0, Knative provider (no service mesh)
+- Flagger >=1.41.0 (optional, `flagger` feature flag — 1.41 introduced the Knative provider), k6-loadtester (grafana/flagger-k6-webhook chart 1.5.9), Knative provider (no service mesh)
 - GitHub Actions Runner Controller (ARC) gha-runner-scale-set >=0.15.1 (optional, `feature_gha_runner` flag), Docker-in-Docker sidecar, scale-to-zero
 
 ## Flagger Canary Release Promotion
@@ -979,8 +979,8 @@ FluxCD GitRepository
   └── FluxCD Kustomization (flagger)
         └── deploy/infrastructure/flagger/operator/
               ├── namespace.yaml           # flagger-system namespace
-              ├── helmrepository.yaml      # flagger.app Helm repo
-              └── helmrelease.yaml         # Flagger operator + loadtester
+              ├── helmrepository.yaml      # flagger.app + grafana k6 webhook Helm repos
+              └── helmrelease.yaml         # Flagger operator + k6-loadtester
 
 FluxCD Kustomization (app) dependsOn (flagger)
   ├── deploy/base/helmrelease.yaml
@@ -1037,7 +1037,13 @@ references the `custom-metric` MetricTemplate.
 
 Flagger is cluster-wide — install once via `deploy/flux/flagger-kustomization.yaml`.
 The app FluxCD Kustomization should declare `dependsOn: [{name: flagger}]` to ensure
-CRDs exist before Canary objects are applied.
+CRDs exist before Canary objects are applied. The Kustomization installs the
+Flagger operator plus the `k6-loadtester` HelmRelease (chart `k6-loadtester` from
+`https://grafana.github.io/flagger-k6-webhook`, image
+`ghcr.io/grafana/flagger-k6-webhook:v0.5.9`, Service port 80 -> container 8000)
+so the generated `/launch-test` k6 webhooks work. The stock flagger.app
+`flagger-loadtester` is not installed (it has hey/wrk/ghz, no k6 or
+`/launch-test`).
 
 **Do NOT install Flagger per-application namespace** — it will conflict with an existing
 cluster-wide installation.
@@ -1052,7 +1058,7 @@ kubectl describe canary <service-name> -n <namespace>
 kubectl logs -n flagger-system deploy/flagger -f
 
 # Check load tester
-kubectl logs -n flagger-system deploy/flagger-loadtester -f
+kubectl logs -n flagger-system deploy/k6-loadtester -f
 
 # Manually pause a canary (halts traffic shifting until resumed)
 kubectl annotate canary/<service-name> flagger.app/canary.paused="true" -n <namespace>
@@ -1095,9 +1101,8 @@ deploy/
 │   └── operator/
 │       ├── kustomization.yaml   # References namespace + helmrepository + helmrelease
 │       ├── namespace.yaml       # flagger-system namespace
-│       ├── helmrepository.yaml  # flagger.app Helm chart repository
-│       ├── helmrelease.yaml     # Flagger + loadtester HelmReleases
-│       └── helmrelease.yaml     # Flagger + loadtester HelmReleases
+│       ├── helmrepository.yaml  # flagger.app + flagger-k6-webhook Helm chart repositories
+│       └── helmrelease.yaml     # Flagger + k6-loadtester HelmReleases
 └── flux/
     └── flagger-kustomization.yaml  # FluxCD Kustomization for the operator
 ```
@@ -1268,7 +1273,12 @@ GitHub event (workflow_dispatch / pull_request / /oc comment)
   the existing success-rate/p99 thresholds. A HelmRelease postRenderer appends
   the custom metric gate backed by the `custom-metric` MetricTemplate component
   (per-env Prometheus address patches preserved), and CI renders the chart to
-  assert k6 webhook URLs, paths, timeouts, and metadata thresholds.
+  assert k6 webhook URLs, paths, timeouts, and metadata thresholds. The
+  operator stack ships Grafana's `k6-loadtester` chart (port 80 -> 8000) so the
+  defaults actually serve `/launch-test` with k6; the E2E uses the chart
+  postRenderer/MetricTemplate gate once rather than appending a duplicate, and
+  the thin service template uses the chart's new metric fields with `loadTest`
+  disabled and no removed `prometheusAddress` patches.
 - template-values-validation: `ci/template-values-full.toml` and
   `template-values.toml` now supply every active placeholder (including the
   conditional Kafka keys and template origin refs), and

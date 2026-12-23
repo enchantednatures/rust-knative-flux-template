@@ -215,6 +215,12 @@ Marker contract (in each service HelmRelease):
   wrapper-chart extension; the pinned ksvc 2.0.0 values schema has no
   service-level field and Helm does not enforce library-dependency schemas.
 - `flagger.enabled` is Knative-only; the chart fails closed for a Deployment.
+  Added-service canaries use the chart's `metrics.successRateThreshold` and
+  `metrics.latencyP99ThresholdMs` fields (never the removed
+  `metrics.prometheusAddress` field), keep `loadTest.enabled: false`, and inherit
+  the threshold values from the platform HelmRelease when present. The builtin
+  gates query the cluster-wide Flagger operator `metricsServer`; the platform
+  owns the k6-loadtester and per-environment custom-metric `MetricTemplate`.
 - `kafka.sources.*.sink` must reference a Knative service; the chart fails
   closed for a Deployment sink.
 - The template uses the `pingsources` addition when `feature_cron` is enabled.

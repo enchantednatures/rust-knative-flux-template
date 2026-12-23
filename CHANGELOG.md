@@ -17,8 +17,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   addition to the existing success-rate/p99 thresholds. The custom metric gate
   is appended to the chart-rendered Canary by a HelmRelease postRenderer and
   backed by the per-environment-patched `custom-metric` MetricTemplate in
-  `deploy/components/flagger`. `docs/FLAGGER.md`, the generated README, and CI
-  render assertions cover the chart-rendered k6 webhook URLs and timeouts.
+  `deploy/components/flagger`. The operator Kustomization installs Grafana's
+  `flagger-k6-webhook` chart as `k6-loadtester` (Service port 80 -> 8000,
+  `/launch-test`), so the chart-generated k6 webhooks work with the shipped
+  operator stack. `docs/FLAGGER.md`, the generated README, and CI render
+  assertions cover the chart-rendered k6 webhook URLs and timeouts. The thin
+  service template now uses the chart's `metrics.successRateThreshold` /
+  `latencyP99ThresholdMs` fields (with `loadTest` explicitly disabled) instead
+  of the removed `metrics.prometheusAddress` field.
 - Deployment workloads can now use a single-replica `Recreate` strategy
   (`workload_strategy_type = "Recreate"`), plus an explicit PDB toggle
   (`workload_pdb_enabled`). The `ksvc` 2.0.0 chart hardcodes RollingUpdate, so

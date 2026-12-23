@@ -9,8 +9,11 @@ load-test webhooks. If any gate fails, the rollout is automatically rolled back.
 
 ## Prerequisites
 
-1. **Flagger operator + loadtester** installed cluster-wide (see
+1. **Flagger operator + k6 loadtester** installed cluster-wide (see
    [Installing the Flagger Operator](#installing-the-flagger-operator)).
+   The shipped operator Kustomization installs the operator plus Grafana's
+   `flagger-k6-webhook` chart as HelmRelease/Deployment/Service
+   `k6-loadtester` in `flagger-system` on port 80.
 
 2. **A Prometheus reachable from Flagger in every environment that runs canaries.**
    Without it, every metric gate check fails and — after `threshold` (5) consecutive
@@ -39,12 +42,17 @@ load-test webhooks. If any gate fails, the rollout is automatically rolled back.
    ships an annotation-based scrape job for this; any Prometheus scraping those
    annotations works.
 
-4. **A k6-capable load-tester endpoint when `loadTest.enabled` is true (the
+4. **The shipped `k6-loadtester` endpoint when `loadTest.enabled` is true (the
    default).** The chart renders k6 webhook scripts and derives both webhook
-   URLs from the top-level `flagger.loadTester` values. Point them at your
-   k6 load-tester service (the chart default is
-   `http://k6-loadtester.flagger-system/launch-test`) with the generation-time
-   variables below or the HelmRelease `flagger.loadTester.*` values.
+   URLs from the top-level `flagger.loadTester` values. The operator
+   Kustomization deploys `k6-loadtester` (Grafana's `flagger-k6-webhook`
+   chart) in `flagger-system` with Service port 80 forwarding to the
+   container's 8000 and endpoint `/launch-test`, matching the generated
+   defaults (`http://k6-loadtester.flagger-system/launch-test`). The stock
+   flagger.app loadtester chart is not installed because it ships
+   `hey`/`wrk`/`ghz` (no k6) and has no `/launch-test` endpoint. To use a
+   different k6-capable load tester, update the generation-time variables
+   below or the HelmRelease `flagger.loadTester.*` values.
 
 ## Generation-Time Flagger Variables
 
@@ -184,7 +192,7 @@ kubectl apply -f deploy/flux/flagger-kustomization.yaml
 
 # Verify the operator is running
 kubectl rollout status deploy/flagger -n flagger-system
-kubectl rollout status deploy/flagger-loadtester -n flagger-system
+kubectl rollout status deploy/k6-loadtester -n flagger-system
 ```
 
 The operator HelmReleases are in `deploy/infrastructure/flagger/operator/`.
@@ -203,7 +211,7 @@ kubectl describe canary {{ project_name | replace: "_", "-" }} -n <namespace>
 kubectl logs -n flagger-system deploy/flagger -f
 
 # Stream load tester logs (shows load test output during analysis)
-kubectl logs -n flagger-system deploy/flagger-loadtester -f
+kubectl logs -n flagger-system deploy/k6-loadtester -f
 
 # List all canaries across namespaces
 kubectl get canaries -A

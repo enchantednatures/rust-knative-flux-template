@@ -89,8 +89,8 @@ Flux is the only deployer; CI never applies manifests.
 {% endif %}
 {% if feature_flagger and workload_type == "Knative" %}
 - Prometheus reachable from the cluster at the configured canary gate URLs.
-  Flux installs the Flagger operator and loadtester from
-  `deploy/flux/flagger-kustomization.yaml` as part of the `staging`/`prod`
+  Flux installs the Flagger operator and k6-loadtester (grafana/flagger-k6-webhook)
+  from `deploy/flux/flagger-kustomization.yaml` as part of the `staging`/`prod`
   bootstrap.
 {% endif %}
 {% if feature_gha_runner %}

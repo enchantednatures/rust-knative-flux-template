@@ -26,5 +26,5 @@ spec:
       namespace: flagger-system
     - apiVersion: apps/v1
       kind: Deployment
-      name: flagger-loadtester
+      name: k6-loadtester
       namespace: flagger-system

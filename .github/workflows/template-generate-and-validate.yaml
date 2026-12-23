@@ -1003,8 +1003,12 @@ jobs:
         run: |
           set -euo pipefail
           cd "$GENERATED_DIR"
+          if ! command -v helm >/dev/null 2>&1; then
+            curl -fsSL https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash
+          fi
           curl -sSLo /tmp/yq.tar.gz https://github.com/mikefarah/yq/releases/download/v4.44.3/yq_linux_amd64.tar.gz
           tar -xzf /tmp/yq.tar.gz -C /tmp && sudo mv /tmp/yq_linux_amd64 /usr/local/bin/yq
+          helm version --short
           STAGING_SENTINEL="http://prometheus.staging.svc.cluster.local:9090"
           PROD_SENTINEL="http://prometheus.prod.svc.cluster.local:9090"
           DEV_URL="prometheus.observability.svc.cluster.local:9090"
@@ -1116,13 +1120,22 @@ jobs:
           grep -Fq 'path: /spec/analysis/metrics/-' deploy/base/helmrelease.yaml \
             || { echo "FAIL: custom metric gate postRenderer missing"; exit 1; }
 
-          # operator kustomization: loadtester HelmRelease + templated
-          # metricsServer
+          # operator kustomization: k6-loadtester HelmRelease + templated
+          # metricsServer. The shipped loadtester must serve the chart defaults
+          # (k6-loadtester in flagger-system on port 80 at /launch-test).
           kubectl kustomize deploy/infrastructure/flagger/operator > /tmp/operator-flagger.yaml
-          grep -Fq 'name: flagger-loadtester' /tmp/operator-flagger.yaml \
-            || { echo "FAIL: loadtester HelmRelease missing from operator kustomization"; exit 1; }
+          grep -Fq 'name: k6-loadtester' /tmp/operator-flagger.yaml \
+            || { echo "FAIL: k6 loadtester HelmRelease/Service missing from operator kustomization"; exit 1; }
+          grep -Fq 'chart: k6-loadtester' /tmp/operator-flagger.yaml \
+            || { echo "FAIL: k6 loadtester chart not referenced by operator kustomization"; exit 1; }
+          grep -Fq 'url: https://grafana.github.io/flagger-k6-webhook' /tmp/operator-flagger.yaml \
+            || { echo "FAIL: k6 loadtester HelmRepository missing from operator kustomization"; exit 1; }
+          grep -Fq 'port: 80' /tmp/operator-flagger.yaml \
+            || { echo "FAIL: k6 loadtester Service is not exposed on port 80"; exit 1; }
           grep -Fq 'metricsServer: http://prometheus.observability.svc.cluster.local:9090' /tmp/operator-flagger.yaml \
             || { echo "FAIL: operator metricsServer not templated"; exit 1; }
+          grep -Fq 'name: k6-loadtester' deploy/flux/flagger-kustomization.yaml \
+            || { echo "FAIL: Flux health check does not target the k6-loadtester deployment"; exit 1; }
 
           for env in staging prod; do
             grep -Fq 'flagger-kustomization.yaml' "deploy/flux/config/${env}/kustomization.yaml" \

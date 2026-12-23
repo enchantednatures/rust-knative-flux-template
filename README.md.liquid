@@ -372,9 +372,11 @@ in `stepWeight` increments up to `maxWeight`, gating on HTTP success rate,
 p99 latency, and a custom Prometheus metric appended by a HelmRelease
 postRenderer; k6 smoke/load webhooks use the `flagger.loadTester.*` URL and
 the `loadTest.{smokePath,path,smokeTimeout,timeout}` settings configured at
-generation time (or edited in the HelmRelease values afterwards). Prometheus
-must be reachable from the cluster running canaries and the load-tester
-endpoint must serve the k6 launch path. The custom `MetricTemplate` lives in
+generation time (or edited in the HelmRelease values afterwards). Flux installs
+the Flagger operator and the k6-loadtester (grafana/flagger-k6-webhook, exposed
+on port 80 at `/launch-test`) in `flagger-system`; Prometheus must be reachable
+from the cluster running canaries and the load-tester endpoint must serve the k6
+launch path. The custom `MetricTemplate` lives in
 `deploy/components/flagger/` and is patched per environment by the
 staging/prod overlays. See `docs/FLAGGER.md`.
 {% endif %}

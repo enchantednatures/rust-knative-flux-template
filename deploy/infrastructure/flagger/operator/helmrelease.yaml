@@ -55,23 +55,26 @@ spec:
         memory: 128Mi
 
 ---
-# Flagger load tester: provides synthetic traffic during canary analysis via
-# the webhook mechanism. Without this, low-traffic staging services may have
-# no metric data during analysis windows, causing false failures.
+# k6 load tester (grafana/flagger-k6-webhook): handles the ksvc chart's
+# Canary webhooks by running the embedded k6 scripts at POST /launch-test.
+# The stock flagger.app loadtester chart ships hey/wrk/ghz (no k6) and has
+# no /launch-test endpoint, so the chart defaults would fail before traffic
+# shifts. The Service is named k6-loadtester in flagger-system on port 80,
+# matching the generated flagger.loadTester.* defaults.
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
 metadata:
-  name: flagger-loadtester
+  name: k6-loadtester
   namespace: flagger-system
 spec:
   interval: 1h
   chart:
     spec:
-      chart: loadtester
-      version: ">=0.34.0"
+      chart: k6-loadtester
+      version: "1.5.9"
       sourceRef:
         kind: HelmRepository
-        name: flagger
+        name: flagger-k6-webhook
         namespace: flagger-system
       interval: 1h
   install:
@@ -81,10 +84,19 @@ spec:
     remediation:
       retries: 3
   values:
+    image:
+      repository: ghcr.io/grafana/flagger-k6-webhook
+      tag: "v0.5.9"
+      pullPolicy: IfNotPresent
+    # The container listens on 8000; expose the generated default port 80
+    # (flagger_load_tester_port = "80") and keep the /launch-test path.
+    service:
+      port: 80
+    logLevel: info
     resources:
       requests:
         cpu: 10m
-        memory: 32Mi
+        memory: 64Mi
       limits:
         cpu: 100m
         memory: 128Mi

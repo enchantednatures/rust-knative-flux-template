@@ -140,13 +140,6 @@ patches:
         path: /spec/values/kafka/sources/{{ kafka_source_key }}/initialOffset
         value: earliest
       {% endif %}
-      {% if enable_flagger and workload_deployment == false %}
-      # Canary gates must query the dev Prometheus explicitly; never rely on
-      # the chart's dev default.
-      - op: replace
-        path: /spec/values/services/app/flagger/metrics/prometheusAddress
-        value: "{{ canary_prometheus_url_dev }}"
-      {% endif %}
   {% if include_postgres %}
   - target:
       kind: Database

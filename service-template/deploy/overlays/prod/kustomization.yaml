@@ -76,11 +76,6 @@ patches:
         path: /spec/values/kafka/sources/{{ kafka_source_key }}/delivery/backoffDelay
         value: "PT2S"
       {% endif %}
-      {% if enable_flagger and workload_deployment == false %}
-      - op: replace
-        path: /spec/values/services/app/flagger/metrics/prometheusAddress
-        value: "{{ canary_prometheus_url_prod }}"
-      {% endif %}
   {% if include_postgres %}
   - target:
       kind: Database
