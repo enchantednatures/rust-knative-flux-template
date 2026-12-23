@@ -1,13 +1,17 @@
 .DEFAULT_GOAL := help
 
 # Configuration
+{% if env_local %}
 CLUSTER_NAME := dev
 # Kubeconfig for the local Kind cluster created by `make local-up`.
 KUBECONFIG_PATH := .kubeconfig-dev
+{% endif %}
 # Kubeconfig for the Flux bootstrap/deploy targets (a real cluster).
-# Override per invocation: make deploy dev KUBECONFIG=... (or CLUSTER_KUBECONFIG=...)
+# Override per invocation: make deploy <env> KUBECONFIG=... (or CLUSTER_KUBECONFIG=...)
 CLUSTER_KUBECONFIG ?= $(HOME)/.kube/config
+{% if env_local %}
 REGISTRY_PORT := 5001
+{% endif %}
 # Service name (normalized with hyphens for Kubernetes)
 PROJECT_NAME := {{ project_name | replace: "_", "-" }}
 # Binary name (with underscores as per Rust convention)
@@ -147,6 +151,7 @@ check-cargo-generate: ## Verify cargo-generate meets the template minimum
 	fi
 	@./scripts/check-cargo-generate-version.sh
 
+{% if env_local %}
 # ============================================================================
 # Primary Developer Commands
 # ============================================================================
@@ -327,6 +332,8 @@ dev-test-health: ## Quick health check of application
 dev-send-event: ## Send a test CloudEvent to the service
 	@./scripts/dev/send-test-event.sh localhost:8080 com.example.ping "Test event from make target"
 
+{% endif %}
+
 # Adds services/<slug> via scripts/add-service.sh. Boolean switches accept 1/0;
 # leave them unset to use the helper's detected defaults. Extra flags can be
 # passed through with ARGS='--flag ...'.
@@ -400,6 +407,7 @@ template-update: check-cargo-generate ## Pull template changes (preview; APPLY=1
 		$(if $(filter 1 true yes,$(strip $(ROOT_ONLY))),--root-only,) \
 		$(ARGS)
 
+{% if env_local %}
 # ============================================================================
 # Component-Specific Commands
 # ============================================================================
@@ -486,11 +494,14 @@ kafka-dlq-logs: ## View Dead Letter Queue handler logs (SERVICE=<slug>)
 		kubectl logs -f -l serving.knative.dev/service='$(DLQ_SERVICE_NAME)' -c user-container 2>/dev/null || \
 		echo "${RED}DLQ handler not running or no events failed${NC}"
 
+{% endif %}
+
 # ============================================================================
 # PostgreSQL Commands (conditional on feature_postgres; guards fail cleanly
 # in generated projects where the feature is off)
 # ============================================================================
 
+{% if env_local %}
 .PHONY: dev-postgres
 dev-postgres: ## Deploy PostgreSQL cluster (requires feature_postgres)
 	@if [ ! -f scripts/dev/deploy-postgres.sh ]; then \
@@ -516,11 +527,13 @@ dev-postgres-psql: ## Shell into the primary pod's psql (SERVICE selects its dat
 		fi && \
 		echo "${GREEN}Connecting to $$POD (db: $(POSTGRES_DB), user: app)...${NC}" && \
 		kubectl exec -it $$POD -n default -- psql -U app -d '$(POSTGRES_DB)'
+{% endif %}
 
 .PHONY: validate-postgres
 validate-postgres: ## Validate PostgreSQL manifests (requires feature_postgres)
 	@./scripts/validate-postgres-manifests.sh
 
+{% if env_local %}
 # ============================================================================
 # Utility Commands
 # ============================================================================
@@ -547,10 +560,13 @@ dev-get-url: ## Get the application URL (SERVICE=<slug>)
 			echo "${RED}Application '$(SERVICE)' not found${NC}"; \
 		fi
 
+{% endif %}
+
 # ============================================================================
 # FluxCD Bootstrap & Deploy Commands
 # ============================================================================
 
+{% if env_dev or env_local or env_staging or env_prod %}
 # Valid overlay environments (derived from deploy/overlays/ subdirectories)
 VALID_ENVS := $(notdir $(wildcard deploy/overlays/*))
 
@@ -566,15 +582,15 @@ bootstrap: ## Bootstrap Flux resources (usage: make bootstrap [environment])
 		echo "${GREEN}✓ GitRepository applied${NC}"; \
 		echo ""; \
 		echo "${YELLOW}Next:${NC} bootstrap an environment:"; \
-		echo "  ${GREEN}make bootstrap production${NC}"; \
-		echo "  ${GREEN}make bootstrap staging${NC}"; \
-		echo "  ${GREEN}make bootstrap dev${NC}"; \
-	else \
+{% if env_prod %}		echo "  ${GREEN}make bootstrap production${NC}"; \
+{% endif %}{% if env_staging %}		echo "  ${GREEN}make bootstrap staging${NC}"; \
+{% endif %}{% if env_dev or env_local %}		echo "  ${GREEN}make bootstrap dev${NC}"; \
+{% endif %}	else \
 		RESOLVED=$$(echo "$$ENV" | sed 's/^production$$/prod/' | sed 's/^development$$/dev/'); \
 		CONFIG="deploy/flux/config/$${RESOLVED}"; \
 		if [ ! -d "$$CONFIG" ]; then \
 			echo "${RED}✗ Unknown environment: $$ENV${NC}"; \
-			echo "  Available: $(VALID_ENVS) (also: production, development)"; \
+			echo "  Available: $(VALID_ENVS){% if env_prod %}, production{% endif %}{% if env_dev or env_local %}, development{% endif %}"; \
 			exit 1; \
 		fi; \
 		echo "${BLUE}Bootstrapping Flux for environment: $${RESOLVED}${NC}"; \
@@ -589,10 +605,13 @@ bootstrap: ## Bootstrap Flux resources (usage: make bootstrap [environment])
 		echo "  Flux will now reconcile deploy/overlays/$${RESOLVED}/"; \
 	fi
 
+{% endif %}
+
 .PHONY: git-auth
 git-auth: ## Create the Flux SSH deploy-key Secret for private repositories
 	@export KUBECONFIG="$${KUBECONFIG:-$(CLUSTER_KUBECONFIG)}"; ./scripts/bootstrap-git-auth.sh
 
+{% if env_dev or env_local or env_staging or env_prod %}
 # deploy moves the working tree to git and lets Flux take over: it commits,
 # pushes, then applies the GitRepository + Kustomizations for the environment
 # (the same apply as `make bootstrap <env>`; a no-op after the first run).
@@ -606,7 +625,7 @@ deploy: ## Commit + push, then (re)apply Flux for an environment (usage: make de
 	RESOLVED=$$(echo "$$ENV" | sed 's/^production$$/prod/' | sed 's/^development$$/dev/'); \
 	if [ ! -d "deploy/flux/config/$$RESOLVED" ]; then \
 		echo "${RED}✗ Unknown environment: $$ENV${NC}"; \
-		echo "  Available: $(VALID_ENVS) (also: production, development)"; \
+		echo "  Available: $(VALID_ENVS){% if env_prod %}, production{% endif %}{% if env_dev or env_local %}, development{% endif %}"; \
 		exit 1; \
 	fi; \
 	echo "${BLUE}Committing working tree ($$RESOLVED)...${NC}"; \
@@ -625,8 +644,22 @@ deploy: ## Commit + push, then (re)apply Flux for an environment (usage: make de
 	fi; \
 	$(MAKE) bootstrap "$$RESOLVED"
 
+{% endif %}
+
 # No-op targets for bootstrap/deploy environment arguments
-# These prevent Make from erroring on "make deploy production" etc.
-.PHONY: dev staging prod production development
-dev staging prod production development:
+# These prevent Make from erroring on "make deploy <environment>" etc.
+{% if env_dev or env_local %}
+.PHONY: dev development
+dev development:
 	@:
+{% endif %}
+{% if env_staging %}
+.PHONY: staging
+staging:
+	@:
+{% endif %}
+{% if env_prod %}
+.PHONY: prod production
+prod production:
+	@:
+{% endif %}

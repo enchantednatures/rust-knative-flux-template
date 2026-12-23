@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use axum::extract::MatchedPath;
 use axum::http::{HeaderMap, Request, Response};
-use metrics::{describe_counter, describe_histogram};
+use metrics::{describe_counter, describe_gauge, describe_histogram};
 use metrics_exporter_prometheus::{Matcher, PrometheusBuilder, PrometheusHandle};
 use opentelemetry::propagation::{Extractor, Injector, TextMapCompositePropagator};
 use opentelemetry::trace::TraceContextExt;
@@ -31,8 +31,9 @@ use crate::middleware::REQUEST_ID_HEADER;
 /// Returns a PrometheusHandle that can be used to render metrics at the /metrics endpoint.
 ///
 /// Sets up Prometheus metrics for:
-/// - http_requests_total: Counter for HTTP requests (status label)
-/// - http_request_duration_seconds: Histogram for HTTP latency (status label)
+/// - http_requests_total: Counter for HTTP requests (status + route labels)
+/// - http_request_duration_seconds: Histogram for HTTP latency (status + route labels)
+/// - http_requests_in_flight: Gauge for active HTTP requests (route label)
 /// - kafka_events_published_total: Counter for successfully published events
 /// - kafka_events_failed_total: Counter for failed publish attempts
 /// - kafka_publish_latency_ms: Histogram for publishing latency
@@ -71,6 +72,10 @@ pub fn init_metrics(service_name: &str) -> anyhow::Result<PrometheusHandle> {
     describe_histogram!(
         "http_request_duration_seconds",
         "HTTP request latency in seconds"
+    );
+    describe_gauge!(
+        "http_requests_in_flight",
+        "Number of HTTP requests currently being processed"
     );
     describe_counter!("app_info", "Application information and version");
 

@@ -17,12 +17,16 @@ Your service is configured to receive [CloudEvents](https://cloudevents.io/) - a
 
 ### Using curl (local development)
 
-First, start port forwarding to your service:
+{% if env_local %}First, start port forwarding to your service:
 
 ```bash
 # In terminal 1
+{% if env_local %}
 make dev-forward
+{% endif %}
+```{% else %}Use the service URL for your deployment environment.{% endif %}
 
+```bash
 # In terminal 2
 curl -X POST http://localhost:8080/ \
   -H "ce-specversion: 1.0" \
@@ -302,9 +306,13 @@ echo "Sent 100 events"
 ### View Event Logs
 
 ```bash
-# Stream your service logs
+{% if env_local %}# Stream your service logs
+{% if env_local %}
 make dev-logs
-
+{% endif %}
+{% else %}# Stream your service logs from the cluster (replace <namespace>)
+kubectl logs -n <namespace> -l serving.knative.dev/service={{ project_name | replace: "_", "-" }}
+{% endif %}
 # Look for log entries like:
 # Received CloudEvent event_id=event-123 event_type=com.example.ping source=/my-app/test
 ```
@@ -330,11 +338,13 @@ Events are counted in Prometheus metrics:
 # Total HTTP requests (includes events)
 rate(http_requests_total[5m])
 
-# Events per service
-rate(http_requests_total{handler="handle_event"}[5m])
+# CloudEvents requests for this service (route template "/")
+rate(http_requests_total{service="{{ crate_name }}",route="/"}[5m])
 
-# Event latency
-histogram_quantile(0.95, http_request_duration_seconds_bucket)
+# Event latency p95 for the CloudEvents route
+histogram_quantile(0.95,
+  sum by (le) (rate(http_request_duration_seconds_bucket{service="{{ crate_name }}",route="/"}[5m]))
+)
 ```
 
 ## Best Practices
@@ -438,8 +448,8 @@ spec:
 
 1. Check service is running:
    ```bash
-   make dev-status
-   kubectl get ksvc
+{% if env_local %}   make dev-status
+{% endif %}   kubectl get ksvc
    ```
 
 2. Verify event format:
@@ -456,8 +466,9 @@ spec:
 
 3. Check logs for parsing errors:
    ```bash
-   make dev-logs | grep -i error
-   ```
+{% if env_local %}   make dev-logs | grep -i error
+{% else %}   kubectl logs -n <namespace> -l serving.knative.dev/service={{ project_name | replace: "_", "-" }} | grep -i error
+{% endif %}   ```
 
 ### High Event Latency
 

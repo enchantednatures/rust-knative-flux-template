@@ -282,7 +282,9 @@ recorded version advances so the next update starts from the right base.
 git diff                               # review; resolve '<<<<<<<' markers
 cargo fmt --all
 cargo test
+{% if env_dev or env_local %}
 kubectl kustomize deploy/overlays/dev  # manifests still render
+{% endif %}
 ```
 
 > **Explicit overlay namespaces (breaking update):** newer template releases
@@ -296,7 +298,9 @@ kubectl kustomize deploy/overlays/dev  # manifests still render
 > old transformer, add `metadata.namespace` to each of them before/after
 > applying the update; otherwise they render without a namespace and land in
 > the Flux/default namespace. Verify with `kubectl kustomize
+{% if env_dev or env_local %}
 > deploy/overlays/dev | grep -B2 -A2 'kind:'` (or inspect the rendered
+{% endif %}
 > `metadata.namespace` values).
 
 If the template added a placeholder that has no default, the render fails with a
@@ -419,7 +423,9 @@ App overlays no longer set a global `namespace:` field. Every app-scoped
 resource must carry `metadata.namespace` explicitly, and cross-namespace
 resources keep their manifest namespace.
 
+{% if env_dev or env_local %}
 **Old** (`deploy/overlays/dev/kustomization.yaml`):
+{% endif %}
 ```yaml
 namespace: my-service
 resources:
@@ -438,7 +444,9 @@ For each namespaced resource you added to `deploy/base`, a component, or an
 overlay, add the target namespace (for example `namespace: my-service` under
 `metadata`). Services added with `make add-service` already patch the namespace
 onto their `HelmRelease` and `Database`. Re-render with `kubectl kustomize
+{% if env_dev or env_local %}
 deploy/overlays/dev` and confirm every app resource reports the expected
+{% endif %}
 `metadata.namespace`.
 
 **HelmRelease `services` key (projects generated before the ksvc 0.6.6 bump)**:
@@ -474,7 +482,9 @@ kafka:
 
 Every overlay patch that targets the old key must change with it: replace `services.""` with `services.app` and add `nameOverride: ""` under it in `deploy/overlays/*/kustomization.yaml`. Then re-render to confirm the overlays still build:
 ```bash
+{% if env_dev or env_local %}
 kubectl kustomize deploy/overlays/dev
+{% endif %}
 ```
 
 #### Step 6: Update Tests
@@ -516,13 +526,17 @@ cargo clippy -- -D warnings
 cargo test
 
 # Start services for integration tests
+{% if env_local %}
 make local-up
+{% endif %}
 
 # Run integration tests
 cargo test -- --ignored --nocapture
 
 # Cleanup
+{% if env_local %}
 make local-down
+{% endif %}
 ```
 
 #### Step 8: Deploy to Staging
@@ -533,7 +547,9 @@ docker build -t my-registry/my-service:v2.0 .
 docker push my-registry/my-service:v2.0
 
 # Deploy to staging
+{% if env_staging %}
 kubectl apply -k deploy/overlays/staging
+{% endif %}
 
 # Verify deployment
 kubectl get pods -n my-service-staging
@@ -544,7 +560,9 @@ kubectl logs deployment/my-service -n my-service-staging
 
 ```bash
 # Deploy to production
+{% if env_prod %}
 kubectl apply -k deploy/overlays/prod
+{% endif %}
 
 # Monitor
 kubectl get pods -n my-service-prod
@@ -707,7 +725,9 @@ git checkout -b rollback-v1.0.0 v1.0.0
 
 # Push and deploy
 git push origin rollback-v1.0.0
+{% if env_prod %}
 kubectl apply -k deploy/overlays/prod
+{% endif %}
 ```
 
 ### Test Rollback

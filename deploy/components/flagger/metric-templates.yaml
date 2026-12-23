@@ -25,17 +25,28 @@ metadata:
 spec:
   provider:
     type: prometheus
-    # Default: the dev observability Prometheus. Staging/prod overlays patch
+    # Default: the local observability Prometheus. Deployment overlays patch
     # this address per environment (JSON6902 on kind: MetricTemplate — see
-    # deploy/overlays/{staging,prod}/kustomization.yaml and docs/FLAGGER.md).
+    # the staging/prod overlays and docs/FLAGGER.md).
     address: http://prometheus.observability.svc.cluster.local:9090
   query: vector(0)
 
   # Replace the placeholder above with your application-specific PromQL.
   # {% raw %}Template variables: {{ target }} (canary revision name), {{ namespace }},
-  # {{ interval }}. Example (error rate from the app's own counter):
-  #   sum(rate(http_requests_total{job="app", status=~"5.."}[{{ interval }}]))
-  #   / sum(rate(http_requests_total{job="app"}[{{ interval }}])){% endraw %}
+  # {{ interval }}. Examples from the app's own /metrics endpoint:
+  #
+  #   # Error rate (replace my_service with your crate name)
+  #   sum(rate(http_requests_total{service="my_service",status=~"5.."}[{{ interval }}]))
+  #   / sum(rate(http_requests_total{service="my_service"}[{{ interval }}]))
+  #
+  #   # App-measured p99 latency (seconds) for one route template
+  #   histogram_quantile(0.99,
+  #     sum by (le) (rate(http_request_duration_seconds_bucket{service="my_service",route="/health/live"}[{{ interval }}]))
+  #   )
+  #
+  # http_requests_total and http_request_duration_seconds carry the global
+  # service label and bounded route template label (for example
+  # /api/v1/items/{key}), never raw paths.{% endraw %}
   #
   # IMPORTANT: keep the query free of '#' comment lines and trailing prose —
   # Flagger collapses the query to a single line (whitespace removal), so a

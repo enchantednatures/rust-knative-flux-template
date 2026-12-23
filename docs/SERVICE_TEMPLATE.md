@@ -14,7 +14,10 @@ make add-service NAME=orders-api WORKLOAD=knative
 existing project's PostgreSQL cluster, S3 bucket claim, telemetry endpoint, optional Redis when enabled,
 Kafka broker, namespaces, and image-update settings from local manifests, computes
 the template values, runs the service template, and registers the new service in the
-per-environment overlays.
+per-environment overlays. Environments disabled in the project snapshot
+(`env_local`, `env_dev`, `env_staging`, `env_prod`) are omitted from the added
+service's deploy subtree and snapshot, and `add-service` does not register the
+service in overlays that were not generated (local implies dev).
 
 Deployment-specific options are also exposed through the wrapper (and recorded
 in the service snapshot):

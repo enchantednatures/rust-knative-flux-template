@@ -3,7 +3,7 @@ kind: Component
 
 # Grafana dashboard provisioning for the first service. The ConfigMap carries
 # the `grafana_dashboard: "1"` label picked up by the Grafana sidecar
-# (kube-prometheus-stack) and by the dev Grafana in deploy/dev/observability.
+# (kube-prometheus-stack){% if env_local %} and by the local Grafana in deploy/dev/observability{% endif %}.
 # Include this component from the per-environment overlays when
 # feature_grafana_dashboards is enabled.
 resources:

@@ -73,7 +73,9 @@ Generation prompts:
   start a new pod before removing an old one.
 - **Recreate**: supported through a Flux HelmRelease `postRenderers` patch
   because the pinned `ksvc` 2.0.0 chart hardcodes `strategy.type: RollingUpdate`.
+{% if env_local %}
   Flux and `scripts/dev/build-and-deploy.sh` apply the patch; a plain
+{% endif %}
   `helm install deploy/chart` does not. `maxUnavailable` and `maxSurge` are
   ignored when Recreate is selected (the chart values still require them).
 - `preStopSleepSeconds` delays SIGTERM so the Service endpoints can be updated
@@ -192,8 +194,12 @@ data: {"seq":1,"uptime_seconds":0,"service":"{{ project_name | replace: "_", "-"
 Test it locally:
 
 ```bash
+{% if env_local %}
 make local-up
+{% endif %}
+{% if env_local %}
 make dev-forward
+{% endif %}
 curl -N http://localhost:8080/api/v1/stream
 ```
 
@@ -233,6 +239,7 @@ handlers and keep this Deployment for the long-lived HTTP surface.
 
 ## Local development
 
+{% if env_local %}
 `make local-up` skips the Knative Serving install for this workload. The
 application is reachable through `make dev-forward` at
 `http://localhost:8080`. `scripts/dev/build-and-deploy.sh` renders the chart
@@ -248,6 +255,11 @@ make dev-status
 
 `make dev-status` shows `deploy,svc,pdb,pods` for the application. `make
 dev-get-url` prints the local URL.
+{% else %}
+Local Kind development is disabled for this project. Build and push the image
+to your registry, update the HelmRelease image tag, and reconcile the generated
+Flux environment (see `docs/DEPLOYMENT.md`).
+{% endif %}
 
 ## Troubleshooting
 

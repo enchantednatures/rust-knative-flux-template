@@ -29,6 +29,7 @@ ignore = [
   # preflight scripts do ship.
   "scripts/check-template-values.sh",
   "scripts/test-template-values.sh",
+  "scripts/test-environment-selection.sh",
   "template-values-minimal.toml",
   "scripts/check-cargo-generate-pin.sh",
   "scripts/test-cargo-generate-tooling.sh",
@@ -98,6 +99,15 @@ template_ref = { prompt = "Service template git ref (branch, tag, or revision)",
 # KafkaSource/Trigger sinks, PingSource, and DomainMapping.
 workload_type = { prompt = "Workload type", choices = ["Knative", "Deployment"], default = "Knative", type = "string" }
 
+# Environment selection (multi-toggle). Defaults preserve the full environment
+# matrix. Disabled environments are omitted from the generated tree (overlays,
+# Flux wiring, local Kind tooling, env-specific prompts/docs). `env_local`
+# implies `env_dev` because the local Kind workflow renders deploy/overlays/dev.
+env_local = { prompt = "Generate local Kind development environment (deploy/dev, scripts/dev, local Make targets)?", type = "bool", default = true }
+env_dev = { prompt = "Generate the dev environment (deploy/overlays/dev + Flux wiring)?", type = "bool", default = true }
+env_staging = { prompt = "Generate the staging environment?", type = "bool", default = true }
+env_prod = { prompt = "Generate the prod environment?", type = "bool", default = true }
+
 # Feature toggles (individual booleans). Array conditionals elsewhere in this
 # file require cargo-generate >= 0.23.14; see `[template] cargo_generate_version`.
 feature_redis = { prompt = "Enable Redis connection/cache? (disable for stateless services; no Redis secret or service required)", type = "bool", default = true }
@@ -138,14 +148,16 @@ image_registry = { prompt = "Container image registry", type = "string", default
 # project public and portable)
 git_auth_secret = { prompt = "Flux Git SSH deploy-key secret name in flux-system (empty = public repo over HTTPS)", type = "string", default = "" }
 image_pull_secret = { prompt = "Image pull secret name for private registries (empty = none)", type = "string", default = "" }
-custom_domain = { prompt = "Custom hostname for the dev Knative service, e.g. app.example.com (Knative only; ignored for Deployment)", type = "string", default = "" }
-network_policy_allow_all = { prompt = "Add an allow-all NetworkPolicy to the dev namespace (lifts default-deny policies)?", type = "bool", default = false }
 
 # Scaling configuration
 use_default_scaling = { prompt = "Use default scaling parameters?", type = "bool", default = true }
 
+[conditional.'env_dev || env_local'.placeholders]
+custom_domain = { prompt = "Custom hostname for the dev Knative service, e.g. app.example.com (Knative only; ignored for Deployment)", type = "string", default = "" }
+network_policy_allow_all = { prompt = "Add an allow-all NetworkPolicy to the dev namespace (lifts default-deny policies)?", type = "bool", default = false }
+
 [conditional.'!use_default_scaling'.placeholders]
-# Scaling parameters (only prompted when use_default_scaling = false)
+# Base scaling parameters (only prompted when use_default_scaling = false)
 base_min_scale = { prompt = "Base minimum scale", type = "string" }
 base_max_scale = { prompt = "Base maximum scale", type = "string" }
 base_target = { prompt = "Base autoscaling target (concurrency)", type = "string" }
@@ -153,18 +165,24 @@ base_cpu_request = { prompt = "Base CPU request", type = "string" }
 base_cpu_limit = { prompt = "Base CPU limit", type = "string" }
 base_memory_request = { prompt = "Base memory request", type = "string" }
 base_memory_limit = { prompt = "Base memory limit", type = "string" }
+
+[conditional.'!use_default_scaling && (env_dev || env_local)'.placeholders]
 dev_min_scale = { prompt = "Dev minimum scale", type = "string" }
 dev_max_scale = { prompt = "Dev maximum scale", type = "string" }
 dev_cpu_request = { prompt = "Dev CPU request", type = "string" }
 dev_cpu_limit = { prompt = "Dev CPU limit", type = "string" }
 dev_memory_request = { prompt = "Dev memory request", type = "string" }
 dev_memory_limit = { prompt = "Dev memory limit", type = "string" }
+
+[conditional.'!use_default_scaling && env_staging'.placeholders]
 staging_min_scale = { prompt = "Staging minimum scale", type = "string" }
 staging_max_scale = { prompt = "Staging maximum scale", type = "string" }
 staging_cpu_request = { prompt = "Staging CPU request", type = "string" }
 staging_cpu_limit = { prompt = "Staging CPU limit", type = "string" }
 staging_memory_request = { prompt = "Staging memory request", type = "string" }
 staging_memory_limit = { prompt = "Staging memory limit", type = "string" }
+
+[conditional.'!use_default_scaling && env_prod'.placeholders]
 prod_min_scale = { prompt = "Prod minimum scale", type = "string" }
 prod_max_scale = { prompt = "Prod maximum scale", type = "string" }
 prod_cpu_request = { prompt = "Prod CPU request", type = "string" }
@@ -176,9 +194,6 @@ prod_memory_limit = { prompt = "Prod memory limit", type = "string" }
 # Standard Deployment workload values (only prompted when workload_type =
 # Deployment). Workload replicas replace Knative's min/max scale per env.
 workload_replicas = { prompt = "Deployment replicas (base)", type = "string", default = "2" }
-workload_replicas_dev = { prompt = "Deployment replicas (dev)", type = "string", default = "2" }
-workload_replicas_staging = { prompt = "Deployment replicas (staging)", type = "string", default = "2" }
-workload_replicas_prod = { prompt = "Deployment replicas (prod)", type = "string", default = "3" }
 workload_strategy_type = { prompt = "Deployment update strategy (Recreate stops the old pod before starting the new one; useful for single-replica/singleton deployments)", choices = ["RollingUpdate", "Recreate"], default = "RollingUpdate", type = "string" }
 workload_max_unavailable = { prompt = "Rolling update maxUnavailable (ignored for Recreate; integer or percentage, e.g. 0 or 25%)", type = "string", default = "0" }
 workload_max_surge = { prompt = "Rolling update maxSurge (ignored for Recreate; integer or percentage, e.g. 1 or 25%)", type = "string", default = "1" }
@@ -196,6 +211,59 @@ ingress_path = { prompt = "Ingress path", type = "string", default = "/" }
 ingress_path_type = { prompt = "Ingress path type", choices = ["Prefix", "Exact", "ImplementationSpecific"], default = "Prefix", type = "string" }
 ingress_tls_enabled = { prompt = "Enable TLS on the Ingress?", type = "bool", default = false }
 ingress_tls_secret_name = { prompt = "Ingress TLS secret name (empty = controller-managed certificate)", type = "string", default = "" }
+
+[conditional.'workload_type == "Deployment" && (env_dev || env_local)'.placeholders]
+workload_replicas_dev = { prompt = "Deployment replicas (dev)", type = "string", default = "2" }
+
+[conditional.'workload_type == "Deployment" && env_staging'.placeholders]
+workload_replicas_staging = { prompt = "Deployment replicas (staging)", type = "string", default = "2" }
+
+[conditional.'workload_type == "Deployment" && env_prod'.placeholders]
+workload_replicas_prod = { prompt = "Deployment replicas (prod)", type = "string", default = "3" }
+
+# Environment selection pruning. `env_local` implies dev, so dev's artifacts
+# are gated on `env_dev || env_local`. Shared base/chart assets and the Flux
+# GitRepository/image resources stay for every selection; a selection with no
+# deploy environment produces a base-only project with no Flux env wiring.
+[conditional.'!env_local']
+ignore = [
+  "deploy/dev",
+  "scripts/dev",
+  "docs/DEVELOPMENT.md",
+]
+
+[conditional.'!env_dev && !env_local']
+ignore = [
+  "deploy/overlays/dev",
+  "deploy/flux/config/dev",
+  "deploy/flux/kustomization-dev.yaml",
+]
+
+[conditional.'!env_staging']
+ignore = [
+  "deploy/overlays/staging",
+  "deploy/flux/config/staging",
+  "deploy/flux/kustomization-staging.yaml",
+]
+
+[conditional.'!env_prod']
+ignore = [
+  "deploy/overlays/prod",
+  "deploy/flux/config/prod",
+  "deploy/flux/kustomization-prod.yaml",
+]
+
+[conditional.'!env_local || !env_staging || !env_prod']
+# The template changelog documents template-wide features, including local and
+# environment paths, so omit it when any environment is disabled.
+ignore = [
+  "CHANGELOG.md",
+]
+
+[conditional.'!env_dev && !env_local && !env_staging && !env_prod']
+ignore = [
+  "deploy/flux/config",
+]
 
 [conditional.'workload_type == "Deployment"']
 # Knative-only artifacts the chart rejects or that target a Knative Service.
@@ -256,10 +324,14 @@ ignore = [
 [conditional.'event_source_kafka'.placeholders]
 kafka_topic = { prompt = "Kafka topic name", type = "string", default = "events" }
 kafka_consumer_group = { prompt = "Kafka consumer group", type = "string", default = "events-consumers" }
-kafka_bootstrap_servers_staging = { prompt = "Kafka bootstrap servers (staging)", type = "string", default = "kafka.staging.svc.cluster.local:9092" }
-kafka_bootstrap_servers_prod = { prompt = "Kafka bootstrap servers (prod)", type = "string", default = "kafka.prod.svc.cluster.local:9092" }
 kafka_managed_cluster = { prompt = "Self-deploy a chart-managed Kafka cluster and Kafka Broker (requires the operator for the chosen provider; Kind local-up falls back to the local broker)?", type = "bool", default = false }
 kafka_managed_provider = { prompt = "Managed Kafka provider (redpanda or strimzi)", type = "string", default = "redpanda" }
+
+[conditional.'event_source_kafka && env_staging'.placeholders]
+kafka_bootstrap_servers_staging = { prompt = "Kafka bootstrap servers (staging)", type = "string", default = "kafka.staging.svc.cluster.local:9092" }
+
+[conditional.'event_source_kafka && env_prod'.placeholders]
+kafka_bootstrap_servers_prod = { prompt = "Kafka bootstrap servers (prod)", type = "string", default = "kafka.prod.svc.cluster.local:9092" }
 
 [conditional.'event_source_kafka && kafka_managed_cluster'.placeholders]
 # StorageClass for the managed Redpanda brokers' PVCs.
@@ -372,22 +444,28 @@ ignore = [
 [conditional.'feature_postgres'.placeholders]
 postgres_version = { prompt = "PostgreSQL version", type = "string", default = "18" }
 postgres_pooler = { prompt = "Enable PgBouncer connection pooler (CNPG Pooler)?", type = "bool", default = true }
-postgres_pooler_instances_dev = { prompt = "Dev PgBouncer pooler instances", type = "string", default = "1" }
-postgres_pooler_instances_staging = { prompt = "Staging PgBouncer pooler instances", type = "string", default = "2" }
-postgres_pooler_instances_prod = { prompt = "Prod PgBouncer pooler instances", type = "string", default = "4" }
-postgres_instances_dev = { prompt = "Dev PostgreSQL replicas", type = "string", default = "1" }
-postgres_instances_staging = { prompt = "Staging PostgreSQL replicas", type = "string", default = "2" }
-postgres_instances_prod = { prompt = "Prod PostgreSQL replicas", type = "string", default = "3" }
 postgres_storage_class = { prompt = "StorageClass for PostgreSQL PVCs", type = "string", default = "standard" }
 backup_schedule = { prompt = "Backup schedule (cron expression)", type = "string", default = "0 2 * * *" }
-backup_retention_dev = { prompt = "Dev backup retention (days)", type = "string", default = "7" }
-backup_retention_staging = { prompt = "Staging backup retention (days)", type = "string", default = "14" }
-backup_retention_prod = { prompt = "Prod backup retention (days)", type = "string", default = "30" }
 barman_plugin_installed = { prompt = "Skip installing the Barman Cloud plugin (it is already installed on your cluster)?", type = "bool", default = false }
+
+[conditional.'feature_postgres && (env_dev || env_local)'.placeholders]
+postgres_pooler_instances_dev = { prompt = "Dev PgBouncer pooler instances", type = "string", default = "1" }
+postgres_instances_dev = { prompt = "Dev PostgreSQL replicas", type = "string", default = "1" }
+backup_retention_dev = { prompt = "Dev backup retention (days)", type = "string", default = "7" }
 # Ceph RGW endpoints per environment — referenced only by the postgres path in
 # the per-env overlays (the ObjectStore endpointURL patch).
 ceph_rgw_endpoint_dev = { prompt = "Ceph RGW endpoint URL (dev)", type = "string", default = "http://rook-ceph-rgw-ceph-objectstore.rook-ceph.svc:80" }
+
+[conditional.'feature_postgres && env_staging'.placeholders]
+postgres_pooler_instances_staging = { prompt = "Staging PgBouncer pooler instances", type = "string", default = "2" }
+postgres_instances_staging = { prompt = "Staging PostgreSQL replicas", type = "string", default = "2" }
+backup_retention_staging = { prompt = "Staging backup retention (days)", type = "string", default = "14" }
 ceph_rgw_endpoint_staging = { prompt = "Ceph RGW endpoint URL (staging)", type = "string", default = "https://rook-ceph-rgw-ceph-objectstore.rook-ceph.svc:443" }
+
+[conditional.'feature_postgres && env_prod'.placeholders]
+postgres_pooler_instances_prod = { prompt = "Prod PgBouncer pooler instances", type = "string", default = "4" }
+postgres_instances_prod = { prompt = "Prod PostgreSQL replicas", type = "string", default = "3" }
+backup_retention_prod = { prompt = "Prod backup retention (days)", type = "string", default = "30" }
 ceph_rgw_endpoint_prod = { prompt = "Ceph RGW endpoint URL (prod)", type = "string", default = "https://rook-ceph-rgw-ceph-objectstore.rook-ceph.svc:443" }
 
 [conditional.'feature_s3 || feature_postgres'.placeholders]
@@ -440,10 +518,6 @@ ignore = [
 canary_success_rate_threshold = { prompt = "Minimum HTTP success rate % for canary promotion", type = "string", default = "99" }
 # Maximum p99 latency in milliseconds to allow canary promotion (rollback if above this)
 canary_latency_threshold_ms = { prompt = "Maximum p99 latency in ms for canary promotion", type = "string", default = "500" }
-# Prometheus URL for the custom MetricTemplate gate in staging (overlay patch)
-flagger_prometheus_url_staging = { prompt = "Prometheus URL for staging canary metric gates", type = "string", default = "http://prometheus.observability.svc.cluster.local:9090" }
-# Prometheus URL for the custom MetricTemplate gate in prod (overlay patch)
-flagger_prometheus_url_prod = { prompt = "Prometheus URL for prod canary metric gates", type = "string", default = "http://prometheus.observability.svc.cluster.local:9090" }
 # Prometheus URL for the Flagger operator's built-in metric checks (cluster-wide install)
 flagger_operator_metrics_server = { prompt = "Prometheus URL for the Flagger operator metrics server", type = "string", default = "http://prometheus.observability.svc.cluster.local:9090" }
 # k6 load-tester webhook target (flagger.loadTester.* chart values). The
@@ -458,6 +532,14 @@ flagger_load_test_smoke_path = { prompt = "Canary smoke-test path (k6 pre-rollou
 flagger_load_test_path = { prompt = "Canary load-test path (k6 rollout)", type = "string", default = "/health/live" }
 flagger_load_test_smoke_timeout = { prompt = "Canary smoke-test webhook timeout (Go duration)", type = "string", default = "1m" }
 flagger_load_test_timeout = { prompt = "Canary load-test webhook timeout (Go duration)", type = "string", default = "5m" }
+
+[conditional.'feature_flagger && env_staging'.placeholders]
+# Prometheus URL for the custom MetricTemplate gate in staging (overlay patch)
+flagger_prometheus_url_staging = { prompt = "Prometheus URL for staging canary metric gates", type = "string", default = "http://prometheus.observability.svc.cluster.local:9090" }
+
+[conditional.'feature_flagger && env_prod'.placeholders]
+# Prometheus URL for the custom MetricTemplate gate in prod (overlay patch)
+flagger_prometheus_url_prod = { prompt = "Prometheus URL for prod canary metric gates", type = "string", default = "http://prometheus.observability.svc.cluster.local:9090" }
 
 [conditional.'!feature_flagger']
 ignore = [
@@ -511,11 +593,18 @@ ignore = [
   "deploy/flux/image-repository.yaml",
 ]
 
-[conditional.'feature_cluster_smoke'.placeholders]
+[conditional.'feature_cluster_smoke && (env_dev || env_local || env_staging || env_prod)'.placeholders]
 # Environment (overlay + GitHub environment) verified by the smoke workflow.
-smoke_environment = { prompt = "Environment to verify after CI (dev, staging, prod)", type = "string", default = "staging" }
+smoke_environment = { prompt = "Environment to verify after CI (dev, staging, prod; must be enabled)", choices = ["dev", "staging", "prod"], default = "staging", type = "string" }
 
-[conditional.'!feature_cluster_smoke']
+[conditional.'feature_cluster_smoke && !env_dev && !env_local && !env_staging && !env_prod']
+ignore = [
+  ".github/workflows/smoke-deploy.yaml",
+]
+
+[conditional.'!feature_cluster_smoke || (smoke_environment == "dev" && !env_dev && !env_local) || (smoke_environment == "staging" && !env_staging) || (smoke_environment == "prod" && !env_prod)']
+# Omit the smoke workflow when disabled or when the selected smoke environment
+# is not generated (avoids a workflow pointing at a missing overlay).
 ignore = [
   ".github/workflows/smoke-deploy.yaml",
 ]

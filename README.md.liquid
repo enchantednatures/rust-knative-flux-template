@@ -74,15 +74,16 @@ A production-ready Rust microservice for {% if workload_type == "Deployment" %}l
 | Tool | Version | Needed for |
 |------|---------|------------|
 | Rust | 1.94+ (toolchain pinned in `rust-toolchain.toml`) | build, test |
-| Docker | 24+ | image builds, local Kind cluster |
-| kind | 0.20+ | `make local-up` |
+| Docker | 24+ | image builds{% if env_local %}, local Kind cluster{% endif %} |
+{% if env_local %}| kind | 0.20+ | `make local-up` |
+{% endif %}
 | kubectl | 1.28+ | local cluster, deployments |
 | helm | 3.14+ | chart rendering |
 {%- if feature_kyverno_guardrails %}
 | Kyverno | 1.16+ (1.17+ for `policies.kyverno.io/v1`) | scaling guardrails |
 {%- endif %}
 | kustomize | 5.4+ | overlay rendering |
-| Flux CLI | 2.3+ | `make bootstrap` / `make deploy` (real clusters) |
+| Flux CLI | 2.3+ | {% if env_dev or env_local or env_staging or env_prod %}`make bootstrap` / `make deploy` (real clusters){% else %}Flux bootstrapping on a real cluster (see `docs/ENVIRONMENTS.md`){% endif %} |
 | cargo-generate | 0.25.1 pinned (minimum 0.23.14) | `make template-update`, `make add-service` |
 
 `make template-update` and `make add-service` use `cargo-generate`. Install the
@@ -110,6 +111,7 @@ git repository, pinned to the `v0.1.2` tag. No registry token is needed; see
 Knative Serving 1.12+ is required for the default Knative workload. Deployment
 mode does not need Knative.
 
+{% if env_local %}
 ## Local Development (Kind)
 
 The local environment is a Kind cluster with a local container registry{% if workload_type == "Knative" %},
@@ -159,10 +161,22 @@ export APP__REDIS__URL=redis://localhost:6379
 cargo run
 ```
 
+{% else %}
+## Local Development
+
+The local Kind development environment was disabled for this project
+(`env_local = false`). Run the binary directly with `cargo run`, or use the
+generated container image and deployment environment.
+{% endif %}
+
 ## Deploying to a Cluster
 
+{% if env_dev or env_local or env_staging or env_prod %}
 Deployment is GitOps-only: Flux is the single deployer, and CI never applies
-manifests. The overlays are `deploy/overlays/{dev,staging,prod}`.
+manifests. Generated environment overlays live under `deploy/overlays/`; the
+enabled environments are recorded in `.cargo-generate/values.toml`. See
+[docs/ENVIRONMENTS.md](docs/ENVIRONMENTS.md) for the `env_local`, `env_dev`,
+`env_staging`, and `env_prod` toggles and how to add an omitted environment.
 
 New to a generated project? Follow the [First Release Guide](docs/FIRST_RELEASE.md)
 for the complete flow: push `{{ default_branch }}` so CI builds the first-service
@@ -170,12 +184,13 @@ image, push a `v0.1.0` tag so the Release workflow publishes images for the firs
 service and every added service, verify the tags exist, then bootstrap Flux.
 Added-service images do not exist until a `v*` tag is pushed.
 
+{% if env_staging %}{% assign example_env = "staging" %}{% elsif env_prod %}{% assign example_env = "prod" %}{% else %}{% assign example_env = "dev" %}{% endif %}
 ```bash
 # First run only: apply the Flux GitRepository + Kustomizations for an env
-make bootstrap dev
+make bootstrap {{ example_env }}
 
 # Commit, push, and (re)apply the Flux Kustomization for an env
-make deploy staging
+make deploy {{ example_env }}
 ```
 
 `make deploy` commits the working tree, pushes, and re-applies the Flux
@@ -183,6 +198,13 @@ GitRepository and Kustomizations for the environment (the same apply as
 `make bootstrap <env>`, a no-op after the first run). `KUBECONFIG` selects the
 target cluster; if unset, `CLUSTER_KUBECONFIG` is used (default
 `~/.kube/config`).
+{% else %}
+This project was generated without a deploy environment (`env_dev`,
+`env_staging`, and `env_prod` are all `false`), so it is a base-only project:
+`deploy/base` and `deploy/chart` are shared assets, and no environment overlays
+or Flux Kustomizations are rendered. Add an environment by regenerating or
+following `docs/ENVIRONMENTS.md`.
+{% endif %}
 
 For private repositories, create the Flux SSH deploy-key Secret once:
 
@@ -199,9 +221,9 @@ or another process already manages the namespace, regenerate with
 resources still target `{{ target_namespace }}`.{% else %}This project was
 generated with `manage_namespace = false`, so no `Namespace` resource (and no
 namespace labels or annotations) is rendered; pre-create `{{ target_namespace }}`
-and let your cluster own its metadata.{% endif %} The local Kind workflow
-(`make local-up` / `make dev-restart`) creates `{{ target_namespace }}` on demand
-if it is missing.
+and let your cluster own its metadata.{% endif %}{% if env_local %} The local
+Kind workflow (`make local-up` / `make dev-restart`) creates
+`{{ target_namespace }}` on demand if it is missing.{% endif %}
 
 {% if workload_type == "Deployment" %}
 ### Long-Running Workload
@@ -228,11 +250,13 @@ The CloudNativePG operator is installed cluster-wide by Flux
 auto-generated `<cluster>-app` Secret; the CA is mounted at
 `/etc/secrets/pg-ca/ca.crt`.
 
+{% if env_local %}
 ```bash
 make dev-postgres-status      # cluster health and ready instances
 make dev-postgres-psql        # psql into the primary (db/user: app)
 make dev-postgres-port-forward
 ```
+{% endif %}
 
 Backups use the S3 bucket provisioned by the `ObjectBucketClaim` in the release
 namespace; see `docs/POSTGRES.md` and `docs/POSTGRES_BACKUP_RESTORE.md`.
@@ -245,9 +269,9 @@ Deployed environments do not take S3 credentials from Git: the HelmRelease
 declares an `ObjectBucketClaim`, the cluster bucket provisioner (Ceph RGW)
 creates the bucket, and the app reads credentials from the
 `{{ project_name | replace: "_", "-" }}-app-data` Secret plus the endpoint and
-bucket name from the same-named ConfigMap. Local Kind has no provisioner, so
-`deploy/dev/app-overlay` points the app at the in-cluster RustFS instance, whose
-init Job creates the same Secret/ConfigMap.
+bucket name from the same-named ConfigMap.{% if env_local %} Local Kind has no
+provisioner, so `deploy/dev/app-overlay` points the app at the in-cluster RustFS
+instance, whose init Job creates the same Secret/ConfigMap.{% endif %}
 
 See `docs/STORAGE.md` for the full contract and the external-S3 escape hatch.
 {% endif %}
@@ -317,18 +341,18 @@ notifications are not supported yet. For lag and broker health, use the stock
 Strimzi or Redpanda dashboards backed by the provider's built-in metrics
 exports; the app dashboard only adds consumed events per queue.
 
-Kind does not run Rook/RGW or the managed Kafka operator, so `make local-up`
-does not exercise this path; `deploy/dev/app-overlay` removes the bucket claims
-and every `s3-events-<event>` source.
+{% if env_local %}Kind does not run Rook/RGW or the managed Kafka operator, so
+`make local-up` does not exercise this path; `deploy/dev/app-overlay` removes
+the bucket claims and every `s3-events-<event>` source.{% endif %}
 {% endif %}
 
-Kind has no Redpanda operator, so `deploy/dev/app-overlay` reverts managed mode
-to the local Kafka StatefulSet (`kafka.kafka.svc.cluster.local:9092`) for
-`make local-up`.
+{% if env_local %}Kind has no Redpanda operator, so `deploy/dev/app-overlay`
+reverts managed mode to the local Kafka StatefulSet
+(`kafka.kafka.svc.cluster.local:9092`) for `make local-up`.{% endif %}
 {% else %}
 The KafkaSource and DLQ handler are deployed with the application. Topic,
 consumer group, and bootstrap servers are generation-time values; per-environment
-broker overrides live in the staging/prod overlay patches.
+broker overrides live in the enabled environment overlay patches.
 {% endif %}
 
 See `docs/KAFKA_EVENTING.md`.
@@ -357,8 +381,8 @@ The chart renders `NamespacedValidatingPolicy` resources for Knative
 autoscaling annotations, CNPG instance counts, and Dragonfly replicas/PDB.
 `kyverno_scaling_enforcement` is `{{ kyverno_scaling_enforcement }}` and the
 policy `apiVersion` is `{{ kyverno_scaling_api_version }}`; Kyverno >= 1.16 is
-required (`v1` needs >= 1.17). `make local-up` installs Kyverno into Kind, and
-`make dev-kyverno` installs it on an existing local cluster. See
+required (`v1` needs >= 1.17).{% if env_local %} `make local-up` installs Kyverno
+into Kind, and `make dev-kyverno` installs it on an existing local cluster.{% endif %} See
 `docs/KYVERNO_GUARDRAILS.md` for the Audit vs Deny trade-off and verification
 commands.
 {% endif %}
@@ -451,13 +475,14 @@ troubleshooting.
 ├── deploy/
 │   ├── base/               # Flux HelmRelease + Kustomize base
 │   ├── chart/              # Local Helm chart wrapping the ksvc chart
-│   ├── overlays/           # dev / staging / prod patches
+│   ├── overlays/           # Enabled environment patches
 │   ├── components/         # Optional Kustomize components
 │   ├── flux/               # Flux Kustomizations, per-env feature wiring
 │   ├── infrastructure/     # Cluster-wide operators (Flux-managed)
-│   └── dev/                # Imperative local-dev manifests (Kind only)
-│
-├── scripts/dev/            # Local Kind lifecycle scripts
+{% if env_local %}│   └── dev/                # Imperative local-dev manifests (Kind only)
+{% endif %}│
+{% if env_local %}├── scripts/dev/            # Local Kind lifecycle scripts
+{% endif %}
 ├── terraform/              # Optional self-managed bucket module
 ├── tests/                  # Unit and integration test targets
 ├── Cargo.toml
@@ -491,14 +516,15 @@ uses the `APP__` prefix with `__` as the separator, e.g.
 
 Redis is enabled (`feature_redis=true`). The app reads `APP__REDIS__URL` from
 the `<project>-secrets` Secret (`redis-url` key), connects at startup, and
-includes a Redis PING in `/health/ready`. Local Kind starts Redis via
-`make local-up`.
+includes a Redis PING in `/health/ready`.{% if env_local %} Local Kind starts
+Redis via `make local-up`.{% endif %}
 {% else %}
 ### Redis (disabled)
 
 Redis is disabled (`feature_redis=false`): no Redis Secret or environment
-variable is rendered, `/health/ready` skips the Redis check, and the local Kind
-environment does not deploy Redis. Regenerate with `feature_redis=true` to opt in.
+variable is rendered and `/health/ready` skips the Redis check.{% if env_local %}
+The local Kind environment does not deploy Redis.{% endif %} Regenerate with
+`feature_redis=true` to opt in.
 {% endif %}
 
 {% if feature_postgres %}
@@ -647,9 +673,9 @@ See `docs/MONITORING.md` and `docs/RUNBOOKS.md`.
 ## Troubleshooting
 
 ```bash
-make dev-status                          # cluster and service status
+{% if env_local %}make dev-status                          # cluster and service status
 make dev-logs                            # application logs
-{% if workload_type == "Deployment" %}
+{% endif %}{% if workload_type == "Deployment" %}
 kubectl get deployment,service,pdb -n {{ target_namespace }}
 kubectl describe deployment {{ project_name | replace: "_", "-" }} -n {{ target_namespace }}
 {% else %}

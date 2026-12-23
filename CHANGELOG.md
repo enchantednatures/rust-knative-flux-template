@@ -10,6 +10,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Richer HTTP Prometheus metrics (#128): the shared metrics middleware now
+  records `http_requests_total` and the `http_request_duration_seconds`
+  histogram with a bounded `route` label taken from axum's `MatchedPath` route
+  template (for example `/api/v1/items/{key}`), never the raw request path.
+  Unmatched requests use the fixed `unmatched` route value. Added the
+  `http_requests_in_flight` gauge by route (RAII-decremented on completion or
+  cancellation), documented ready-to-paste per-route PromQL and explicit
+  histogram buckets, and updated the service/dataflow templates to share the
+  middleware. Streaming responses record timing/in-flight through response
+  headers; open SSE connections remain tracked by `stream_connections_active`.
+  The health test asserts the Prometheus exposition format, buckets, route
+  templates, and that raw paths never leak into labels.
 - Flagger canaries now use the ksvc chart's `services.app.flagger` block
   instead of a standalone `Canary` manifest, with generate-time prompts for
   `flagger.loadTester.{namespace,serviceName,scheme,port,path}` and

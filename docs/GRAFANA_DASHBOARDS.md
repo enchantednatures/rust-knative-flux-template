@@ -50,8 +50,12 @@ stack's provider folder is `Apps` as well.
 
 ## Local development
 
+{% if env_local %}
 `make local-up` deploys `deploy/dev/observability`, which includes Grafana when
+{% endif %}
+{% if env_local %}
 the feature is on. `make dev-forward` forwards it:
+{% endif %}
 
 - Grafana: http://localhost:3000 (`admin` / `admin`)
 - Prometheus: http://localhost:9090
@@ -61,7 +65,9 @@ The dev Grafana uses the same k8s-sidecar contract as kube-prometheus-stack, so
 a dashboard that appears locally will also be discovered by a production
 sidecar with the same label.
 
+{% if env_local %}
 `make dev-observability` redeploys only the stack.
+{% endif %}
 
 ## Production wiring
 
@@ -134,8 +140,9 @@ The full metric contract:
 
 | Metric | Type | Labels | Emitted when |
 |---|---|---|---|
-| `http_requests_total` | counter | `service`, `status` | always |
-| `http_request_duration_seconds` | histogram | `service`, `status` | always |
+| `http_requests_total` | counter | `service`, `status`, `route` | always |
+| `http_request_duration_seconds` | histogram | `service`, `status`, `route` | always |
+| `http_requests_in_flight` | gauge | `service`, `route` | always |
 | `app_info` | counter | `service` | always |
 | `kafka_events_published_total` | counter | `service`, `topic` | `feature_kafka` |
 | `kafka_events_failed_total` | counter | `service`, `topic`, `error_type` | `feature_kafka` |
@@ -150,10 +157,14 @@ The full metric contract:
 Rust crate name (`env!("CARGO_PKG_NAME")`), so it uses underscores even though
 the Kubernetes name uses hyphens. Keep that in mind when writing saved queries.
 
-The `status` label on HTTP metrics is set by the metrics middleware in
-`src/routes.rs` (and `service-template/src/routes.rs` for services added with
-`make add-service`). The latency histogram is a true Prometheus histogram
-because `init_metrics` configures buckets explicitly.
+The `status` and `route` labels on HTTP metrics are set by the shared metrics
+middleware in `crates/service-core/src/middleware.rs` (used by the root service,
+`service-template`, and `dataflow-template`). `route` is the matched axum route
+template (for example `/api/v1/items/{key}`), with unmatched requests mapped to
+the fixed value `unmatched`; raw paths are never labelled. The latency histogram
+is a true Prometheus histogram because `init_metrics` configures explicit
+buckets. Aggregate panels still work unchanged; add `by (route)` to split a
+panel per route without unbounded cardinality.
 
 ## Customizing
 
@@ -186,7 +197,9 @@ the `service` variable can distinguish them.
 Render the overlay and parse the dashboard JSON before committing:
 
 ```bash
+{% if env_dev or env_local %}
 kubectl kustomize deploy/overlays/dev > /tmp/dev-overlay.yaml
+{% endif %}
 yq eval 'select(.kind == "ConfigMap" and .metadata.labels.grafana_dashboard == "1") | .data' \
   /tmp/dev-overlay.yaml > /tmp/dashboard-data.yaml
 yq eval 'to_entries | .[0].value' /tmp/dashboard-data.yaml | jq empty

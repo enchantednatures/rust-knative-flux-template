@@ -3271,3 +3271,36 @@ jobs:
           docker logs rustfs || true
         shell: bash
 
+
+  environment-selection:
+    name: Environment Selection Render
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+
+      - name: Install pinned cargo-generate
+        run: |
+          ./scripts/install-cargo-generate.sh
+          ./scripts/check-cargo-generate-version.sh
+        shell: bash
+
+      - name: Install yq
+        run: |
+          if ! command -v yq >/dev/null 2>&1; then
+            sudo curl -sSLo /usr/local/bin/yq \
+              https://github.com/mikefarah/yq/releases/download/v4.44.3/yq_linux_amd64
+            sudo chmod +x /usr/local/bin/yq
+          fi
+          yq --version
+        shell: bash
+
+      - name: Render environment combinations and check references
+        run: bash scripts/test-environment-selection.sh
+        shell: bash

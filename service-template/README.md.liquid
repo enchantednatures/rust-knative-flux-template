@@ -92,8 +92,9 @@ This service owns its complete deploy subtree under
   the `{% if service_account_api_group == "" %}core{% else %}{{ service_account_api_group }}{% endif %}` API group. The
   HelmRelease attaches the ServiceAccount to the chart-rendered workload.
 {%- endif %}
-- `overlays/{dev,staging,prod}` - per-environment namespace, scaling/replicas,
-  resources, and environment values.
+- Enabled environment overlays - per-environment namespace, scaling/replicas,
+  resources, and environment values (`env_local`/`env_dev`/`env_staging`/`env_prod`
+  are recorded in the project snapshot).
 {%- if enable_image_updates %}
 - `flux/` - per-service `ImageRepository`/`ImagePolicy` objects in
   `flux-system`; the project's shared `ImageUpdateAutomation` remains the only
@@ -105,10 +106,10 @@ This service owns its complete deploy subtree under
 {% if workload_deployment %}
 This service renders a plain Kubernetes `Deployment` plus a core `Service` and
 {% if effective_pdb_enabled and workload_pdb_enabled %}a `PodDisruptionBudget`{% else %}no `PodDisruptionBudget`{% endif %}
-for multi-replica environments (the dev overlay runs one replica and disables the PDB automatically when enabled). Select
+for multi-replica environments (single-replica env overlays disable the PDB automatically when enabled). Select
 `workload_strategy_type = "Recreate"` for a single-replica Recreate rollout; the
 HelmRelease postRenderer replaces the chart's RollingUpdate strategy. Replicas are
-{% if replicas != "" %}`{{ replicas }}` in every environment{% else %}per-environment values from the overlays (dev 1, staging 2, prod 3){% endif %}.
+{% if replicas != "" %}`{{ replicas }}` in every environment{% else %}per-environment values from the enabled overlays{% endif %}.
 It emits no Knative Service, no `autoscaling.knative.dev` annotations, and no HPA.
 Exposure follows `services.app.service.type` (`ClusterIP` by default; `NodePort`
 and `LoadBalancer` are supported by the chart) - there is no Knative URL/ingress.

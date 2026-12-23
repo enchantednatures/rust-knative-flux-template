@@ -43,6 +43,14 @@ project_slug = { prompt = "Platform project slug", type = "string", default = "e
 image_registry = { prompt = "Container image registry", type = "string", default = "ghcr.io" }
 github_org = { prompt = "GitHub organization or username", type = "string", default = "your-org" }
 
+# ── Environment selection (inherited from the platform snapshot) ─────────
+# Mirrors the root project's env_* toggles so disabled environments are
+# pruned from the added service's deploy subtree and its snapshot.
+env_local = { prompt = "Generate local Kind development environment?", type = "bool", default = true }
+env_dev = { prompt = "Generate the dev environment?", type = "bool", default = true }
+env_staging = { prompt = "Generate the staging environment?", type = "bool", default = true }
+env_prod = { prompt = "Generate the prod environment?", type = "bool", default = true }
+
 # ── Feature toggles ───────────────────────────────────────────────────────
 # Booleans (never an enum picker) because cargo-generate 0.23.x cannot evaluate
 # array variables in conditional expressions.
@@ -83,8 +91,6 @@ service_account = { prompt = "ServiceAccount name for the workload (empty = none
 
 # ── Per-environment targets ───────────────────────────────────────────────
 target_namespace_dev = { prompt = "Target namespace (dev)", type = "string", default = "default" }
-target_namespace_staging = { prompt = "Target namespace (staging)", type = "string", default = "default" }
-target_namespace_prod = { prompt = "Target namespace (prod)", type = "string", default = "default" }
 
 # ── Existing infrastructure (reused, never re-provisioned) ────────────────
 pg_cluster = { prompt = "Existing CNPG Cluster name", type = "string", default = "example-app-postgres" }
@@ -95,9 +101,7 @@ pg_pooler_host = { prompt = "PgBouncer pooler host (empty = no pooler)", type = 
 redis_url = { prompt = "Redis URL used by the dev overlay", type = "string", default = "redis://redis.default.svc.cluster.local:6379" }
 otel_endpoint = { prompt = "OpenTelemetry OTLP endpoint", type = "string", default = "http://otel-collector.observability.svc.cluster.local:4317" }
 
-kafka_bootstrap_servers = { prompt = "Kafka bootstrap servers (dev)", type = "string", default = "kafka.kafka.svc.cluster.local:9092" }
-kafka_bootstrap_servers_staging = { prompt = "Kafka bootstrap servers (staging)", type = "string", default = "kafka.staging.svc.cluster.local:9092" }
-kafka_bootstrap_servers_prod = { prompt = "Kafka bootstrap servers (prod)", type = "string", default = "kafka.prod.svc.cluster.local:9092" }
+kafka_bootstrap_servers = { prompt = "Kafka bootstrap servers (dev/base)", type = "string", default = "kafka.kafka.svc.cluster.local:9092" }
 kafka_topic = { prompt = "Kafka topic for this service (defaults to <slug>-events when the wrapper renders)", type = "string", default = "events" }
 kafka_consumer_group = { prompt = "Kafka consumer group for this service", type = "string", default = "events-consumers" }
 kafka_source_topic = { prompt = "Kafka topic consumed by the Knative KafkaSource (empty = kafka_topic)", type = "string", default = "" }
@@ -107,6 +111,14 @@ kafka_source_topic = { prompt = "Kafka topic consumed by the Knative KafkaSource
 # addresses are only used by the platform's custom MetricTemplate gate.
 canary_success_rate_threshold = { prompt = "Minimum HTTP success rate % for canary promotion", type = "string", default = "99" }
 canary_latency_threshold_ms = { prompt = "Maximum p99 latency in ms for canary promotion", type = "string", default = "500" }
+
+[conditional.'env_staging'.placeholders]
+target_namespace_staging = { prompt = "Target namespace (staging)", type = "string", default = "default" }
+kafka_bootstrap_servers_staging = { prompt = "Kafka bootstrap servers (staging)", type = "string", default = "kafka.staging.svc.cluster.local:9092" }
+
+[conditional.'env_prod'.placeholders]
+target_namespace_prod = { prompt = "Target namespace (prod)", type = "string", default = "default" }
+kafka_bootstrap_servers_prod = { prompt = "Kafka bootstrap servers (prod)", type = "string", default = "kafka.prod.svc.cluster.local:9092" }
 
 # ── Conditional file pruning ──────────────────────────────────────────────
 # Paths are relative to this sub-template. Entries for files that a later
@@ -183,3 +195,14 @@ ignore = [
   "deploy/base/serviceaccount.yaml",
   "deploy/base/serviceaccount.yaml.liquid",
 ]
+
+# Environment selection: omit overlays for disabled environments (local
+# implies dev, matching the root template).
+[conditional.'!env_dev && !env_local']
+ignore = ["deploy/overlays/dev"]
+
+[conditional.'!env_staging']
+ignore = ["deploy/overlays/staging"]
+
+[conditional.'!env_prod']
+ignore = ["deploy/overlays/prod"]

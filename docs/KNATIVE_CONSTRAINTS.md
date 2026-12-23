@@ -13,7 +13,9 @@ yq eval '.spec.values' deploy/base/helmrelease.yaml > /tmp/values.yaml
 helm template my-service deploy/chart -f /tmp/values.yaml -n default > /tmp/rendered.yaml
 
 # Overlay render (HelmRelease + Flux wiring)
+{% if env_dev or env_local %}
 kubectl kustomize deploy/overlays/dev > /tmp/overlay.yaml
+{% endif %}
 ```
 
 Flux's source-controller builds this local chart and resolves the OCI
@@ -125,7 +127,9 @@ Dev overlays should **not** specify a namespace to allow flexibility for E2E tes
 
 **Good:**
 ```yaml
+{% if env_dev or env_local %}
 # examples/deploy/overlays/dev/kustomization.yaml
+{% endif %}
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 
@@ -145,7 +149,9 @@ the namespace "test-app"
 Always specify namespaces for production overlays.
 
 ```yaml
+{% if env_prod %}
 # examples/deploy/overlays/prod/kustomization.yaml
+{% endif %}
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 
@@ -340,7 +346,9 @@ error: trouble configuring builtin PatchTransformer
 ```bash
 helm dependency build deploy/chart
 helm template my-service deploy/chart -f <(yq eval '.spec.values' deploy/base/helmrelease.yaml) -n default
+{% if env_dev or env_local %}
 kubectl kustomize deploy/overlays/dev
+{% endif %}
 ```
 
 ---

@@ -206,10 +206,10 @@ jobs:
             ~/.cargo/git
           key: {% raw %}${{ steps.cargo-cache.outputs.cache-primary-key }}{% endraw %}
 
-  {% if feature_flagger %}
+  {% if feature_flagger and workload_type == "Knative" %}{% if env_staging or env_prod %}
   # ==========================================================================
   # Manifest Validation - overlays must reference the configured Prometheus
-  # per environment (see docs/FLAGGER.md "Prerequisites")
+  # per enabled environment (see docs/FLAGGER.md "Prerequisites")
   # ==========================================================================
   manifests:
     name: Validate manifests
@@ -220,11 +220,15 @@ jobs:
       - name: Verify per-env canary gate addresses in overlays
         run: |
           set -euo pipefail
+          {% if env_staging %}
           grep -Fq "{{ flagger_prometheus_url_staging }}" deploy/overlays/staging/kustomization.yaml \
             || { echo "staging overlay does not reference the configured staging Prometheus"; exit 1; }
+          {% endif %}
+          {% if env_prod %}
           grep -Fq "{{ flagger_prometheus_url_prod }}" deploy/overlays/prod/kustomization.yaml \
             || { echo "prod overlay does not reference the configured prod Prometheus"; exit 1; }
-  {% endif %}
+          {% endif %}
+  {% endif %}{% endif %}
 
   # ==========================================================================
   # Build & Push Docker Image

@@ -134,11 +134,14 @@ docker tag {{ project_name }}:latest {{ image_registry }}/{{ github_org }}/{{ pr
 docker push {{ image_registry }}/{{ github_org }}/{{ project_name }}:v1.0.0
 ```
 
+{% if env_local %}
 ### 2. Test with Kind Development Environment
 
 ```bash
 # Start development environment
+{% if env_local %}
 make local-up
+{% endif %}
 
 # Verify health
 curl http://localhost:8080/health/live
@@ -154,18 +157,29 @@ curl http://localhost:8080/metrics
 {% endif %}
 
 # View logs
+{% if env_local %}
 make dev-logs
+{% endif %}
 ```
 
 ### 3. Run Integration Tests
 
 ```bash
 # Start development environment
+{% if env_local %}
 make local-up
+{% endif %}
 
 # Run tests
 cargo test -- --ignored --nocapture
 ```
+{% else %}
+### 2. Run Integration Tests
+
+```bash
+cargo test
+```
+{% endif %}
 
 ---
 
@@ -320,6 +334,7 @@ your-repo/
 │       └── image-repository.yaml
 ```
 
+{% if env_dev or env_local or env_staging or env_prod %}
 ### One-command deploy (`make deploy`)
 
 After generating and pushing the repository:
@@ -329,23 +344,34 @@ After generating and pushing the repository:
 KUBECONFIG=/path/to/kubeconfig make git-auth
 
 # Commit the working tree, push, and (re)apply the Flux bootstrap for an env
-KUBECONFIG=/path/to/kubeconfig make deploy dev
+KUBECONFIG=/path/to/kubeconfig make deploy {% if env_staging %}staging{% elsif env_prod %}prod{% else %}dev{% endif %}
 ```
 
-`make deploy <env>` (env: dev, staging, prod) commits any pending changes, pushes, then applies the GitRepository + Kustomizations for that environment — the apply is a no-op after the first run, so day-to-day it is "commit + push + reconcile". Flux then reconciles `deploy/overlays/<env>`.
+`make deploy <env>` commits any pending changes, pushes, then applies the GitRepository + Kustomizations for that environment — the apply is a no-op after the first run, so day-to-day it is "commit + push + reconcile". Flux then reconciles `deploy/overlays/<env>`. Enabled environments are listed in `.cargo-generate/values.toml`.
+{% else %}
+### Base-only project
+
+This project was generated without a deploy environment. `deploy/base` and
+`deploy/chart` remain shared assets; apply them with Flux after adding an
+overlay as described in `docs/ENVIRONMENTS.md`.
+{% endif %}
 
 Generation knobs that shape this flow:
 
 | Prompt | Effect |
 |---|---|
 | `git_auth_secret` | GitRepository pulls over SSH with a `secretRef`; empty keeps public HTTPS |
-| `image_pull_secret` | Adds `imagePullSecrets` to the app image; create the encrypted Secret from `deploy/overlays/dev/image-pull-secret.sops.yaml.example` |
-| `custom_domain` | Adds a `ClusterDomainClaim` + `DomainMapping` (dev overlay) for the given hostname |
+{% if env_dev or env_local %}
+| `image_pull_secret` | Adds `imagePullSecrets` to the app image{% if env_dev or env_local %}; create the encrypted Secret from `deploy/overlays/dev/image-pull-secret.sops.yaml.example`{% endif %} |
+{% endif %}
+{% if env_dev or env_local %}| `custom_domain` | Adds a `ClusterDomainClaim` + `DomainMapping` (dev overlay) for the given hostname |
 | `network_policy_allow_all` | Adds an allow-all NetworkPolicy to the dev namespace |
+{% endif %}
 | `target_namespace` | Namespace targeted by every overlay (its kustomize `namespace:` field) |
 | `manage_namespace` | Renders the target `Namespace` resource in overlays (default `true`; `false` leaves the namespace cluster-managed) |
 | `postgres_storage_class` | Sets `spec.storage.storageClass` on the CNPG `Cluster` (default `standard`) |
-| `postgres_instances_{dev,staging,prod}` | Replica count per environment (1/2/3) |
+{% if feature_postgres %}| `postgres_instances_*` | Replica count per enabled environment |
+{% endif %}
 | `postgres_pooler` | Adds the PgBouncer `Pooler` and routes the app through `APP__POSTGRES__HOST` |
 
 `target_namespace` is applied through each overlay's kustomize `namespace:`
@@ -357,10 +383,16 @@ prunes it. Set `manage_namespace = false` when the cluster or another process
 already owns the namespace; the generated `namespace.yaml` files and their
 metadata are omitted (no Namespace resource and no namespace labels or
 annotations are applied), while every namespaced resource still targets
-`target_namespace`. The local Kind workflow (`make local-up` / `make dev-restart`)
-creates `{{ target_namespace }}` on demand if it is missing.
+{% if env_local %}
+`target_namespace`.{% if env_local %} The local Kind workflow (`make local-up` /
+{% endif %}
+{% if env_local %}
+`make dev-restart`) creates `{{ target_namespace }}` on demand if it is missing.{% endif %}
+{% endif %}
 
-The Kubeconfig used by `make bootstrap`/`make deploy` is `$KUBECONFIG` when set, otherwise `CLUSTER_KUBECONFIG` (defaults to `~/.kube/config`). The local Kind cluster is `make local-up` / `make local-down`; SOPS configuration starts from the gitignored `.sops.yaml` (copy `.sops.yaml.example`); no Secret is SOPS-encrypted in the generated tree.
+{% if env_local %}
+The Kubeconfig used by `make bootstrap`/`make deploy` is `$KUBECONFIG` when set, otherwise `CLUSTER_KUBECONFIG` (defaults to `~/.kube/config`).{% if env_local %} The local Kind cluster is `make local-up` / `make local-down`;{% endif %} SOPS configuration starts from the gitignored `.sops.yaml` (copy `.sops.yaml.example`); no Secret is SOPS-encrypted in the generated tree.
+{% endif %}
 
 ### Step 1: Create GitRepository
 
@@ -387,33 +419,38 @@ spec:
 
 ### Step 2: Create Kustomization
 
+{% if env_dev or env_local or env_staging or env_prod %}
 ```bash
-# Bootstrap Flux to track this repo + deploy to production
-make bootstrap production
+# Bootstrap Flux to track this repo + deploy to an enabled environment
+make bootstrap {% if env_prod %}production{% elsif env_staging %}staging{% else %}dev{% endif %}
 ```
 
-Or apply manually per environment:
+Or apply manually per environment (for example `deploy/flux/kustomization-{% if env_prod %}prod{% elsif env_staging %}staging{% else %}dev{% endif %}.yaml`):
 
 ```bash
-kubectl apply -f deploy/flux/kustomization-prod.yaml
+kubectl apply -f deploy/flux/kustomization-{% if env_prod %}prod{% elsif env_staging %}staging{% else %}dev{% endif %}.yaml
 ```
 
-`deploy/flux/kustomization-prod.yaml`:
+`deploy/flux/kustomization-{% if env_prod %}prod{% elsif env_staging %}staging{% else %}dev{% endif %}.yaml`:
 ```yaml
-apiVersion: kustomize.toolkit.fluxcd.io/v1beta2
+apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
 metadata:
-  name: {{ project_name }}
-  namespace: {{ project_name }}
+  name: {{ project_name | replace: "_", "-" }}-{% if env_prod %}prod{% elsif env_staging %}staging{% else %}dev{% endif %}
+  namespace: flux-system
 spec:
-  interval: 5m
+  interval: 10m
   sourceRef:
     kind: GitRepository
-    name: {{ project_name }}
-  path: ./deploy/overlays/prod
+    name: {{ project_name | replace: "_", "-" }}
+  path: ./deploy/overlays/{% if env_prod %}prod{% elsif env_staging %}staging{% else %}dev{% endif %}
   prune: true
-  timeout: 2m
+  timeout: 5m
+  wait: true
 ```
+{% else %}
+No deploy environment is enabled in this base-only project; see `docs/ENVIRONMENTS.md`.
+{% endif %}
 
 ### Step 3: Enable Image Automation
 
@@ -503,7 +540,7 @@ flux get kustomizations --watch
 {% if feature_cluster_smoke %}
 ## Post-Deploy Verification (Cluster Smoke)
 
-The local Kind suite (`make local-up`, `make dev-test`) proves the manifests render and the service works against the fakes it ships with. It cannot prove the parts that only exist on a real cluster: ObjectBucketClaim binding to Ceph RGW, registry pulls with real credentials, {% if workload_type == "Deployment" %}Ingress/TLS setup{% else %}DNS/cert issuance for `DomainMapping`{% endif %}, admission policies, or image automation committing tags back to git.
+{% if env_local %}The local Kind suite (`make local-up`, `make dev-test`) proves the manifests render and the service works against the fakes it ships with.{% else %}The generated manifests and integration tests cover the service surface.{% endif %} It cannot prove the parts that only exist on a real cluster: ObjectBucketClaim binding to Ceph RGW, registry pulls with real credentials, {% if workload_type == "Deployment" %}Ingress/TLS setup{% else %}DNS/cert issuance for `DomainMapping`{% endif %}, admission policies, or image automation committing tags back to git.
 
 `feature_cluster_smoke` generates `.github/workflows/smoke-deploy.yaml`, which closes that gap **without ever deploying**:
 
@@ -593,17 +630,19 @@ To disable the workflow, remove `.github/workflows/smoke-deploy.yaml` (or genera
 
 {% if workload_type == "Deployment" %}
 > The examples below are the original Knative-style snippets. In this project
-> the generated overlays in `deploy/overlays/{dev,staging,prod}` patch
-> `services.app.workload.replicas` instead of Knative autoscaling annotations;
-> treat the snippets as illustrative only.
+> the generated environment overlays patch `services.app.workload.replicas`
+> instead of Knative autoscaling annotations; treat the snippets as
+> illustrative only.
 
 {% endif %}
-
+{% if env_dev or env_local %}
 ### Development
 
 ```bash
 # Deploy to development namespace
+{% if env_dev or env_local %}
 kubectl apply -k deploy/overlays/dev -n {{ project_name }}-dev
+{% endif %}
 
 # Configuration:
 # - Min 1 replica (no scale-to-zero)
@@ -612,7 +651,9 @@ kubectl apply -k deploy/overlays/dev -n {{ project_name }}-dev
 {% if feature_s3 %}# - Lower resource limits{% endif %}
 ```
 
+{% if env_dev or env_local %}
 `deploy/overlays/dev/kustomization.yaml`:
+{% endif %}
 ```yaml
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
@@ -636,12 +677,15 @@ patchesStrategicMerge:
       spec:
         containerConcurrency: 10
 ```
-
+{% endif %}
+{% if env_staging %}
 ### Staging
 
 ```bash
 # Deploy to staging namespace
+{% if env_staging %}
 kubectl apply -k deploy/overlays/staging -n {{ project_name }}-staging
+{% endif %}
 
 # Configuration:
 # - 2-20 replicas
@@ -650,7 +694,9 @@ kubectl apply -k deploy/overlays/staging -n {{ project_name }}-staging
 # - Higher resource limits
 ```
 
+{% if env_staging %}
 `deploy/overlays/staging/kustomization.yaml`:
+{% endif %}
 ```yaml
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
@@ -685,12 +731,15 @@ patches:
     kind: Service
     name: {{ project_name }}
 ```
-
+{% endif %}
+{% if env_prod %}
 ### Production
 
 ```bash
 # Deploy to production namespace
+{% if env_prod %}
 kubectl apply -k deploy/overlays/prod -n {{ project_name }}-prod
+{% endif %}
 
 # Configuration:
 # - 5-100 replicas
@@ -699,7 +748,9 @@ kubectl apply -k deploy/overlays/prod -n {{ project_name }}-prod
 # - Production secrets via External Secrets
 ```
 
+{% if env_prod %}
 `deploy/overlays/prod/kustomization.yaml`:
+{% endif %}
 ```yaml
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
@@ -746,6 +797,10 @@ secretGenerator:
   envs:
   - .env.production
 ```
+{% endif %}
+{% if env_dev == false and env_local == false and env_staging == false and env_prod == false %}
+No environment overlays are generated in this base-only project.
+{% endif %}
 
 ---
 
@@ -867,7 +922,7 @@ kubectl set traffic {{ project_name }} \
   --revision={{ project_name }}-00001=100
 
 # Deploy green (new) revision
-kubectl apply -f deploy/overlays/prod -n {{ project_name }}
+{% if env_dev or env_local or env_staging or env_prod %}kubectl apply -f deploy/overlays/{% if env_prod %}prod{% elsif env_staging %}staging{% else %}dev{% endif %} -n {{ project_name }}{% endif %}
 
 # Shift all traffic to green
 kubectl set traffic {{ project_name }} \

@@ -7,7 +7,7 @@
 # Setup:
 # 1. age-keygen -o age.key        (never commit age.key)
 # 2. Put the printed public key below (or export SOPS_AGE_RECIPIENTS for the sops CLI)
-# 3. Encrypt a manifest:  sops -e -i deploy/overlays/dev/<name>.sops.yaml
+# 3. Encrypt a manifest:  sops -e -i deploy/overlays/<env>/<name>.sops.yaml
 # 4. Flux decrypts with the `sops-age` Secret in flux-system (see docs/SECURITY.md)
 
 creation_rules:

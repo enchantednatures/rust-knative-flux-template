@@ -15,7 +15,7 @@ region = "us-east-1"
 
 {% if kafka_publish %}
 [kafka]
-broker_url = "{{ kafka_bootstrap_servers_prod }}"
+broker_url = "{{ kafka_bootstrap_servers_prod | default: kafka_bootstrap_servers }}"
 topic = "{{ kafka_topic }}"
 timeout_ms = 30000
 retries = 5

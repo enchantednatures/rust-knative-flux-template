@@ -73,11 +73,21 @@
 - **E2E Tests**: Kind cluster + Kubernetes deployment scripts
 
 ### Development Environment
+{% if env_local %}
 ```bash
+{% if env_local %}
 make local-up      # Start Kind{% if workload_type == "Knative" %} + Knative{% endif %}{% if feature_redis %} + Redis{% endif %} + RustFS + Kafka + PostgreSQL
+{% endif %}
+{% if env_local %}
 make dev-logs    # Follow service logs
+{% endif %}
 cargo test       # Run all tests
 ```
+{% else %}
+```bash
+cargo test       # Run all tests
+```
+{% endif %}
 
 ## Technology Stack Summary
 
@@ -140,21 +150,23 @@ service). See `docs/UPGRADING.md`.
 
 ### Minimal Development Setup
 ```bash
-# Start full development environment
+{% if env_local %}# Start full development environment
+{% if env_local %}
 make local-up
+{% endif %}
 
-# Build and test
+{% endif %}# Build and test
 cargo build
 cargo test
 
 # Run locally
 cargo run
-
+{% if env_local %}
 # View observability
 # Jaeger: http://localhost:16686
 # Prometheus: http://localhost:9090
 {% if feature_grafana_dashboards %}# Grafana: http://localhost:3000 (admin/admin)
-{% endif %}
+{% endif %}{% endif %}
 ```
 
 ## Documentation Files

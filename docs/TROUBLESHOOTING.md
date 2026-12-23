@@ -30,25 +30,37 @@ Error: Redis connection failed
 
 1. Check if Redis is running:
 ```bash
+{% if env_local %}
 make dev-status
+{% endif %}
 # Should show redis pod in the redis namespace
 ```
 
+{% if env_local %}
 2. Restart Redis (part of make local-up):
+{% endif %}
 ```bash
+{% if env_local %}
 make local-down
+{% endif %}
+{% if env_local %}
 make local-up
+{% endif %}
 ```
 
 3. Check Redis logs:
 ```bash
+{% if env_local %}
 export KUBECONFIG=.kubeconfig-dev
+{% endif %}
 kubectl logs -n redis -l app=redis
 ```
 
 4. Test Redis connection via port-forward (from another terminal):
 ```bash
+{% if env_local %}
 make dev-forward
+{% endif %}
 redis-cli -h localhost -p 6379 ping
 # Expected output: PONG
 ```
@@ -80,25 +92,37 @@ Error: S3 operation failed: Connection refused
 
 1. Check if RustFS is running:
 ```bash
+{% if env_local %}
 make dev-status
+{% endif %}
 # Should show rustfs pod in the rustfs namespace
 ```
 
+{% if env_local %}
 2. Restart RustFS (part of make local-up):
+{% endif %}
 ```bash
+{% if env_local %}
 make local-down
+{% endif %}
+{% if env_local %}
 make local-up
+{% endif %}
 ```
 
 3. Check RustFS logs:
 ```bash
+{% if env_local %}
 export KUBECONFIG=.kubeconfig-dev
+{% endif %}
 kubectl logs -n rustfs -l app=rustfs
 ```
 
 4. Test RustFS health via port-forward (from another terminal):
 ```bash
+{% if env_local %}
 make dev-forward
+{% endif %}
 curl http://localhost:9000/health/live
 # Expected output: OK
 ```
@@ -111,7 +135,9 @@ echo $AWS_SECRET_ACCESS_KEY
 ```
 
 6. Check RustFS console:
+{% if env_local %}
 - Start port forwarding: `make dev-forward`
+{% endif %}
 - Navigate to: http://localhost:9001
 - Login with: rustfsadmin / rustfsadmin
 - Verify bucket exists
@@ -595,12 +621,16 @@ kubectl get kustomization {{ project_name }} -n {{ project_name }} -o yaml | gre
 
 3. Validate Kustomization locally:
 ```bash
+{% if env_prod %}
 kubectl kustomize deploy/overlays/prod
+{% endif %}
 ```
 
 4. Check syntax errors:
 ```bash
+{% if env_prod %}
 yamllint deploy/overlays/prod/*.yaml
+{% endif %}
 ```
 
 5. Sync manually:

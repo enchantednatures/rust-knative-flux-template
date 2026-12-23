@@ -69,6 +69,16 @@ the template runs its `post-generate.rhai` hook. Supply every active placeholder
 explicitly for predictable non-interactive output. Values with defaults may be
 omitted in silent mode, but they then fall back to the template default.
 
+## Environment selection
+
+Generated projects choose their environments with the `env_local`, `env_dev`,
+`env_staging`, and `env_prod` boolean placeholders (default `true`). Disabled
+environments omit their overlays, Flux wiring, local Kind tooling, prompts, and
+references; `env_local` implies dev. Values files and snapshots must record the
+selection so `make template-update` preserves it. See
+[docs/ENVIRONMENTS.md](ENVIRONMENTS.md) for valid combinations and how to add an
+omitted environment later.
+
 ## Migration note: old flag and `key=value` format
 
 - Earlier docs in this repository used `--template-values-file`. cargo-generate

@@ -7,7 +7,9 @@ This guide explains how to use Apache Kafka event sources with your Knative serv
 
 1. **Start development environment** (includes Kafka):
    ```bash
+{% if env_local %}
    make local-up
+{% endif %}
    ```
 
 2. **Send a test event**:
@@ -17,7 +19,9 @@ This guide explains how to use Apache Kafka event sources with your Knative serv
 
 3. **View logs**:
    ```bash
+{% if env_local %}
    make dev-logs
+{% endif %}
    ```
 
 ## Configuration
@@ -179,14 +183,22 @@ pods above before retrying. Non-managed projects keep Helm's default.
 
 ### Environment overlays
 
+{% if env_dev or env_local %}
 - `deploy/overlays/dev`, `staging`, and `prod` keep the managed cluster/Broker
+{% endif %}
   and do not patch an external `bootstrapServers`.
+{% if env_local %}
 - `deploy/dev/app-overlay` is the **Kind fallback**: Kind has no Redpanda/Strimzi
+{% endif %}
   operator or Kafka Broker, so it removes `kafka.cluster`, `kafka.broker`, and
   `kafka.triggers`, restores the KafkaSource `bootstrapServers` to
   `kafka.kafka.svc.cluster.local:9092`, sets `sink: app`, and appends the local
+{% if env_local %}
   `APP__KAFKA__BROKER_URL`. `make local-up` therefore uses the local Kafka
+{% endif %}
+{% if env_local %}
   StatefulSet from `deploy/dev/infrastructure/kafka.yaml`.
+{% endif %}
 
 {% if feature_s3 and feature_bucket_notifications %}
 ### Bucket notifications
@@ -235,8 +247,12 @@ JMX metrics ConfigMap plus Kafka Exporter, or Redpanda's `monitoring.enabled`
 and consumer-group metrics. The app dashboard only adds consumed-events per
 queue from `bucket_notifications_received_total{event_type,topic}`.
 
+{% if env_local %}
 Kind does not run Rook/RGW or the managed Kafka operator, so `make local-up`
+{% endif %}
+{% if env_local %}
 does not exercise this path. `deploy/dev/app-overlay` removes the bucket claims
+{% endif %}
 and every `s3-events-<event>` source.
 {% endif %}
 
@@ -257,7 +273,9 @@ native per-topic partition values for the next release.
 ### Knative Eventing Kafka Controller
 
 **Local Development (Kind):**
+{% if env_local %}
 The Kafka controller is automatically installed when you run `make local-up`. It includes:
+{% endif %}
 - Knative Eventing core
 - Kafka source controller
 - Kafka source data plane
@@ -287,7 +305,9 @@ kubectl apply -f https://github.com/knative-extensions/eventing-kafka-broker/rel
 
 ### Kafka Cluster Configuration
 
+{% if env_local %}
 **Automatically deployed with `make local-up`:**
+{% endif %}
 - **Namespace**: `kafka`
 - **Bootstrap servers**: `kafka.kafka.svc.cluster.local:9092`
 {% if event_source_kafka %}
@@ -313,7 +333,9 @@ kubectl apply -f https://github.com/knative-extensions/eventing-kafka-broker/rel
 make kafka-send-event
 
 # Send custom message
+{% if env_local %}
 ./scripts/dev/send-kafka-event.sh events "My custom message"
+{% endif %}
 ```
 
 ### Manual Event Production
@@ -560,7 +582,9 @@ make kafka-create-topic TOPIC=orders
 ### 4. Deploy
 
 ```bash
+{% if env_dev or env_local %}
 kubectl apply -k deploy/overlays/dev
+{% endif %}
 ```
 
 ### Benefits of Topic-Per-Source
@@ -618,7 +642,9 @@ make kafka-list-topics
 
 ```bash
 # Application logs
+{% if env_local %}
 make dev-logs
+{% endif %}
 
 # Kafka broker logs
 make kafka-logs
@@ -650,7 +676,9 @@ make kafka-consumer-lag
 make kafka-send-event
 
 # 4. Check service logs
+{% if env_local %}
 make dev-logs
+{% endif %}
 ```
 
 **High consumer lag:**
@@ -742,7 +770,9 @@ the staging/prod overlays are not rendered. Those overlays still tune
 
 For staging/prod environments, configure external Kafka clusters via overlay patches.
 
+{% if env_staging %}
 **Staging:** the `kafka.sources` values patched in `deploy/overlays/staging/kustomization.yaml`
+{% endif %}
 ```yaml
 spec:
   bootstrapServers:
@@ -751,7 +781,9 @@ spec:
   initialOffset: earliest  # Don't miss events
 ```
 
+{% if env_prod %}
 **Production:** the `kafka.sources` values patched in `deploy/overlays/prod/kustomization.yaml`
+{% endif %}
 ```yaml
 spec:
   bootstrapServers:
@@ -897,13 +929,13 @@ pub async fn handle_event(event: CloudEvent<Data>) -> Result<impl IntoResponse, 
 
 **Prometheus queries:**
 ```promql
-# Event processing rate
-rate(http_requests_total{handler="handle_event"}[5m])
+# Event processing rate (CloudEvents root route)
+rate(http_requests_total{service="{{ crate_name }}",route="/"}[5m])
 
 # Error rate
-rate(http_requests_total{handler="handle_event",status=~"5.."}[5m])
+rate(http_requests_total{service="{{ crate_name }}",route="/",status=~"5.."}[5m])
 
-# DLQ delivery rate
+# DLQ delivery rate (replace the service label with the DLQ crate/service name)
 rate(http_requests_total{service="<project-name>-dlq"}[5m])
 
 # Consumer lag (custom metric or Kafka JMX)
@@ -958,7 +990,9 @@ kubectl get pods -n knative-eventing -l app=kafka-source-dispatcher
 **Check 3: Produce test event**
 ```bash
 make kafka-send-event
+{% if env_local %}
 make dev-logs  # Should see event logged
+{% endif %}
 ```
 
 ### High Latency
@@ -990,7 +1024,9 @@ make kafka-dlq-logs
 
 **Check 2: Check service errors**
 ```bash
+{% if env_local %}
 make dev-logs | grep -i error
+{% endif %}
 ```
 
 **Check 3: Review delivery spec**
