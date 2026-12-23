@@ -140,9 +140,7 @@ docker push {{ image_registry }}/{{ github_org }}/{{ project_name }}:v1.0.0
 ```bash
 # Start development environment
 {% if env_local %}
-{% if env_local %}
 make local-up
-{% endif %}
 {% endif %}
 
 # Verify health
@@ -160,9 +158,7 @@ curl http://localhost:8080/metrics
 
 # View logs
 {% if env_local %}
-{% if env_local %}
 make dev-logs
-{% endif %}
 {% endif %}
 ```
 
@@ -171,9 +167,7 @@ make dev-logs
 ```bash
 # Start development environment
 {% if env_local %}
-{% if env_local %}
 make local-up
-{% endif %}
 {% endif %}
 
 # Run tests
@@ -390,20 +384,14 @@ already owns the namespace; the generated `namespace.yaml` files and their
 metadata are omitted (no Namespace resource and no namespace labels or
 annotations are applied), while every namespaced resource still targets
 {% if env_local %}
-{% if env_local %}
 `target_namespace`.{% if env_local %} The local Kind workflow (`make local-up` /
 {% endif %}
-{% endif %}
-{% if env_local %}
 {% if env_local %}
 `make dev-restart`) creates `{{ target_namespace }}` on demand if it is missing.{% endif %}
 {% endif %}
-{% endif %}
 
 {% if env_local %}
-{% if env_local %}
 The Kubeconfig used by `make bootstrap`/`make deploy` is `$KUBECONFIG` when set, otherwise `CLUSTER_KUBECONFIG` (defaults to `~/.kube/config`).{% if env_local %} The local Kind cluster is `make local-up` / `make local-down`;{% endif %} SOPS configuration starts from the gitignored `.sops.yaml` (copy `.sops.yaml.example`); no Secret is SOPS-encrypted in the generated tree.
-{% endif %}
 {% endif %}
 
 ### Step 1: Create GitRepository
@@ -653,9 +641,7 @@ To disable the workflow, remove `.github/workflows/smoke-deploy.yaml` (or genera
 ```bash
 # Deploy to development namespace
 {% if env_dev or env_local %}
-{% if env_dev or env_local %}
 kubectl apply -k deploy/overlays/dev -n {{ project_name }}-dev
-{% endif %}
 {% endif %}
 
 # Configuration:
@@ -666,9 +652,7 @@ kubectl apply -k deploy/overlays/dev -n {{ project_name }}-dev
 ```
 
 {% if env_dev or env_local %}
-{% if env_dev or env_local %}
 `deploy/overlays/dev/kustomization.yaml`:
-{% endif %}
 {% endif %}
 ```yaml
 apiVersion: kustomize.config.k8s.io/v1beta1
@@ -700,9 +684,7 @@ patchesStrategicMerge:
 ```bash
 # Deploy to staging namespace
 {% if env_staging %}
-{% if env_staging %}
 kubectl apply -k deploy/overlays/staging -n {{ project_name }}-staging
-{% endif %}
 {% endif %}
 
 # Configuration:
@@ -713,9 +695,7 @@ kubectl apply -k deploy/overlays/staging -n {{ project_name }}-staging
 ```
 
 {% if env_staging %}
-{% if env_staging %}
 `deploy/overlays/staging/kustomization.yaml`:
-{% endif %}
 {% endif %}
 ```yaml
 apiVersion: kustomize.config.k8s.io/v1beta1
@@ -758,9 +738,7 @@ patches:
 ```bash
 # Deploy to production namespace
 {% if env_prod %}
-{% if env_prod %}
 kubectl apply -k deploy/overlays/prod -n {{ project_name }}-prod
-{% endif %}
 {% endif %}
 
 # Configuration:
@@ -771,9 +749,7 @@ kubectl apply -k deploy/overlays/prod -n {{ project_name }}-prod
 ```
 
 {% if env_prod %}
-{% if env_prod %}
 `deploy/overlays/prod/kustomization.yaml`:
-{% endif %}
 {% endif %}
 ```yaml
 apiVersion: kustomize.config.k8s.io/v1beta1

@@ -76,14 +76,10 @@
 {% if env_local %}
 ```bash
 {% if env_local %}
-{% if env_local %}
 make local-up      # Start Kind{% if workload_type == "Knative" %} + Knative{% endif %}{% if feature_redis %} + Redis{% endif %} + RustFS + Kafka + PostgreSQL
 {% endif %}
-{% endif %}
-{% if env_local %}
 {% if env_local %}
 make dev-logs    # Follow service logs
-{% endif %}
 {% endif %}
 cargo test       # Run all tests
 ```
@@ -156,9 +152,7 @@ service). See `docs/UPGRADING.md`.
 ```bash
 {% if env_local %}# Start full development environment
 {% if env_local %}
-{% if env_local %}
 make local-up
-{% endif %}
 {% endif %}
 
 {% endif %}# Build and test

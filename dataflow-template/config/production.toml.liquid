@@ -7,7 +7,7 @@ sampler = "parentbased_always_on"
 otlp_endpoint = "{{ otel_endpoint }}"
 
 [kafka]
-broker_url = "{{ kafka_bootstrap_servers_prod }}"
+broker_url = "{{ kafka_bootstrap_servers_prod | default: kafka_bootstrap_servers }}"
 topic = "{{ kafka_topic }}"
 consumer_group = "{{ kafka_consumer_group }}"
 event_name = "com.example.{{ service_slug | replace: "-", "." }}.event"

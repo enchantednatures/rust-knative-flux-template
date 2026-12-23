@@ -616,7 +616,7 @@ ENV_DEV="$(snapshot_env_flag env_dev)"
 ENV_STAGING="$(snapshot_env_flag env_staging)"
 ENV_PROD="$(snapshot_env_flag env_prod)"
 # local implies dev (the Kind workflow renders the dev overlay); when local
-# is disabled the Kind workflow and deploy/dev tree are absent.
+# is disabled the Kind workflow is absent.
 ACTIVE_ENVS=()
 [[ "$ENV_DEV" == "true" || "$ENV_LOCAL" == "true" ]] && ACTIVE_ENVS+=("dev")
 [[ "$ENV_STAGING" == "true" ]] && ACTIVE_ENVS+=("staging")
@@ -2027,13 +2027,21 @@ generate_and_register() {
 			printf 'lakehouse = %s\n' "$LAKEHOUSE"
 			printf 'enable_image_updates = %s\n' "$IMAGE_UPDATES"
 			toml_str target_namespace_dev "$NS_DEV"
-			toml_str target_namespace_staging "$NS_STAGING"
-			toml_str target_namespace_prod "$NS_PROD"
+			if [[ "$ENV_STAGING" == "true" ]]; then
+				toml_str target_namespace_staging "$NS_STAGING"
+			fi
+			if [[ "$ENV_PROD" == "true" ]]; then
+				toml_str target_namespace_prod "$NS_PROD"
+			fi
 			toml_str redis_url "$REDIS_URL"
 			toml_str otel_endpoint "$OTEL_ENDPOINT"
 			toml_str kafka_bootstrap_servers "${KAFKA_DEV:-kafka.kafka.svc.cluster.local:9092}"
-			toml_str kafka_bootstrap_servers_staging "${KAFKA_STAGING:-kafka.staging.svc.cluster.local:9092}"
-			toml_str kafka_bootstrap_servers_prod "${KAFKA_PROD:-kafka.prod.svc.cluster.local:9092}"
+			if [[ "$ENV_STAGING" == "true" ]]; then
+				toml_str kafka_bootstrap_servers_staging "${KAFKA_STAGING:-kafka.staging.svc.cluster.local:9092}"
+			fi
+			if [[ "$ENV_PROD" == "true" ]]; then
+				toml_str kafka_bootstrap_servers_prod "${KAFKA_PROD:-kafka.prod.svc.cluster.local:9092}"
+			fi
 			toml_str kafka_topic "$KAFKA_TOPIC"
 			toml_str kafka_consumer_group "$KAFKA_CONSUMER_GROUP"
 			toml_str timely_workers "$TIMELY_WORKERS"
@@ -2068,8 +2076,12 @@ generate_and_register() {
 			toml_str service_account_resources "$SERVICE_ACCOUNT_RESOURCES"
 			toml_str service_account_verbs "$SERVICE_ACCOUNT_VERBS"
 			toml_str target_namespace_dev "$NS_DEV"
-			toml_str target_namespace_staging "$NS_STAGING"
-			toml_str target_namespace_prod "$NS_PROD"
+			if [[ "$ENV_STAGING" == "true" ]]; then
+				toml_str target_namespace_staging "$NS_STAGING"
+			fi
+			if [[ "$ENV_PROD" == "true" ]]; then
+				toml_str target_namespace_prod "$NS_PROD"
+			fi
 			toml_str pg_cluster "$PG_CLUSTER"
 			toml_str pg_app_secret "$PG_APP_SECRET"
 			toml_str pg_ca_secret "$PG_CA_SECRET"
@@ -2077,8 +2089,12 @@ generate_and_register() {
 			toml_str redis_url "$REDIS_URL"
 			toml_str otel_endpoint "$OTEL_ENDPOINT"
 			toml_str kafka_bootstrap_servers "${KAFKA_DEV:-kafka.kafka.svc.cluster.local:9092}"
-			toml_str kafka_bootstrap_servers_staging "${KAFKA_STAGING:-kafka.staging.svc.cluster.local:9092}"
-			toml_str kafka_bootstrap_servers_prod "${KAFKA_PROD:-kafka.prod.svc.cluster.local:9092}"
+			if [[ "$ENV_STAGING" == "true" ]]; then
+				toml_str kafka_bootstrap_servers_staging "${KAFKA_STAGING:-kafka.staging.svc.cluster.local:9092}"
+			fi
+			if [[ "$ENV_PROD" == "true" ]]; then
+				toml_str kafka_bootstrap_servers_prod "${KAFKA_PROD:-kafka.prod.svc.cluster.local:9092}"
+			fi
 			toml_str kafka_topic "$KAFKA_TOPIC"
 			toml_str kafka_consumer_group "$KAFKA_CONSUMER_GROUP"
 			toml_str kafka_source_topic "$KAFKA_SOURCE_TOPIC"
@@ -2086,8 +2102,12 @@ generate_and_register() {
 			printf 'pdb_enabled = %s\n' "$PDB_ENABLED"
 			toml_str service_account "$SERVICE_ACCOUNT"
 			toml_str canary_prometheus_url_dev "$CANARY_DEV"
-			toml_str canary_prometheus_url_staging "$CANARY_STAGING"
-			toml_str canary_prometheus_url_prod "$CANARY_PROD"
+			if [[ "$ENV_STAGING" == "true" ]]; then
+				toml_str canary_prometheus_url_staging "$CANARY_STAGING"
+			fi
+			if [[ "$ENV_PROD" == "true" ]]; then
+				toml_str canary_prometheus_url_prod "$CANARY_PROD"
+			fi
 		fi
 	} > "$values_file"
 
@@ -2217,7 +2237,8 @@ PYFLUX
 	echo "Next steps:"
 	echo "  1. Review services/${SLUG}/README.md and services/${SLUG}/deploy."
 	if [[ "$ENV_LOCAL" == "true" ]]; then
-		echo "  2. Build the image with: make dev-restart SERVICE=${SLUG}"
+		local_build_target="dev-restart"
+		echo "  2. Build the image with: make ${local_build_target} SERVICE=${SLUG}"
 	else
 		echo "  2. Build and push the image, then reconcile Flux."
 	fi

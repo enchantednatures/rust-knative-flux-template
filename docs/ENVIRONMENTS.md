@@ -56,11 +56,13 @@ environment matrix.
    `ceph_rgw_endpoint_<env>`, or `flagger_prometheus_url_<env>` that are
    missing for your workload/features).
 2. Run `make template-update` to preview, then `make template-update APPLY=1`
-   to merge the added environment files.
-3. If the three-way merge cannot add files that were absent in the recorded
-   base release, regenerate the project with the updated values into a
-   temporary directory and copy the new `deploy/overlays/<env>`,
-   `deploy/flux/config/<env>`, and `deploy/flux/kustomization-<env>.yaml`
-   files, then register any existing added services in that overlay.
+   to merge template changes. Because the update helper re-renders the base
+   with the current snapshot, newly enabled environment files are normally
+   treated as absent locally rather than added automatically.
+3. Regenerate the project with the updated values into a temporary directory
+   and copy the new `deploy/overlays/<env>`, `deploy/flux/config/<env>`, and
+   `deploy/flux/kustomization-<env>.yaml` files (plus anything from the
+   `make template-update` preview), then register any existing added services
+   in that overlay.
 4. Run `kubectl kustomize deploy/overlays/<env>` and
    `make bootstrap <env>` when ready.

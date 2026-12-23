@@ -126,11 +126,7 @@ Flux is the only deployer; CI never applies manifests.
 {% if image_pull_secret != "" %}
 - A registry pull Secret named `{{ image_pull_secret }}` in the target
   namespace{% if env_dev or env_local %} (see
-{% if env_dev or env_local %}
-{% if env_dev or env_local %}
   `deploy/overlays/dev/image-pull-secret.sops.yaml.example`){% endif %}.
-{% endif %}
-{% endif %}
 {% endif %}
 
 ## Which workflow builds which image
@@ -277,17 +273,13 @@ Before Flux reconciles:
 {% if env_staging or env_prod %}
 Use `staging` or `prod` for a real cluster. The generated `dev` overlay points
 {% if env_dev or env_local %}
-{% if env_dev or env_local %}
 at the local Kind registry (`kind-registry-dev:5000/...:dev`) and is meant for
-{% endif %}
 {% endif %}
 the local Kind workflow, not published registry images.
 {% elsif env_dev or env_local %}
 This project only has the `dev` deployment environment. Its overlay points at
 {% if env_dev or env_local %}
-{% if env_dev or env_local %}
 the local Kind registry (`kind-registry-dev:5000/...:dev`), so patch its image
-{% endif %}
 {% endif %}
 repository/tag to a published registry image before reconciling it on a real
 cluster.
@@ -316,6 +308,7 @@ the ARC runner scale set when `feature_gha_runner` is enabled (the ARC
 controller itself is a cluster prerequisite).
 {% endif %}
 
+{% if env_dev or env_local or env_staging or env_prod %}
 ## Step 6: Verify the deployment
 
 ```bash
@@ -349,6 +342,7 @@ If `feature_cluster_smoke` is enabled, the `Cluster Smoke` workflow runs after
 `CI/CD Pipeline` on `{{ default_branch }}` once `SMOKE_KUBECONFIG_B64` is set;
 see `docs/DEPLOYMENT.md` for the RBAC and secret setup.
 {% endif %}
+{% endif %}
 
 ## Common failure modes
 
@@ -356,11 +350,7 @@ see `docs/DEPLOYMENT.md` for the RBAC and secret setup.
   `{{ project_name | replace: "_", "-" }}-secrets` Secret (or its `redis-url`
   key) is missing in `{{ target_namespace }}`, or the namespace itself does not
   exist yet. Create both as shown in Prerequisites.{% if env_local %} The `dev`
-{% if env_local %}
-{% if env_local %}
   overlay used by `make local-up` is the only environment that uses an
-{% endif %}
-{% endif %}
   in-cluster Redis literal instead of this Secret.{% endif %}
 - **Added service stuck in `ImagePullBackOff` / `manifest unknown`**: its image
   is only built by the `Release` workflow on a `v*` tag, and Release never
@@ -405,9 +395,7 @@ see `docs/DEPLOYMENT.md` for the RBAC and secret setup.
 {% if env_dev or env_local %}
 - **`dev` overlay cannot pull images**: it is patched to
 {% if env_dev or env_local %}
-{% if env_dev or env_local %}
   `kind-registry-dev:5000/...:dev` for local Kind. Use a published-registry
-{% endif %}
 {% endif %}
   environment or patch the overlay.
 {% endif %}

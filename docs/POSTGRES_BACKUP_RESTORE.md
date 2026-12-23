@@ -118,9 +118,7 @@ claim can't silently destroy backups.
 Kind has no bucket provisioner, so the RustFS init job creates a matching
 bucket, Secret and ConfigMap, and the Kind-only overlay
 {% if env_local %}
-{% if env_local %}
 (`deploy/dev/app-overlay`) points the ObjectStore at
-{% endif %}
 {% endif %}
 `http://rustfs.rustfs.svc.cluster.local:9000`. The commands in this guide work
 identically in both setups.
@@ -139,9 +137,7 @@ in your environment overlay and drop `endpointURL` in favour of
 ```bash
 # Create on-demand backup
 {% if env_local %}
-{% if env_local %}
 ./scripts/dev/create-backup.sh
-{% endif %}
 {% endif %}
 
 # Output:
@@ -182,9 +178,7 @@ kubectl describe backup {{ project_name }}-postgres-backup-before-upgrade
 ```bash
 # List all backups
 {% if env_local %}
-{% if env_local %}
 ./scripts/dev/check-backup-status.sh
-{% endif %}
 {% endif %}
 
 # Output:
@@ -202,9 +196,7 @@ kubectl describe backup {{ project_name }}-postgres-backup-before-upgrade
 ```bash
 # List backups in RustFS/S3
 {% if env_local %}
-{% if env_local %}
 ./scripts/dev/list-backups.sh
-{% endif %}
 {% endif %}
 
 # Or with AWS CLI (dev bucket; use the -staging/-prod suffixes in those envs)
@@ -264,9 +256,7 @@ kubectl patch schedulebackup {{ project_name }}-postgres-daily-backup \
 ```bash
 # Restore to new cluster
 {% if env_local %}
-{% if env_local %}
 ./scripts/dev/restore-from-backup.sh
-{% endif %}
 {% endif %}
 
 # This creates:
@@ -284,9 +274,7 @@ kubectl get backup --sort-by='.metadata.creationTimestamp' -o jsonpath='{.items[
 
 # Restore from specific backup
 {% if env_local %}
-{% if env_local %}
 ./scripts/dev/restore-from-backup.sh \
-{% endif %}
 {% endif %}
   -b {{ project_name }}-postgres-backup-1704326400 \
   -n my-restored-cluster
@@ -360,9 +348,7 @@ bootstrap:
 ```bash
 # Restore to specific point in time
 {% if env_local %}
-{% if env_local %}
 ./scripts/dev/restore-from-backup.sh \
-{% endif %}
 {% endif %}
   -t "2024-01-03 15:30:00" \
   -n pitr-cluster
@@ -386,9 +372,7 @@ SELECT * FROM events WHERE created_at > '2024-01-03 15:30:00';  -- Should be emp
 
 # Restore to 3:44:59 PM (before bug)
 {% if env_local %}
-{% if env_local %}
 ./scripts/dev/restore-from-backup.sh -t "2024-01-03 15:44:59" -n pre-bug
-{% endif %}
 {% endif %}
 
 # Verify bug not present
@@ -402,9 +386,7 @@ kubectl exec pre-bug-1 -- psql -U postgres -d app -c "SELECT * FROM buggy_table;
 # Recovery time: 2:29 PM
 
 {% if env_local %}
-{% if env_local %}
 ./scripts/dev/restore-from-backup.sh -t "2024-01-03 14:29:00" -n recovered
-{% endif %}
 {% endif %}
 
 # Restore deleted data
@@ -421,9 +403,7 @@ kubectl create namespace postgres-recovery
 
 # 2. Restore from backup in new namespace
 {% if env_local %}
-{% if env_local %}
 ./scripts/dev/restore-from-backup.sh \
-{% endif %}
 {% endif %}
   -s postgres-recovery \
   -n {{ project_name }}-postgres \
@@ -441,9 +421,7 @@ kubectl get cluster -n postgres-recovery
 ```bash
 # 1. Create PITR cluster to specific time
 {% if env_local %}
-{% if env_local %}
 ./scripts/dev/restore-from-backup.sh \
-{% endif %}
 {% endif %}
   -t "2024-01-03 before-bad-update" \
   -n recovered-cluster
@@ -478,9 +456,7 @@ kubectl exec {{ project_name }}-postgres-1 -- psql -U postgres -d app -c "REINDE
 
 # Check for failures
 {% if env_local %}
-{% if env_local %}
 ./scripts/dev/check-backup-status.sh | grep -i "failed\|error"
-{% endif %}
 {% endif %}
 ```
 
@@ -489,9 +465,7 @@ kubectl exec {{ project_name }}-postgres-1 -- psql -U postgres -d app -c "REINDE
 ```bash
 # Test restore (create test cluster)
 {% if env_local %}
-{% if env_local %}
 ./scripts/dev/restore-from-backup.sh \
-{% endif %}
 {% endif %}
   -b {{ project_name }}-postgres-backup-1704326400 \
   -n test-restore
@@ -543,9 +517,7 @@ kubectl delete backup {{ project_name }}-postgres-backup-<name>
 
 # Or trigger backup during low-activity period
 {% if env_local %}
-{% if env_local %}
 ./scripts/dev/create-backup.sh  # Run during maintenance window
-{% endif %}
 {% endif %}
 ```
 
@@ -560,16 +532,12 @@ kubectl logs restored-cluster-1
 
 # Verify backup exists
 {% if env_local %}
-{% if env_local %}
 ./scripts/dev/check-backup-status.sh
-{% endif %}
 {% endif %}
 
 # Try restoring from different backup
 {% if env_local %}
-{% if env_local %}
 ./scripts/dev/restore-from-backup.sh -b <older-backup>
-{% endif %}
 {% endif %}
 ```
 
@@ -581,16 +549,12 @@ kubectl logs restored-cluster-1
 
 # List available backups to check dates
 {% if env_local %}
-{% if env_local %}
 ./scripts/dev/check-backup-status.sh
-{% endif %}
 {% endif %}
 
 # If target time is outside window, use full restore instead
 {% if env_local %}
-{% if env_local %}
 ./scripts/dev/restore-from-backup.sh -b <latest-backup>
-{% endif %}
 {% endif %}
 ```
 

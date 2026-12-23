@@ -336,6 +336,47 @@ check_project minimal-deploy-only "$P" false true false false
 [[ -e "$P/README.md" && ! -e "$P/benches" ]] || fail "minimal profile surface mismatch"
 pass "minimal deploy-only project renders cleanly"
 
+# 5c. Feature-enabled deploy-only project (postgres + S3 + Kafka + Flagger +
+# monitoring/guardrails) exercises feature-gated docs and manifests for
+# disabled local/staging/prod environments.
+V="$WORKDIR/features-deploy-dev.toml"
+write_values "$V" false true false false
+sed -i 's/^feature_s3 = false$/feature_s3 = true/' "$V"
+sed -i 's/^feature_postgres = false$/feature_postgres = true/' "$V"
+sed -i 's/^feature_kafka = false$/feature_kafka = true/' "$V"
+sed -i 's/^event_source_kafka = false$/event_source_kafka = true/' "$V"
+sed -i 's/^feature_flagger = false$/feature_flagger = true/' "$V"
+sed -i 's/^feature_grafana_dashboards = false$/feature_grafana_dashboards = true/' "$V"
+sed -i 's/^feature_kyverno_guardrails = false$/feature_kyverno_guardrails = true/' "$V"
+cat >>"$V" <<'EOF'
+postgres_version = "18"
+postgres_pooler = true
+postgres_storage_class = "standard"
+backup_schedule = "0 2 * * *"
+barman_plugin_installed = false
+postgres_pooler_instances_dev = "1"
+postgres_instances_dev = "1"
+backup_retention_dev = "7"
+ceph_rgw_endpoint_dev = "http://rook-ceph-rgw-ceph-objectstore.rook-ceph.svc:80"
+ceph_bucket_storage_class = "ceph-bucket"
+kafka_topic = "events"
+kafka_consumer_group = "events-consumers"
+kafka_managed_cluster = false
+kafka_managed_provider = "redpanda"
+kafka_broker_url = "kafka.kafka.svc.cluster.local:9092"
+kafka_event_name = "com.example.event.published"
+canary_success_rate_threshold = "99"
+canary_latency_threshold_ms = "500"
+flagger_operator_metrics_server = "http://prometheus.observability.svc.cluster.local:9090"
+kyverno_scaling_api_version = "policies.kyverno.io/v1"
+kyverno_scaling_enforcement = "Deny"
+EOF
+P="$(render features-deploy-dev "$V")"
+check_project features-deploy-dev "$P" false true false false
+[[ -f "$P/docs/POSTGRES.md" && -f "$P/docs/STORAGE.md" && -f "$P/docs/FLAGGER.md" ]] ||
+	fail "feature-enabled docs missing from feature deploy-only project"
+pass "feature-enabled deploy-only project renders without disabled-env references"
+
 # 6. Base-only (no environment at all) still renders shared assets.
 V="$WORKDIR/base-only.toml"
 write_values "$V" false false false false
@@ -363,6 +404,11 @@ SVC="$P/services/orders-api"
 	fail "add-service generated a staging overlay for a disabled environment"
 grep -q '^env_staging = false$' "$SVC/.cargo-generate/values.toml" ||
 	fail "service snapshot did not record env_staging=false"
+for key in target_namespace_staging kafka_bootstrap_servers_staging canary_prometheus_url_staging; do
+	if grep -q "^${key} = " "$SVC/.cargo-generate/values.toml"; then
+		fail "service snapshot recorded disabled-environment key ${key}"
+	fi
+done
 for f in "$P/deploy/overlays/dev/kustomization.yaml" "$P/deploy/overlays/prod/kustomization.yaml"; do
 	grep -qF "services/orders-api/deploy/overlays/$(basename "$(dirname "$f")")" "$f" ||
 		fail "service not registered in $f"

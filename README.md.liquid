@@ -83,7 +83,7 @@ A production-ready Rust microservice for {% if workload_type == "Deployment" %}l
 | Kyverno | 1.16+ (1.17+ for `policies.kyverno.io/v1`) | scaling guardrails |
 {%- endif %}
 | kustomize | 5.4+ | overlay rendering |
-| Flux CLI | 2.3+ | `make bootstrap` / `make deploy` (real clusters) |
+| Flux CLI | 2.3+ | {% if env_dev or env_local or env_staging or env_prod %}`make bootstrap` / `make deploy` (real clusters){% else %}Flux bootstrapping on a real cluster (see `docs/ENVIRONMENTS.md`){% endif %} |
 | cargo-generate | 0.25.1 pinned (minimum 0.23.14) | `make template-update`, `make add-service` |
 
 `make template-update` and `make add-service` use `cargo-generate`. Install the

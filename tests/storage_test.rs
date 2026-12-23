@@ -1,7 +1,7 @@
 {%- if feature_s3 -%}
 //! S3-compatible storage integration tests
 //!
-//! These tests require RustFS running locally on localhost:9000 (see deploy/dev/infrastructure):
+//! These tests require RustFS (or an S3-compatible store) on localhost:9000 (see docs/STORAGE.md):
 //!
 //! Run with:
 //! ```bash

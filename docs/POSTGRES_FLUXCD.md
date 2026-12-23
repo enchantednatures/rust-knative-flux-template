@@ -85,9 +85,7 @@ spec:
 ### App Kustomization (per env)
 
 {% if env_dev or env_local %}
-{% if env_dev or env_local %}
 **File**: `deploy/flux/kustomization-dev.yaml` (staging/prod identical except `path` and the healthCheck namespace)
-{% endif %}
 {% endif %}
 
 ```yaml
@@ -99,9 +97,7 @@ metadata:
 spec:
   interval: 10m
 {% if env_dev or env_local %}
-{% if env_dev or env_local %}
   path: ./deploy/overlays/dev
-{% endif %}
 {% endif %}
   prune: true
   sourceRef:
@@ -145,9 +141,7 @@ kubectl create secret generic sops-age -n flux-system \
   --from-file=age.agekey=./sops.key
 # Bootstrap the environment
 {% if env_dev or env_local %}
-{% if env_dev or env_local %}
 make bootstrap dev
-{% endif %}
 {% endif %}
 ```
 
@@ -169,9 +163,17 @@ Each overlay:
 
 1. Includes the postgres component (`components:` entry gated by `feature_postgres`). Each component resource carries an explicit namespace (`default`/`staging`/`production`), so no global namespace transformer is needed.
 2. Adds the `objectBuckets` HelmRelease values for the consumers present (gated by `feature_postgres` / `feature_s3`); the chart turns each into an `ObjectBucketClaim`.
-3. Applies JSON6902 patches per env (each gated by the relevant feature):
-   - `Cluster /spec/instances` (`{{ postgres_instances_dev }}` / `{{ postgres_instances_staging }}` / `{{ postgres_instances_prod }}`)
-   - `ObjectStore /spec/retentionPolicy` (`{{ backup_retention_dev }}d` / `{{ backup_retention_staging }}d` / `{{ backup_retention_prod }}d`)
+3. Applies JSON6902 patches per enabled environment (each gated by the relevant feature):
+   - `Cluster /spec/instances` (
+     {%- if env_dev or env_local %}dev: `{{ postgres_instances_dev }}`{% endif -%}
+     {%- if env_staging %}{% if env_dev or env_local %}; {% endif %}staging: `{{ postgres_instances_staging }}`{% endif -%}
+     {%- if env_prod %}{% if env_dev or env_local or env_staging %}; {% endif %}prod: `{{ postgres_instances_prod }}`{% endif -%}
+     )
+   - `ObjectStore /spec/retentionPolicy` (
+     {%- if env_dev or env_local %}dev: `{{ backup_retention_dev }}d`{% endif -%}
+     {%- if env_staging %}{% if env_dev or env_local %}; {% endif %}staging: `{{ backup_retention_staging }}d`{% endif -%}
+     {%- if env_prod %}{% if env_dev or env_local or env_staging %}; {% endif %}prod: `{{ backup_retention_prod }}d`{% endif -%}
+     )
    - `ObjectStore /spec/configuration/endpointURL` and, for staging/prod, `destinationPath` (the environment-unique bucket). You do not patch these by hand; the generated overlay carries them.
 4. Applies app values through the HelmRelease JSON6902 patch in the overlay (image, scaling, gated S3 and PostgreSQL env entries).
 
@@ -217,18 +219,14 @@ Because the names are delivered by the cluster, do not create them in Git. A Git
 ## Kind vs Real Dev
 
 {% if env_local %}
-{% if env_local %}
 The local Kind cluster has no Rook/Ceph and no bucket provisioner, so the Kind loop cannot run the claims. `deploy/dev/app-overlay` is a Kind-only Kustomize layer that neutralizes them:
-{% endif %}
 {% endif %}
 
 - clears the `objectBuckets` HelmRelease values to an empty map (no `ObjectBucketClaim` is rendered)
 - points the CNPG `ObjectStore` back at the in-cluster RustFS (`http://rustfs.rustfs.svc.cluster.local:9000`)
 
 {% if env_local %}
-{% if env_local %}
 `scripts/dev/build-and-deploy.sh`, `make local-up`, and `make dev-postgres` render that layer. The RustFS init job stands in for the provisioner: it writes the same claim-named Secret and ConfigMap keys, so the backup `ObjectStore` and the app read the same contract locally. For projects without `feature_s3`/`feature_postgres` the layer is a passthrough.
-{% endif %}
 {% endif %}
 
 {% if env_dev or env_local %}A real cluster (including a Flux-managed dev cluster) uses `deploy/overlays/dev` directly and gets the Ceph bucket from `ceph_rgw_endpoint_dev`.{% endif %}{% if env_local %} Only the Kind loop uses `deploy/dev/app-overlay`.{% endif %}
@@ -237,22 +235,20 @@ The local Kind cluster has no Rook/Ceph and no bucket provisioner, so the Kind l
 
 | Environment | app Kustomization | Overlay namespace | Instances | Retention | Backup bucket | RGW endpoint |
 |-------------|-------------------|-------------------|-----------|-----------|---------------|--------------|
-| dev | `<project>-dev` | `default` | 1 | 7d | `<project>-postgres-backups` | `http://rook-ceph-rgw-ceph-objectstore.rook-ceph.svc:80` (`ceph_rgw_endpoint_dev`) |
-| staging | `<project>-staging` | `staging` | 2 (patched) | 14d | `<project>-postgres-backups-staging` | `https://rook-ceph-rgw-ceph-objectstore.rook-ceph.svc:443` (`ceph_rgw_endpoint_staging`, placeholder) |
-| production | `<project>-prod` | `production` | 3 | 30d | `<project>-postgres-backups-prod` | `https://rook-ceph-rgw-ceph-objectstore.rook-ceph.svc:443` (`ceph_rgw_endpoint_prod`, placeholder) |
-
-The app bucket follows the same pattern: `<project>-app-data` in dev, `<project>-app-data-staging`, `<project>-app-data-prod`.
+{% if env_dev or env_local %}| dev | `<project>-dev` | `default` | {{ postgres_instances_dev }} | {{ backup_retention_dev }}d | `<project>-postgres-backups` | `{{ ceph_rgw_endpoint_dev }}` (`ceph_rgw_endpoint_dev`) |
+{% endif %}{% if env_staging %}| staging | `<project>-staging` | `staging` | {{ postgres_instances_staging }} | {{ backup_retention_staging }}d | `<project>-postgres-backups-staging` | `{{ ceph_rgw_endpoint_staging }}` (`ceph_rgw_endpoint_staging`) |
+{% endif %}{% if env_prod %}| production | `<project>-prod` | `production` | {{ postgres_instances_prod }} | {{ backup_retention_prod }}d | `<project>-postgres-backups-prod` | `{{ ceph_rgw_endpoint_prod }}` (`ceph_rgw_endpoint_prod`) |
+{% endif %}
+The app bucket follows the same pattern: `<project>-app-data` in dev{% if env_staging %}, `<project>-app-data-staging`{% endif %}{% if env_prod %}, `<project>-app-data-prod`{% endif %}.
 
 Notes:
 
-- The dev bucket keeps the unsuffixed name; staging and prod get the environment suffix so the three can share one object store without colliding.
-- The endpoint values shown for staging and prod are placeholders. Set `ceph_rgw_endpoint_staging` / `ceph_rgw_endpoint_prod` (and `ceph_rgw_endpoint_dev`) at generate time to your RGW service; the overlays patch `ObjectStore /spec/configuration/endpointURL` from them. No manual endpoint patch is needed per environment.
+- The dev bucket keeps the unsuffixed name; enabled staging/prod environments use an environment suffix so they can share one object store without colliding.
+- Set the enabled environment endpoint prompts (`ceph_rgw_endpoint_dev`{% if env_staging %}, `ceph_rgw_endpoint_staging`{% endif %}{% if env_prod %}, `ceph_rgw_endpoint_prod`{% endif %}) at generate time to your RGW service; the overlays patch `ObjectStore /spec/configuration/endpointURL` from them. No manual endpoint patch is needed per environment.
 - Bucket names are final. The claim's `bucketName` is immutable once the claim first binds, so a late rename is rejected by the CRD. Pick names before the first deploy, and make them unique per environment.
 
-{% if env_dev or env_local %}
-{% if env_dev or env_local %}
-Bootstrap the matching config (`make bootstrap dev|staging|prod`). All three environments reconcile the cluster-wide operator cleanly when `feature_postgres` is enabled at generate time.
-{% endif %}
+{% if env_dev or env_local or env_staging or env_prod %}
+Bootstrap the matching config ({% if env_dev or env_local %}`make bootstrap dev`{% endif %}{% if env_staging %}{% if env_dev or env_local %}, {% endif %}`make bootstrap staging`{% endif %}{% if env_prod %}{% if env_dev or env_local or env_staging %}, {% endif %}`make bootstrap prod`{% endif %}). Every enabled environment reconciles the cluster-wide operator cleanly when `feature_postgres` is enabled at generate time.
 {% endif %}
 
 ## Escape Hatches
@@ -309,8 +305,6 @@ flux logs --all-namespaces | grep -i decrypt
 
 # Overlays build cleanly now (issue #136 resolved via the named services.app key)
 {% if env_dev or env_local %}
-{% if env_dev or env_local %}
 kubectl kustomize deploy/overlays/dev    # build the overlay locally
-{% endif %}
 {% endif %}
 ```

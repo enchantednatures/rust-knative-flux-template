@@ -288,9 +288,7 @@ async fn test_with_fixture() {
 ```bash
 {% if env_local %}# Start the local Kind environment (enabled dependencies)
 {% if env_local %}
-{% if env_local %}
 make local-up
-{% endif %}
 {% endif %}
 
 {% endif %}# Run the ignored, infrastructure-backed suites
@@ -301,9 +299,7 @@ cargo test --all-features --test integration -- --ignored
 {% if env_local %}
 # Run directly against a deployed service
 {% if env_local %}
-{% if env_local %}
 make dev-test
-{% endif %}
 {% endif %}
 {% endif %}
 ```
@@ -327,24 +323,16 @@ To reproduce a live cluster locally, use the same path the E2E job uses:
 
 ```bash
 {% if env_local %}
-{% if env_local %}
 make local-up        # Kind{% if workload_type == "Knative" %} + Knative{% endif %} + Flux + app
 {% endif %}
-{% endif %}
-{% if env_local %}
 {% if env_local %}
 make dev-status      # confirm the {% if workload_type == "Deployment" %}Deployment{% else %}Knative service{% endif %} is Ready
 {% endif %}
-{% endif %}
-{% if env_local %}
 {% if env_local %}
 make dev-test        # run the integration suite against the cluster
 {% endif %}
-{% endif %}
-{% if env_local %}
 {% if env_local %}
 make local-down      # tear it down
-{% endif %}
 {% endif %}
 ```
 {% endif %}

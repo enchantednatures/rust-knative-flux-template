@@ -386,9 +386,7 @@ http_request_duration_seconds_count{service="my_service",status="200"} 45
 ### Prometheus Scraping
 
 {% if env_local %}
-{% if env_local %}
 **Prometheus Configuration**{% if env_local %} (`deploy/dev/observability/prometheus.yaml`){% endif %}:
-{% endif %}
 {% endif %}
 ```yaml
 scrape_configs:

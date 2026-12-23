@@ -90,9 +90,7 @@ are left in the files with `<<<<<<<` markers. See `docs/UPGRADING.md`.
 ```bash
 # Start development environment
 {% if env_local %}
-{% if env_local %}
 make local-up
-{% endif %}
 {% endif %}
 
 # Run application (in another terminal)
@@ -103,16 +101,12 @@ cargo watch -q -c -w src -x run
 
 # Set up port forwarding (in another terminal)
 {% if env_local %}
-{% if env_local %}
 make dev-forward
-{% endif %}
 {% endif %}
 ```
 
 {% if env_local %}
-{% if env_local %}
 ### What services are started with make local-up?
-{% endif %}
 {% endif %}
 
 - **Kind Kubernetes Cluster** - Local Kubernetes environment
@@ -170,9 +164,7 @@ cargo test
 
 # End-to-end tests run in CI (see docs/TESTING.md){% if env_local %}; reproduce locally with
 {% if env_local %}
-{% if env_local %}
 # make local-up && make dev-test{% endif %}
-{% endif %}
 {% endif %}
 ```
 
@@ -404,9 +396,7 @@ See `docs/TROUBLESHOOTING.md` for detailed solutions.
 ```bash
 {% if env_local %}# Start development environment
 {% if env_local %}
-{% if env_local %}
 make local-up
-{% endif %}
 {% endif %}
 
 {% endif %}# Run tests with output

@@ -22,9 +22,7 @@ Your service is configured to receive [CloudEvents](https://cloudevents.io/) - a
 ```bash
 # In terminal 1
 {% if env_local %}
-{% if env_local %}
 make dev-forward
-{% endif %}
 {% endif %}
 ```{% else %}Use the service URL for your deployment environment.{% endif %}
 
@@ -310,9 +308,7 @@ echo "Sent 100 events"
 ```bash
 {% if env_local %}# Stream your service logs
 {% if env_local %}
-{% if env_local %}
 make dev-logs
-{% endif %}
 {% endif %}
 {% else %}# Stream your service logs from the cluster (replace <namespace>)
 kubectl logs -n <namespace> -l serving.knative.dev/service={{ project_name | replace: "_", "-" }}

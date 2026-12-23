@@ -36,9 +36,7 @@ the service root path `/`. There is no target-path setting and no custom event
 type setting.
 
 {% if env_local %}
-{% if env_local %}
 The generated project also includes `scripts/dev/install-knative-eventing.sh`,
-{% endif %}
 {% endif %}
 which installs Knative Eventing core plus the PingSource CRD for local
 development. It does not install Kafka controllers or Kafka sources.
@@ -245,9 +243,7 @@ Creating the PingSource wakes it.
 ### Send a local test event
 
 {% if env_local %}
-{% if env_local %}
 With `make dev-forward` running, send the same fixed type and payload to the
-{% endif %}
 {% endif %}
 service root:
 
@@ -292,9 +288,7 @@ adapter or the schedule.
   the payload as non-sensitive operational metadata.
 - **Eventing installation is local-dev only.** The
 {% if env_local %}
-{% if env_local %}
   `scripts/dev/install-knative-eventing.sh` script installs cluster-scoped
-{% endif %}
 {% endif %}
   Eventing CRDs, controllers, and webhooks and requires cluster-admin. It is
   intended for a disposable local Kind cluster. Do not run it against a shared

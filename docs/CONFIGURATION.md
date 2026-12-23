@@ -50,11 +50,7 @@ export TOKIO_WORKER_THREADS=4
 
 Redis is enabled (`feature_redis=true`). The Kubernetes manifests read
 `APP__REDIS__URL` from the `<project>-secrets` Secret (`redis-url` key).{% if env_local %} Locally
-{% if env_local %}
-{% if env_local %}
 the default points at `redis://localhost:6379` from `make local-up`.{% endif %}
-{% endif %}
-{% endif %}
 
 ```bash
 # Redis connection URL (default: redis://localhost:6379)
@@ -438,9 +434,7 @@ kubectl apply -f my-secret.sealed.yaml
 1. **Start services**:
    ```bash
 {% if env_local %}
-{% if env_local %}
    make local-up
-{% endif %}
 {% endif %}
    ```
 
@@ -465,9 +459,7 @@ kubectl apply -f my-secret.sealed.yaml
 2. **Deploy with Kustomize** (the app runs with `APP_ENV=production`, so `config/production.toml` applies):
    ```bash
 {% if env_staging %}
-{% if env_staging %}
    kubectl apply -k deploy/overlays/staging
-{% endif %}
 {% endif %}
    ```
 
@@ -495,9 +487,7 @@ kubectl apply -f my-secret.sealed.yaml
    flux create kustomization {{ project_name }} \
      --source=GitRepository/{{ project_name }} \
 {% if env_prod %}
-{% if env_prod %}
      --path=deploy/overlays/prod \
-{% endif %}
 {% endif %}
      --prune=true \
      --interval=30s
@@ -507,7 +497,8 @@ kubectl apply -f my-secret.sealed.yaml
    ```bash
    kubectl apply -f deploy/secrets/external-secret.yaml
    ```
-{% else %}
+{% endif %}
+{% if env_local == false and env_dev == false and env_staging == false and env_prod == false %}
 ### Deployment environments
 
 No deployment environment overlays are generated in this base-only project; see

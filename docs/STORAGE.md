@@ -1,7 +1,7 @@
 {% if feature_s3 %}
 # S3/RustFS Integration Guide
 
-This template includes optional S3-compatible storage support via Apache OpenDAL, preconfigured with RustFS for local development.
+This template includes optional S3-compatible storage support via Apache OpenDAL, {% if env_local %}preconfigured with RustFS for local development{% else %}configured for the chart-provisioned bucket or an external S3-compatible store{% endif %}.
 
 ## Architecture
 
@@ -24,33 +24,22 @@ The `AppState` contains a pre-configured `opendal::Operator` that handles all ob
 
 In deployed environments the bucket and its credentials come from an
 ObjectBucketClaim that the chart creates; the app reads them from a
-provisioner-owned Secret and ConfigMap. Local Kind development falls back to the
-bundled RustFS, which mimics the same contract. See
+provisioner-owned Secret and ConfigMap.{% if env_local %} Local Kind development
+falls back to the bundled RustFS, which mimics the same contract.{% endif %} See
 [Kubernetes Deployment](#kubernetes-deployment).
 
 ## Configuration
 
 ### Local Development (RustFS)
 
+{% if env_local %}
 Local development runs RustFS inside the Kind cluster
-{% if env_local %}
-{% if env_local %}
 (`deploy/dev/infrastructure/rustfs.yaml.liquid`). `make local-up` deploys it
-{% endif %}
-{% endif %}
 along with an init Job that creates the buckets:
 
 ```bash
-{% if env_local %}
-{% if env_local %}
 make local-up          # Kind + RustFS + the rustfs-init bucket job
-{% endif %}
-{% endif %}
-{% if env_local %}
-{% if env_local %}
 make dev-forward       # expose the API on :9000 and the console on :9001
-{% endif %}
-{% endif %}
 ```
 
 The init Job uses the `rc` CLI to create:
@@ -68,6 +57,11 @@ and writes the claim-named Secret (`AWS_ACCESS_KEY_ID` /
 > never use these literals: the provisioner creates the bucket, Secret and
 > ConfigMap, and the app consumes those (see
 > [Kubernetes Deployment](#kubernetes-deployment)).
+{% else %}
+Local Kind development is disabled for this project. Use the chart-provisioned
+bucket or an external S3-compatible endpoint as described under
+[Kubernetes Deployment](#kubernetes-deployment).
+{% endif %}
 
 ### Configuration Priority
 
@@ -187,9 +181,7 @@ Integration tests are provided in `tests/storage_test.rs`:
 ```bash
 # Start the local environment (Kind + RustFS + buckets)
 {% if env_local %}
-{% if env_local %}
 make local-up
-{% endif %}
 {% endif %}
 
 # Run the storage suite (bucket `data`, rustfsadmin credentials)
@@ -414,9 +406,7 @@ the normal ping payload and labels
 feature Experimental; authenticated or TLS Kafka notifications are not supported
 yet. Kind does not run Rook/RGW or the managed Kafka operator, so
 {% if env_local %}
-{% if env_local %}
 `deploy/dev/app-overlay` removes the bucket claims and every
-{% endif %}
 {% endif %}
 `s3-events-<event>` source.
 
