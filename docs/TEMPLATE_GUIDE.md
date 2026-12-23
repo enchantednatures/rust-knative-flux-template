@@ -280,7 +280,7 @@ template/
 | `{{ flagger_prometheus_url_staging }}` | Prometheus URL for staging custom metric gate | `http://prometheus.observability.svc.cluster.local:9090` |
 | `{{ flagger_prometheus_url_prod }}` | Prometheus URL for prod custom metric gate | same (dev-only default; set per cluster) |
 | `flagger_load_tester_{namespace,service_name,scheme,port,path}` | `flagger.loadTester.*` k6 load-tester URL | `flagger-system` / `k6-loadtester` / `http` / `80` / `/launch-test` |
-| `flagger_load_test_{smoke_path,path,smoke_timeout,timeout}` | `services.app.flagger.loadTest.*` k6 paths/timeouts | `/health/live`, `/`, `1m`, `5m` |
+| `flagger_load_test_{smoke_path,path,smoke_timeout,timeout}` | `services.app.flagger.loadTest.*` k6 paths/timeouts | `/health/live`, `/health/live`, `1m`, `5m` |
 
 ---
 

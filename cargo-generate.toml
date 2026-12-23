@@ -455,7 +455,7 @@ flagger_load_tester_port = { prompt = "Flagger load-tester service port", type =
 flagger_load_tester_path = { prompt = "Flagger load-tester launch endpoint path", type = "string", default = "/launch-test" }
 # k6 load-test webhook paths and timeouts (services.app.flagger.loadTest.*)
 flagger_load_test_smoke_path = { prompt = "Canary smoke-test path (k6 pre-rollout)", type = "string", default = "/health/live" }
-flagger_load_test_path = { prompt = "Canary load-test path (k6 rollout)", type = "string", default = "/" }
+flagger_load_test_path = { prompt = "Canary load-test path (k6 rollout)", type = "string", default = "/health/live" }
 flagger_load_test_smoke_timeout = { prompt = "Canary smoke-test webhook timeout (Go duration)", type = "string", default = "1m" }
 flagger_load_test_timeout = { prompt = "Canary load-test webhook timeout (Go duration)", type = "string", default = "5m" }
 

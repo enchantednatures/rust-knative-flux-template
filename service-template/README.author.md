@@ -76,8 +76,10 @@ package. `db_name` must be a PostgreSQL-safe identifier (<= 63 bytes) and must n
   value is supplied. Added-service canaries set the chart's `metrics.successRateThreshold`
   and `metrics.latencyP99ThresholdMs`, keep `loadTest.enabled: false`, and never emit the
   removed `metrics.prometheusAddress` field; builtin gates query the platform Flagger
-  operator's cluster-wide `metricsServer` and the platform owns the `k6-loadtester` and
-  custom-metric `MetricTemplate`.
+  operator's cluster-wide `metricsServer`. Because load testing is disabled, the
+  added service needs organic traffic through the Knative gateway during rollout
+  (enable `loadTest` manually only after replacing the chart's default
+  `<service>-canary` script target with the service FQDN).
 - `include_redis` reuses the project-level Redis Secret (`APP__REDIS__URL`);
   when false the service omits `[redis]`, the env entry, and the service-core
   `redis` feature so it starts without Redis. `scripts/add-service.sh` detects

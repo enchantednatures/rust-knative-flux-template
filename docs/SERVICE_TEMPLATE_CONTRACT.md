@@ -219,8 +219,10 @@ Marker contract (in each service HelmRelease):
   `metrics.latencyP99ThresholdMs` fields (never the removed
   `metrics.prometheusAddress` field), keep `loadTest.enabled: false`, and inherit
   the threshold values from the platform HelmRelease when present. The builtin
-  gates query the cluster-wide Flagger operator `metricsServer`; the platform
-  owns the k6-loadtester and per-environment custom-metric `MetricTemplate`.
+  gates query the cluster-wide Flagger operator `metricsServer`; with load
+  testing disabled, added services rely on organic gateway traffic during
+  rollout (the platform owns the k6-loadtester and per-environment custom-metric
+  `MetricTemplate`).
 - `kafka.sources.*.sink` must reference a Knative service; the chart fails
   closed for a Deployment sink.
 - The template uses the `pingsources` addition when `feature_cron` is enabled.

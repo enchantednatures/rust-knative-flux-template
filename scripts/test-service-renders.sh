@@ -160,7 +160,7 @@ flagger_load_tester_scheme = "http"
 flagger_load_tester_port = "80"
 flagger_load_tester_path = "/launch-test"
 flagger_load_test_smoke_path = "/health/live"
-flagger_load_test_path = "/"
+flagger_load_test_path = "/health/live"
 flagger_load_test_smoke_timeout = "1m"
 flagger_load_test_timeout = "5m"
 EOF

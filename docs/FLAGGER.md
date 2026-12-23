@@ -69,7 +69,7 @@ workloads (ignored for `Deployment`).
 | `flagger_load_tester_port` | `flagger.loadTester.port` | `80` | Load-tester Service port |
 | `flagger_load_tester_path` | `flagger.loadTester.path` | `/launch-test` | k6 launch endpoint path |
 | `flagger_load_test_smoke_path` | `services.app.flagger.loadTest.smokePath` | `/health/live` | Pre-rollout smoke path |
-| `flagger_load_test_path` | `services.app.flagger.loadTest.path` | `/` | Rollout load-test path |
+| `flagger_load_test_path` | `services.app.flagger.loadTest.path` | `/health/live` | Rollout load-test path (must be a GET route that returns 2xx) |
 | `flagger_load_test_smoke_timeout` | `services.app.flagger.loadTest.smokeTimeout` | `1m` | Smoke webhook timeout |
 | `flagger_load_test_timeout` | `services.app.flagger.loadTest.timeout` | `5m` | Load-test webhook timeout |
 
@@ -87,7 +87,7 @@ New image pushed
   → Flagger detects new revision → starts canary analysis
 
   Step 0 — Smoke test (pre-rollout):
-    → k6 webhook hits the configured smokePath on the canary service for 1m
+    → k6 webhook hits the configured smokePath on the service (5 checks)
     → Non-zero exit? → Abort immediately, no traffic shifted
 
   Step 1..N — Load test + metric gates (rollout, every 1 minute):
@@ -144,10 +144,12 @@ webhook URLs, timeouts, `smokePath`, and `path`.
 | smoke-test | pre-rollout | `{{ flagger_load_test_smoke_path }}` | `{{ flagger_load_test_smoke_timeout }}` | `loadTest.smokePath` / `loadTest.smokeTimeout` |
 | load-test | rollout | `{{ flagger_load_test_path }}` | `{{ flagger_load_test_timeout }}` | `loadTest.path` / `loadTest.timeout` |
 
-The postRenderer-rendered load-test script uses 10 virtual users for `1m`, a
-500 ms p95 threshold, and a 1% error-rate threshold; the smoke script asserts
-every check returns HTTP 200 (so DNS or non-2xx errors fail the pre-rollout
-check). Tune the scripts in the Canary postRenderer in
+Both generated defaults use `GET /health/live` (the root `/` route is
+POST-only for CloudEvents, so it returns 405 to the k6 GET). The postRenderer
+load-test script uses 10 virtual users for `1m`, a 500 ms p95 threshold, and a
+1% error-rate threshold; the smoke script runs 5 iterations and asserts every
+check returns HTTP 200 (so DNS or non-2xx errors fail the pre-rollout check).
+Tune the scripts in the Canary postRenderer in
 `deploy/base/helmrelease.yaml` (the chart's `loadTest.script`/`vus`/`duration`
 values are superseded by that postRenderer for the Knative provider). Set
 `services.app.flagger.loadTest.webhookUrl` to override the derived load-tester
@@ -325,6 +327,8 @@ its full cluster-local FQDN:
 
 The postRenderer renders the project name and `target_namespace` into both
 scripts (the chart's default `<service>-canary` host does not exist for the
-Knative provider). The load-test webhook URL is derived from
+Knative provider) and assumes the standard `cluster.local` domain; custom
+`global.clusterDomain` values are not wired yet (see issue #192). The
+load-test webhook URL is derived from
 `flagger.loadTester.namespace` and `flagger.loadTester.serviceName`,
 independently of the app namespace.

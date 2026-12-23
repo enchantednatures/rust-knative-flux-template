@@ -171,7 +171,7 @@ the service template directly on a minimal project, pass
 | `service_account` | ServiceAccount + pod template binding | ServiceAccount + pod template binding |
 | `kafka_publish` | supported | supported |
 | `kafka_source` | supported (KafkaSource) | not supported (forced off) |
-| `enable_flagger` | supported (builtin success-rate/p99 gates; `loadTest` disabled) | not supported (forced off) |
+| `enable_flagger` | supported (builtin success-rate/p99 gates; `loadTest` disabled, relies on organic traffic) | not supported (forced off) |
 | `include_postgres` | reuses the shared CNPG cluster via a `Database` CR | same |
 | `include_s3` | reuses `<project>-app-data` Secret/ConfigMap | same |
 | `enable_image_updates` | per-service Flux image resources | same |

@@ -329,7 +329,7 @@ jobs:
           flagger_load_tester_port = "80"
           flagger_load_tester_path = "/launch-test"
           flagger_load_test_smoke_path = "/health/live"
-          flagger_load_test_path = "/"
+          flagger_load_test_path = "/health/live"
           flagger_load_test_smoke_timeout = "2m"
           flagger_load_test_timeout = "10m"
           EOF
@@ -1561,8 +1561,8 @@ jobs:
           # no overlay), so apply the generated MetricTemplate component and the
           # HelmRelease's Canary postRenderer once to mirror production, then
           # assert the custom metric gate exists exactly once before tuning
-          # analysis params. The shipped k6-loadtester runs the chart's k6
-          # webhooks unchanged.
+          # analysis params. The postRenderer also points the k6 scripts at the
+          # Knative Service FQDN, and the shipped k6-loadtester runs them.
           for i in $(seq 1 60); do
             kubectl get canary ${SERVICE_NAME} -n default >/dev/null 2>&1 && break
             sleep 5

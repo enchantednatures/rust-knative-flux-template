@@ -124,7 +124,9 @@ Flagger canary promotion is enabled with the chart's builtin success-rate/p99
 metric gates (`successRateThreshold` / `latencyP99ThresholdMs`, inherited from
 the platform HelmRelease). The gates query the platform Flagger operator's
 cluster-wide `metricsServer`; the k6 load test and custom metric gate are
-disabled for added services.
+disabled for added services, so the service needs organic Knative gateway
+traffic during rollout (or enable `loadTest` with a script targeting the
+service FQDN).
 {%- endif %}
 {% endif %}
 {%- if service_account != "" %}
