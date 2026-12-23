@@ -194,8 +194,8 @@ patches:
 
 
   {% if feature_flagger %}
-  # Canary metric gates must query THIS environment's Prometheus. The flagger
-  # component's fallback (dev observability URL) does not exist here.
+  # Custom canary metric gate must query THIS environment's Prometheus. The
+  # MetricTemplate fallback (dev observability URL) does not exist here.
   # See docs/FLAGGER.md "Prerequisites".
   - target:
       kind: MetricTemplate

@@ -234,14 +234,12 @@ app_expected = [
     ("Cluster", "ns-isolation-postgres"),
     ("ObjectStore", "ns-isolation-postgres-backup-store"),
     ("ScheduledBackup", "ns-isolation-postgres-backup"),
+    # The Canary itself is rendered by the ksvc chart from the HelmRelease
+    # values; the overlay component only supplies the custom MetricTemplate.
+    ("MetricTemplate", "custom-metric"),
 ]
 if env == "dev":
     app_expected.append(("Pooler", "ns-isolation-postgres-rw-pooler"))
-if env != "dev":
-    app_expected.extend([
-        ("Canary", "ns-isolation"),
-        ("MetricTemplate", "custom-metric"),
-    ])
 for kind, name in app_expected:
     doc = find(kind, name)
     ns = (doc.get("metadata") or {}).get("namespace")

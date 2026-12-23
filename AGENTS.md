@@ -763,9 +763,8 @@ deploy/
 │   ├── Chart.yaml               # ksvc 1.2.1 (oci://ghcr.io/enchantednatures/charts)
 │   └── templates/common.yaml
 ├── components/                  # Optional Kustomize Components
-│   └── flagger/                 # Canary + metric templates (staging/prod)
+│   └── flagger/                 # Custom metric MetricTemplate only (Canary is chart-rendered)
 │       ├── kustomization.yaml
-│       ├── canary.yaml
 │       └── metric-templates.yaml
 ├── dev/                         # Local dev infrastructure (installed imperatively)
 │   ├── app-overlay/             # Kind-only overlay: drops chart buckets, points ObjectStore at RustFS
@@ -966,7 +965,7 @@ entirely absent when the prompt answers `false`.
 ## Active Technologies
 - Rust 1.92+ (existing template), YAML manifests for Kubernetes resources + CloudNativePG Operator 1.28.0 (Kubernetes CRDs), Barman Cloud Plugin (barman-cloud.cloudnative-pg.io), FluxCD for GitOps deploymen (001-cloudnative-postgres-backups)
 - PostgreSQL (deployed via CloudNativePG operator), S3-compatible object storage backed by chart-provisioned ObjectBucketClaims (Ceph RGW in dev/staging/prod, RustFS for local Kind) (001-cloudnative-postgres-backups)
-- Flagger >=1.41.0 (optional, `flagger` feature flag — 1.41 introduced the Knative provider), flagger-loadtester >=0.34.0, Knative provider (no service mesh)
+- Flagger >=1.41.0 (optional, `flagger` feature flag — 1.41 introduced the Knative provider), k6-loadtester (grafana/flagger-k6-webhook chart 1.5.9), Knative provider (no service mesh)
 - GitHub Actions Runner Controller (ARC) gha-runner-scale-set >=0.15.1 (optional, `feature_gha_runner` flag), Docker-in-Docker sidecar, scale-to-zero
 
 ## Flagger Canary Release Promotion
@@ -980,15 +979,24 @@ FluxCD GitRepository
   └── FluxCD Kustomization (flagger)
         └── deploy/infrastructure/flagger/operator/
               ├── namespace.yaml           # flagger-system namespace
-              ├── helmrepository.yaml      # flagger.app Helm repo
-              └── helmrelease.yaml         # Flagger operator + loadtester
+              ├── helmrepository.yaml      # flagger.app + grafana k6 webhook Helm repos
+              └── helmrelease.yaml         # Flagger operator + k6-loadtester
 
 FluxCD Kustomization (app) dependsOn (flagger)
-  └── deploy/overlays/staging|prod/kustomization.yaml
+  ├── deploy/base/helmrelease.yaml
+  │     ├── flagger.loadTester.*          # k6 load-tester URL
+  │     └── services.app.flagger.*        # chart-rendered Canary values
+  └── deploy/overlays/{dev,staging,prod}/kustomization.yaml
         └── ../../components/flagger/      # Kustomize Component
-              ├── canary.yaml              # Canary CRD (wraps KnativeService)
-              └── metric-templates.yaml    # Custom app metric gate (address patched per env)
+              └── metric-templates.yaml    # Custom metric MetricTemplate (address patched per env)
 ```
+
+The ksvc chart renders the `Canary` itself (builtin success-rate/p99 gates +
+k6 webhooks); a HelmRelease postRenderer appends the custom metric gate that
+references the `custom-metric` MetricTemplate and rewrites both k6 webhook
+scripts to target `<service>.<target_namespace>.svc.cluster.local` instead of
+the chart default `<service>-canary` host (which does not exist for the
+Knative provider).
 
 ### How It Works
 
@@ -1009,9 +1017,18 @@ FluxCD Kustomization (app) dependsOn (flagger)
 |---|---|---|
 | `canary_success_rate_threshold` | `99` | Min HTTP success rate % |
 | `canary_latency_threshold_ms` | `500` | Max p99 latency in ms |
-| `flagger_prometheus_url_staging` | dev observability URL | Prometheus queried by staging canary gates |
-| `flagger_prometheus_url_prod` | dev observability URL | Prometheus queried by prod canary gates |
+| `flagger_prometheus_url_staging` | dev observability URL | Prometheus queried by staging custom metric gate |
+| `flagger_prometheus_url_prod` | dev observability URL | Prometheus queried by prod custom metric gate |
 | `flagger_operator_metrics_server` | dev observability URL | Prometheus for the Flagger operator's built-in checks |
+| `flagger_load_tester_namespace` | `flagger-system` | `flagger.loadTester.namespace` |
+| `flagger_load_tester_service_name` | `k6-loadtester` | `flagger.loadTester.serviceName` |
+| `flagger_load_tester_scheme` | `http` | `flagger.loadTester.scheme` (`http`/`https`) |
+| `flagger_load_tester_port` | `80` | `flagger.loadTester.port` |
+| `flagger_load_tester_path` | `/launch-test` | `flagger.loadTester.path` |
+| `flagger_load_test_smoke_path` | `/health/live` | `services.app.flagger.loadTest.smokePath` |
+| `flagger_load_test_path` | `/` | `services.app.flagger.loadTest.path` |
+| `flagger_load_test_smoke_timeout` | `1m` | `services.app.flagger.loadTest.smokeTimeout` |
+| `flagger_load_test_timeout` | `5m` | `services.app.flagger.loadTest.timeout` |
 
 > **Prometheus is a hard requirement** for any cluster running canaries: without a
 > reachable Prometheus, every gate fails and rollouts halt after 5 consecutive
@@ -1023,7 +1040,13 @@ FluxCD Kustomization (app) dependsOn (flagger)
 
 Flagger is cluster-wide — install once via `deploy/flux/flagger-kustomization.yaml`.
 The app FluxCD Kustomization should declare `dependsOn: [{name: flagger}]` to ensure
-CRDs exist before Canary objects are applied.
+CRDs exist before Canary objects are applied. The Kustomization installs the
+Flagger operator plus the `k6-loadtester` HelmRelease (chart `k6-loadtester` from
+`https://grafana.github.io/flagger-k6-webhook`, image
+`ghcr.io/grafana/flagger-k6-webhook:v0.5.9`, Service port 80 -> container 8000)
+so the generated `/launch-test` k6 webhooks work. The stock flagger.app
+`flagger-loadtester` is not installed (it has hey/wrk/ghz, no k6 or
+`/launch-test`).
 
 **Do NOT install Flagger per-application namespace** — it will conflict with an existing
 cluster-wide installation.
@@ -1038,7 +1061,7 @@ kubectl describe canary <service-name> -n <namespace>
 kubectl logs -n flagger-system deploy/flagger -f
 
 # Check load tester
-kubectl logs -n flagger-system deploy/flagger-loadtester -f
+kubectl logs -n flagger-system deploy/k6-loadtester -f
 
 # Manually pause a canary (halts traffic shifting until resumed)
 kubectl annotate canary/<service-name> flagger.app/canary.paused="true" -n <namespace>
@@ -1059,27 +1082,30 @@ Edit `deploy/components/flagger/metric-templates.yaml` to:
 - Update the custom metric PromQL query with your business KPI
 - Add additional MetricTemplates for extra gates
 
-Edit `deploy/components/flagger/canary.yaml` to:
-- Adjust `stepWeight` (default 10%), `maxWeight` (default 50%), `interval` (default 1m)
-- Change `threshold` (default 5 consecutive failures before rollback)
-- Add/remove metric gates
-- Configure notification webhooks (Slack, PagerDuty, etc.)
+Edit `deploy/base/helmrelease.yaml` to:
+- Adjust `services.app.flagger.analysis.{stepWeight,maxWeight,interval,threshold}`
+- Adjust `services.app.flagger.metrics.{successRateThreshold,latencyP99ThresholdMs}`
+- Adjust `services.app.flagger.loadTest.{smokePath,path,smokeTimeout,timeout}`
+- Adjust `flagger.loadTester.{namespace,serviceName,scheme,port,path}`
+- Configure notification webhooks via a Canary postRenderer patch
+
+Edit `deploy/components/flagger/metric-templates.yaml` to update the custom
+metric PromQL query with your business KPI, and adjust the matching Canary
+postRenderer gate in `deploy/base/helmrelease.yaml`.
 
 ### File Structure
 
 ```
 deploy/
 ├── components/flagger/
-│   ├── kustomization.yaml       # Kustomize Component declaration
-│   ├── canary.yaml              # Flagger Canary CRD
+│   ├── kustomization.yaml       # Kustomize Component (custom MetricTemplate only)
 │   └── metric-templates.yaml    # Custom app metric gate (MetricTemplate)
 ├── infrastructure/flagger/
 │   └── operator/
 │       ├── kustomization.yaml   # References namespace + helmrepository + helmrelease
 │       ├── namespace.yaml       # flagger-system namespace
-│       ├── helmrepository.yaml  # flagger.app Helm chart repository
-│       ├── helmrelease.yaml     # Flagger + loadtester HelmReleases
-│       └── helmrelease.yaml     # Flagger + loadtester HelmReleases
+│       ├── helmrepository.yaml  # flagger.app + flagger-k6-webhook Helm chart repositories
+│       └── helmrelease.yaml     # Flagger + k6-loadtester HelmReleases
 └── flux/
     └── flagger-kustomization.yaml  # FluxCD Kustomization for the operator
 ```
@@ -1253,6 +1279,20 @@ GitHub event (workflow_dispatch / pull_request / /oc comment)
   `GRAFANA_DASHBOARDS`, `FLAGGER`) and the Flagger `MetricTemplate` comments
   include per-route PromQL and app-histogram p99 examples, and the generated
   health test asserts exposition format, buckets, and route-label boundedness.
+- chart-managed-flagger: `feature_flagger` now renders the Canary from the ksvc
+  chart's `services.app.flagger` values instead of a standalone
+  `deploy/components/flagger/canary.yaml`; prompts cover
+  `flagger.loadTester.{namespace,serviceName,scheme,port,path}` and
+  `services.app.flagger.loadTest.{smokePath,path,smokeTimeout,timeout}` plus
+  the existing success-rate/p99 thresholds. A HelmRelease postRenderer appends
+  the custom metric gate backed by the `custom-metric` MetricTemplate component
+  (per-env Prometheus address patches preserved), and CI renders the chart to
+  assert k6 webhook URLs, paths, timeouts, and metadata thresholds. The
+  operator stack ships Grafana's `k6-loadtester` chart (port 80 -> 8000) so the
+  defaults actually serve `/launch-test` with k6; the E2E uses the chart
+  postRenderer/MetricTemplate gate once rather than appending a duplicate, and
+  the thin service template uses the chart's new metric fields with `loadTest`
+  disabled and no removed `prometheusAddress` patches.
 - template-values-validation: `ci/template-values-full.toml` and
   `template-values.toml` now supply every active placeholder (including the
   conditional Kafka keys and template origin refs), and

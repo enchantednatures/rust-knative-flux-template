@@ -346,6 +346,15 @@ jobs:
           flagger_prometheus_url_staging = "http://prometheus.staging.svc.cluster.local:9090"
           flagger_prometheus_url_prod = "http://prometheus.prod.svc.cluster.local:9090"
           flagger_operator_metrics_server = "http://prometheus.observability.svc.cluster.local:9090"
+          flagger_load_tester_namespace = "canary-system"
+          flagger_load_tester_service_name = "k6-loadtester"
+          flagger_load_tester_scheme = "https"
+          flagger_load_tester_port = "8443"
+          flagger_load_tester_path = "/launch-test"
+          flagger_load_test_smoke_path = "/health/live"
+          flagger_load_test_path = "/api/health"
+          flagger_load_test_smoke_timeout = "2m"
+          flagger_load_test_timeout = "10m"
           TOML_FLAGGER
           fi
 
@@ -994,8 +1003,12 @@ jobs:
         run: |
           set -euo pipefail
           cd "$GENERATED_DIR"
+          if ! command -v helm >/dev/null 2>&1; then
+            curl -fsSL https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash
+          fi
           curl -sSLo /tmp/yq.tar.gz https://github.com/mikefarah/yq/releases/download/v4.44.3/yq_linux_amd64.tar.gz
           tar -xzf /tmp/yq.tar.gz -C /tmp && sudo mv /tmp/yq_linux_amd64 /usr/local/bin/yq
+          helm version --short
           STAGING_SENTINEL="http://prometheus.staging.svc.cluster.local:9090"
           PROD_SENTINEL="http://prometheus.prod.svc.cluster.local:9090"
           DEV_URL="prometheus.observability.svc.cluster.local:9090"
@@ -1044,14 +1057,108 @@ jobs:
           assert_env staging /tmp/staging-flagger.yaml "$STAGING_SENTINEL" "$PROD_SENTINEL"
           assert_env prod /tmp/prod-flagger.yaml "$PROD_SENTINEL" "$STAGING_SENTINEL"
 
-          # operator kustomization: loadtester HelmRelease + templated
-          # metricsServer (webhook commands run hey from the stock image —
-          # no script ConfigMap is mounted)
+          # Chart-managed Flagger: the HelmRelease values must carry the
+          # prompted load-tester target and k6 paths/timeouts, and the chart
+          # must render them into the Canary webhooks (with the custom metric
+          # gate appended by the HelmRelease postRenderer).
+          require_value() {
+            local description="$1" expected="$2" actual="$3"
+            if [[ "${actual}" != "${expected}" ]]; then
+              echo "FAIL: ${description}: expected '${expected}', got '${actual:-<empty>}'"
+              exit 1
+            fi
+            echo "PASS: ${description}"
+          }
+          require_value "flagger.loadTester.namespace" "canary-system" \
+            "$(yq '.spec.values.flagger.loadTester.namespace' deploy/base/helmrelease.yaml)"
+          require_value "flagger.loadTester.serviceName" "k6-loadtester" \
+            "$(yq '.spec.values.flagger.loadTester.serviceName' deploy/base/helmrelease.yaml)"
+          require_value "flagger.loadTester.scheme" "https" \
+            "$(yq '.spec.values.flagger.loadTester.scheme' deploy/base/helmrelease.yaml)"
+          require_value "flagger.loadTester.port" "8443" \
+            "$(yq '.spec.values.flagger.loadTester.port' deploy/base/helmrelease.yaml)"
+          require_value "flagger.loadTester.path" "/launch-test" \
+            "$(yq '.spec.values.flagger.loadTester.path' deploy/base/helmrelease.yaml)"
+          require_value "flagger.loadTest.smokePath" "/health/live" \
+            "$(yq '.spec.values.services.app.flagger.loadTest.smokePath' deploy/base/helmrelease.yaml)"
+          require_value "flagger.loadTest.path" "/api/health" \
+            "$(yq '.spec.values.services.app.flagger.loadTest.path' deploy/base/helmrelease.yaml)"
+          require_value "flagger.loadTest.smokeTimeout" "2m" \
+            "$(yq '.spec.values.services.app.flagger.loadTest.smokeTimeout' deploy/base/helmrelease.yaml)"
+          require_value "flagger.loadTest.timeout" "10m" \
+            "$(yq '.spec.values.services.app.flagger.loadTest.timeout' deploy/base/helmrelease.yaml)"
+
+          [ ! -e deploy/components/flagger/canary.yaml ] \
+            || { echo "FAIL: standalone Canary component still shipped"; exit 1; }
+
+          helm dependency build deploy/chart >/tmp/flagger-helm-dependency.log 2>&1 \
+            || { tail -40 /tmp/flagger-helm-dependency.log; exit 1; }
+          PROJECT_NAME="${GENERATED_DIR##*/}"
+          VALUES_FILE=/tmp/flagger-values.yaml
+          yq eval '.spec.values' deploy/base/helmrelease.yaml > "$VALUES_FILE"
+          helm template "$PROJECT_NAME" deploy/chart -f "$VALUES_FILE" -n default \
+            > /tmp/flagger-render.yaml
+
+          require_value "Canary smoke webhook URL" \
+            "https://k6-loadtester.canary-system:8443/launch-test" \
+            "$(yq 'select(.kind == "Canary") | .spec.analysis.webhooks[0].url' /tmp/flagger-render.yaml | head -1)"
+          require_value "Canary load webhook URL" \
+            "https://k6-loadtester.canary-system:8443/launch-test" \
+            "$(yq 'select(.kind == "Canary") | .spec.analysis.webhooks[1].url' /tmp/flagger-render.yaml | head -1)"
+          require_value "Canary smoke webhook timeout" "2m" \
+            "$(yq 'select(.kind == "Canary") | .spec.analysis.webhooks[0].timeout' /tmp/flagger-render.yaml | head -1)"
+          require_value "Canary load webhook timeout" "10m" \
+            "$(yq 'select(.kind == "Canary") | .spec.analysis.webhooks[1].timeout' /tmp/flagger-render.yaml | head -1)"
+          grep -Fq "svc.cluster.local/health/live" /tmp/flagger-render.yaml \
+            || { echo "FAIL: smoke k6 script does not use the configured smokePath"; exit 1; }
+          grep -Fq "svc.cluster.local/api/health" /tmp/flagger-render.yaml \
+            || { echo "FAIL: rollout k6 script does not use the configured path"; exit 1; }
+
+          # Flux applies the HelmRelease postRenderer on top of the chart
+          # output. Apply the Canary patches here too and verify the k6
+          # scripts target the Knative Service FQDN (the chart default
+          # <service>-canary host does not exist with the Knative provider)
+          # and that the custom metric gate is appended exactly once.
+          POST_DIR="$(mktemp -d)"
+          cp /tmp/flagger-render.yaml "$POST_DIR/manifest.yaml"
+          yq eval '{"apiVersion": "kustomize.config.k8s.io/v1beta1", "kind": "Kustomization", "resources": ["manifest.yaml"], "patches": [.spec.postRenderers[].kustomize.patches[] | select(.target.kind == "Canary")]}' \
+            deploy/base/helmrelease.yaml > "$POST_DIR/kustomization.yaml"
+          kubectl kustomize "$POST_DIR" > /tmp/flagger-postrendered.yaml
+          rm -rf "$POST_DIR"
+          APP_NS="$(yq '.metadata.namespace' deploy/base/helmrelease.yaml)"
+          grep -Fq "http://${PROJECT_NAME}.${APP_NS}.svc.cluster.local/health/live" /tmp/flagger-postrendered.yaml \
+            || { echo "FAIL: postrendered smoke k6 script does not target the Knative Service smokePath"; exit 1; }
+          grep -Fq "http://${PROJECT_NAME}.${APP_NS}.svc.cluster.local/api/health" /tmp/flagger-postrendered.yaml \
+            || { echo "FAIL: postrendered rollout k6 script does not target the Knative Service path"; exit 1; }
+          if grep -Fq "${PROJECT_NAME}-canary.${APP_NS}.svc.cluster.local" /tmp/flagger-postrendered.yaml; then
+            echo "FAIL: postrendered k6 script still targets the nonexistent -canary host"
+            exit 1
+          fi
+          require_value "postrendered Canary metric gate count" "3" \
+            "$(yq 'select(.kind == "Canary") | .spec.analysis.metrics | length' /tmp/flagger-postrendered.yaml | head -1)"
+          require_value "Canary success-rate gate" "99" \
+            "$(yq 'select(.kind == "Canary") | .spec.analysis.metrics[0].thresholdRange.min' /tmp/flagger-render.yaml | head -1)"
+          require_value "Canary p99 gate" "500" \
+            "$(yq 'select(.kind == "Canary") | .spec.analysis.metrics[1].thresholdRange.max' /tmp/flagger-render.yaml | head -1)"
+          grep -Fq 'path: /spec/analysis/metrics/-' deploy/base/helmrelease.yaml \
+            || { echo "FAIL: custom metric gate postRenderer missing"; exit 1; }
+
+          # operator kustomization: k6-loadtester HelmRelease + templated
+          # metricsServer. The shipped loadtester must serve the chart defaults
+          # (k6-loadtester in flagger-system on port 80 at /launch-test).
           kubectl kustomize deploy/infrastructure/flagger/operator > /tmp/operator-flagger.yaml
-          grep -Fq 'name: flagger-loadtester' /tmp/operator-flagger.yaml \
-            || { echo "FAIL: loadtester HelmRelease missing from operator kustomization"; exit 1; }
+          grep -Fq 'name: k6-loadtester' /tmp/operator-flagger.yaml \
+            || { echo "FAIL: k6 loadtester HelmRelease/Service missing from operator kustomization"; exit 1; }
+          grep -Fq 'chart: k6-loadtester' /tmp/operator-flagger.yaml \
+            || { echo "FAIL: k6 loadtester chart not referenced by operator kustomization"; exit 1; }
+          grep -Fq 'url: https://grafana.github.io/flagger-k6-webhook' /tmp/operator-flagger.yaml \
+            || { echo "FAIL: k6 loadtester HelmRepository missing from operator kustomization"; exit 1; }
+          grep -Fq 'port: 80' /tmp/operator-flagger.yaml \
+            || { echo "FAIL: k6 loadtester Service is not exposed on port 80"; exit 1; }
           grep -Fq 'metricsServer: http://prometheus.observability.svc.cluster.local:9090' /tmp/operator-flagger.yaml \
             || { echo "FAIL: operator metricsServer not templated"; exit 1; }
+          grep -Fq 'name: k6-loadtester' deploy/flux/flagger-kustomization.yaml \
+            || { echo "FAIL: Flux health check does not target the k6-loadtester deployment"; exit 1; }
 
           for env in staging prod; do
             grep -Fq 'flagger-kustomization.yaml' "deploy/flux/config/${env}/kustomization.yaml" \

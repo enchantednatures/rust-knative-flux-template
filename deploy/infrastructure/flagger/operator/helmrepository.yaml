@@ -6,3 +6,16 @@ metadata:
 spec:
   interval: 1h
   url: https://flagger.app
+
+---
+# Grafana's k6 webhook: the load tester expected by the ksvc chart's
+# services.<key>.flagger.loadTest values. The stock flagger loadtester chart
+# ships hey/wrk/ghz (no k6) and has no /launch-test endpoint.
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: HelmRepository
+metadata:
+  name: flagger-k6-webhook
+  namespace: flagger-system
+spec:
+  interval: 1h
+  url: https://grafana.github.io/flagger-k6-webhook

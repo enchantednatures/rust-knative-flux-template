@@ -520,13 +520,25 @@ canary_success_rate_threshold = { prompt = "Minimum HTTP success rate % for cana
 canary_latency_threshold_ms = { prompt = "Maximum p99 latency in ms for canary promotion", type = "string", default = "500" }
 # Prometheus URL for the Flagger operator's built-in metric checks (cluster-wide install)
 flagger_operator_metrics_server = { prompt = "Prometheus URL for the Flagger operator metrics server", type = "string", default = "http://prometheus.observability.svc.cluster.local:9090" }
+# k6 load-tester webhook target (flagger.loadTester.* chart values). The
+# per-service loadTest.webhookUrl is derived from these unless overridden.
+flagger_load_tester_namespace = { prompt = "Flagger load-tester namespace", type = "string", default = "flagger-system" }
+flagger_load_tester_service_name = { prompt = "Flagger load-tester service name", type = "string", default = "k6-loadtester" }
+flagger_load_tester_scheme = { prompt = "Flagger load-tester URL scheme", choices = ["http", "https"], default = "http", type = "string" }
+flagger_load_tester_port = { prompt = "Flagger load-tester service port", type = "string", default = "80" }
+flagger_load_tester_path = { prompt = "Flagger load-tester launch endpoint path", type = "string", default = "/launch-test" }
+# k6 load-test webhook paths and timeouts (services.app.flagger.loadTest.*)
+flagger_load_test_smoke_path = { prompt = "Canary smoke-test path (k6 pre-rollout)", type = "string", default = "/health/live" }
+flagger_load_test_path = { prompt = "Canary load-test path (k6 rollout)", type = "string", default = "/health/live" }
+flagger_load_test_smoke_timeout = { prompt = "Canary smoke-test webhook timeout (Go duration)", type = "string", default = "1m" }
+flagger_load_test_timeout = { prompt = "Canary load-test webhook timeout (Go duration)", type = "string", default = "5m" }
 
 [conditional.'feature_flagger && env_staging'.placeholders]
-# Prometheus URL queried by canary metric gates in staging (patched into the flagger component)
+# Prometheus URL for the custom MetricTemplate gate in staging (overlay patch)
 flagger_prometheus_url_staging = { prompt = "Prometheus URL for staging canary metric gates", type = "string", default = "http://prometheus.observability.svc.cluster.local:9090" }
 
 [conditional.'feature_flagger && env_prod'.placeholders]
-# Prometheus URL queried by canary metric gates in prod (patched into the flagger component)
+# Prometheus URL for the custom MetricTemplate gate in prod (overlay patch)
 flagger_prometheus_url_prod = { prompt = "Prometheus URL for prod canary metric gates", type = "string", default = "http://prometheus.observability.svc.cluster.local:9090" }
 
 [conditional.'!feature_flagger']

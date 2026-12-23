@@ -49,7 +49,7 @@ these values from the generated project's local manifests:
 | Environments | `target_namespace_dev`, `target_namespace_staging`, `target_namespace_prod` |
 | Reused infrastructure | `pg_cluster`, `pg_app_secret`, `pg_ca_secret`, `pg_pooler_host`, `redis_url`, `otel_endpoint` (Redis fields are used only when `include_redis = true`) |
 | Kafka | `kafka_bootstrap_servers`, `kafka_bootstrap_servers_staging`, `kafka_bootstrap_servers_prod`, `kafka_topic`, `kafka_consumer_group`, `kafka_source_topic` |
-| Canary gates | `canary_prometheus_url_dev`, `canary_prometheus_url_staging`, `canary_prometheus_url_prod` |
+| Canary gates | `canary_success_rate_threshold`, `canary_latency_threshold_ms` (inherited from the platform HelmRelease when present) |
 
 `service_slug` is the kebab-case identity used for every Kubernetes/resource/image
 name; cargo-generate derives the snake-case `crate_name` from `--name` for the Rust
@@ -73,7 +73,13 @@ package. `db_name` must be a PostgreSQL-safe identifier (<= 63 bytes) and must n
   when `workload_deployment = true`.
 - `enable_flagger` is **Knative only**. `[conditional.'!enable_flagger || workload_deployment']`
   prunes the canary file, so a Deployment render cannot contain a Canary even if the
-  value is supplied.
+  value is supplied. Added-service canaries set the chart's `metrics.successRateThreshold`
+  and `metrics.latencyP99ThresholdMs`, keep `loadTest.enabled: false`, and never emit the
+  removed `metrics.prometheusAddress` field; builtin gates query the platform Flagger
+  operator's cluster-wide `metricsServer`. Because load testing is disabled, the
+  added service needs organic traffic through the Knative gateway during rollout
+  (enable `loadTest` manually only after replacing the chart's default
+  `<service>-canary` script target with the service FQDN).
 - `include_redis` reuses the project-level Redis Secret (`APP__REDIS__URL`);
   when false the service omits `[redis]`, the env entry, and the service-core
   `redis` feature so it starts without Redis. `scripts/add-service.sh` detects

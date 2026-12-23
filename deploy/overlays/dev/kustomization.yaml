@@ -25,6 +25,9 @@ resources:
   # - image-pull-secret.sops.yaml
 
 components:
+  {% if feature_flagger and workload_type == "Knative" %}
+  - ../../components/flagger
+  {% endif %}
   {% if feature_postgres %}
   - ../../components/postgres
   {% endif %}

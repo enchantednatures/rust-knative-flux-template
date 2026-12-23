@@ -414,22 +414,6 @@ overlay_bootstrap() {
 	' "$file"
 }
 
-# overlay_provider_address <file> - MetricTemplate.spec.provider.address patch.
-overlay_provider_address() {
-	local file="$1"
-	[[ -f "$file" ]] || return 0
-	awk '
-		/provider\/address/ { want = 1; next }
-		want && /^[[:space:]]*value:/ {
-			line = $0
-			sub(/^[[:space:]]*value:[[:space:]]*/, "", line)
-			gsub(/^["'\'']|["'\'']$/, "", line)
-			print line
-			exit
-		}
-	' "$file"
-}
-
 # toml_kafka_broker <file> - broker_url inside a rendered [kafka] table.
 toml_kafka_broker() {
 	local file="$1"
@@ -819,19 +803,23 @@ if [[ -f "$ROOT/deploy/flux/cnpg-operator-kustomization.yaml" ]] ||
 	CNPG_OPERATOR=true
 fi
 
-CANARY_DEV="http://prometheus.observability.svc.cluster.local:9090"
-CANARY_DEV_SRC="default"
-CANARY_STAGING="$(overlay_provider_address "$OVERLAYS/staging/kustomization.yaml")"
-CANARY_STAGING_SRC="repo"
-if [[ -z "$CANARY_STAGING" ]]; then
-	CANARY_STAGING="$CANARY_DEV"
-	CANARY_STAGING_SRC="default"
+# ksvc 2.0.0 chart canary thresholds (per-service builtin metric gates). They
+# inherit the platform HelmRelease values when present; per-env Prometheus URLs
+# only apply to the platform's custom MetricTemplate, which added services do
+# not render.
+CANARY_SUCCESS_RATE_THRESHOLD="$(yq_get 'select(.kind == "HelmRelease") | .spec.values.services.app.flagger.metrics.successRateThreshold' "$BASE_HR")"
+if [[ -z "$CANARY_SUCCESS_RATE_THRESHOLD" ]]; then
+	CANARY_SUCCESS_RATE_THRESHOLD="99"
+	CANARY_SUCCESS_RATE_SRC="default"
+else
+	CANARY_SUCCESS_RATE_SRC="repo"
 fi
-CANARY_PROD="$(overlay_provider_address "$OVERLAYS/prod/kustomization.yaml")"
-CANARY_PROD_SRC="repo"
-if [[ -z "$CANARY_PROD" ]]; then
-	CANARY_PROD="$CANARY_DEV"
-	CANARY_PROD_SRC="default"
+CANARY_LATENCY_THRESHOLD_MS="$(yq_get 'select(.kind == "HelmRelease") | .spec.values.services.app.flagger.metrics.latencyP99ThresholdMs' "$BASE_HR")"
+if [[ -z "$CANARY_LATENCY_THRESHOLD_MS" ]]; then
+	CANARY_LATENCY_THRESHOLD_MS="500"
+	CANARY_LATENCY_SRC="default"
+else
+	CANARY_LATENCY_SRC="repo"
 fi
 
 # Template origin: scripts/service-template.env wins, environment overrides it.
@@ -1792,9 +1780,8 @@ emit otel_endpoint "$OTEL_ENDPOINT" "$OTEL_SRC"
 emit kafka_bootstrap_servers "${KAFKA_DEV:-<none>}" "$KAFKA_DEV_SRC"
 emit kafka_bootstrap_servers_staging "${KAFKA_STAGING:-<none>}" "$KAFKA_STAGING_SRC"
 emit kafka_bootstrap_servers_prod "${KAFKA_PROD:-<none>}" "$KAFKA_PROD_SRC"
-emit canary_prometheus_url_dev "$CANARY_DEV" "$CANARY_DEV_SRC"
-emit canary_prometheus_url_staging "$CANARY_STAGING" "$CANARY_STAGING_SRC"
-emit canary_prometheus_url_prod "$CANARY_PROD" "$CANARY_PROD_SRC"
+emit canary_success_rate_threshold "$CANARY_SUCCESS_RATE_THRESHOLD" "$CANARY_SUCCESS_RATE_SRC"
+emit canary_latency_threshold_ms "$CANARY_LATENCY_THRESHOLD_MS" "$CANARY_LATENCY_SRC"
 emit template_repo_url "$TEMPLATE_REPO_URL" "$TEMPLATE_URL_SRC"
 emit template_ref "$TEMPLATE_REF" "$TEMPLATE_REF_SRC"
 echo
@@ -2101,13 +2088,8 @@ generate_and_register() {
 			toml_str replicas "$REPLICAS_OVERRIDE"
 			printf 'pdb_enabled = %s\n' "$PDB_ENABLED"
 			toml_str service_account "$SERVICE_ACCOUNT"
-			toml_str canary_prometheus_url_dev "$CANARY_DEV"
-			if [[ "$ENV_STAGING" == "true" ]]; then
-				toml_str canary_prometheus_url_staging "$CANARY_STAGING"
-			fi
-			if [[ "$ENV_PROD" == "true" ]]; then
-				toml_str canary_prometheus_url_prod "$CANARY_PROD"
-			fi
+			toml_str canary_success_rate_threshold "$CANARY_SUCCESS_RATE_THRESHOLD"
+			toml_str canary_latency_threshold_ms "$CANARY_LATENCY_THRESHOLD_MS"
 		fi
 	} > "$values_file"
 

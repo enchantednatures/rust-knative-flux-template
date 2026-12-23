@@ -143,7 +143,7 @@ overrides in the wrapper.
 | Environments | `target_namespace_dev`, `target_namespace_staging`, `target_namespace_prod` |
 | Reused infrastructure | `pg_cluster`, `pg_app_secret`, `pg_ca_secret`, `pg_pooler_host`, `otel_endpoint` (plus `redis_url` when `include_redis = true`) |
 | Kafka | `kafka_bootstrap_servers`, `kafka_bootstrap_servers_staging`, `kafka_bootstrap_servers_prod`, `kafka_topic`, `kafka_consumer_group`, `kafka_source_topic` |
-| Canary gates | `canary_prometheus_url_dev`, `canary_prometheus_url_staging`, `canary_prometheus_url_prod` |
+| Canary gates | `canary_success_rate_threshold`, `canary_latency_threshold_ms` (inherited from the platform HelmRelease when present) |
 
 `service_slug` is kebab-case and is used for every Kubernetes, Flux, and image name.
 cargo-generate derives the snake-case crate name from `--name`. `db_name` is a
@@ -174,7 +174,7 @@ the service template directly on a minimal project, pass
 | `service_account` | ServiceAccount + pod template binding | ServiceAccount + pod template binding |
 | `kafka_publish` | supported | supported |
 | `kafka_source` | supported (KafkaSource) | not supported (forced off) |
-| `enable_flagger` | supported | not supported (forced off) |
+| `enable_flagger` | supported (builtin success-rate/p99 gates; `loadTest` disabled, relies on organic traffic) | not supported (forced off) |
 | `include_postgres` | reuses the shared CNPG cluster via a `Database` CR | same |
 | `include_s3` | reuses `<project>-app-data` Secret/ConfigMap | same |
 | `enable_image_updates` | per-service Flux image resources | same |

@@ -154,6 +154,15 @@ canary_latency_threshold_ms = "500"
 flagger_prometheus_url_staging = "$PROM_STAGING"
 flagger_prometheus_url_prod = "$PROM_PROD"
 flagger_operator_metrics_server = "$PROM_DEV"
+flagger_load_tester_namespace = "flagger-system"
+flagger_load_tester_service_name = "k6-loadtester"
+flagger_load_tester_scheme = "http"
+flagger_load_tester_port = "80"
+flagger_load_tester_path = "/launch-test"
+flagger_load_test_smoke_path = "/health/live"
+flagger_load_test_path = "/health/live"
+flagger_load_test_smoke_timeout = "1m"
+flagger_load_test_timeout = "5m"
 EOF
 }
 
@@ -201,9 +210,8 @@ kafka_bootstrap_servers_prod = "$KAFKA_PROD"
 kafka_topic = "$SVC_NAME-events"
 kafka_consumer_group = "$SVC_NAME-consumers"
 kafka_source_topic = "$V_SOURCE_TOPIC"
-canary_prometheus_url_dev = "$PROM_DEV"
-canary_prometheus_url_staging = "$PROM_STAGING"
-canary_prometheus_url_prod = "$PROM_PROD"
+canary_success_rate_threshold = "99"
+canary_latency_threshold_ms = "500"
 EOF
 }
 
@@ -501,9 +509,6 @@ def main():
     parser.add_argument("--kafka-dev", required=True)
     parser.add_argument("--kafka-staging", required=True)
     parser.add_argument("--kafka-prod", required=True)
-    parser.add_argument("--prom-dev", required=True)
-    parser.add_argument("--prom-staging", required=True)
-    parser.add_argument("--prom-prod", required=True)
     parser.add_argument("--enable-service-account", type=int, default=0)
     parser.add_argument("--service-account-cluster-wide", type=int, default=0)
     parser.add_argument("--service-account-api-group", default="")
@@ -521,7 +526,6 @@ def main():
 
     namespaces = {"dev": args.ns_dev, "staging": args.ns_staging, "prod": args.ns_prod}
     kafka = {"dev": args.kafka_dev, "staging": args.kafka_staging, "prod": args.kafka_prod}
-    prom = {"dev": args.prom_dev, "staging": args.prom_staging, "prod": args.prom_prod}
     failures = 0
 
     def check(label, condition, detail=""):
@@ -611,6 +615,10 @@ def main():
         check(f"{prefix} env names unique", len(env_entries) == len(envs), f"{len(env_entries)} vs {len(envs)}")
         check(f"{prefix} no objectBuckets value", "objectBuckets" not in values)
         check(f"{prefix} base HelmRelease has no objectBuckets", "objectBuckets" not in base_text)
+        check(
+            f"{prefix} base HelmRelease has no removed flagger prometheusAddress",
+            "prometheusAddress" not in base_text,
+        )
 
         workload = None
         kafka_sources = [doc for doc in chart if kind_of(doc) == "KafkaSource"]
@@ -669,10 +677,45 @@ def main():
 
             if effective_flagger:
                 check(f"{prefix} canary targets Knative Service", bool(canaries) and name_of(canaries[0]) == args.svc)
-                address = (((app.get("flagger") or {}).get("metrics") or {}).get("prometheusAddress"))
-                check(f"{prefix} flagger prometheusAddress", address == prom[env], address)
-                if env != "dev":
-                    check(f"{prefix} flagger prometheusAddress not dev default", address != prom["dev"], address)
+                flagger = app.get("flagger") or {}
+                metrics = flagger.get("metrics") or {}
+                check(
+                    f"{prefix} flagger successRateThreshold",
+                    metrics.get("successRateThreshold") == 99,
+                    metrics.get("successRateThreshold"),
+                )
+                check(
+                    f"{prefix} flagger latencyP99ThresholdMs",
+                    metrics.get("latencyP99ThresholdMs") == 500,
+                    metrics.get("latencyP99ThresholdMs"),
+                )
+                check(
+                    f"{prefix} flagger removed prometheusAddress",
+                    "prometheusAddress" not in metrics,
+                    metrics,
+                )
+                check(
+                    f"{prefix} flagger loadTest disabled",
+                    (flagger.get("loadTest") or {}).get("enabled") is False,
+                    flagger.get("loadTest"),
+                )
+                if canaries:
+                    analysis = (canaries[0].get("spec") or {}).get("analysis") or {}
+                    metric_names = [
+                        metric.get("name")
+                        for metric in (analysis.get("metrics") or [])
+                        if isinstance(metric, dict)
+                    ]
+                    check(
+                        f"{prefix} canary builtin metric gates",
+                        metric_names == ["request-success-rate", "request-duration"],
+                        metric_names,
+                    )
+                    check(
+                        f"{prefix} canary k6 webhooks disabled",
+                        not (analysis.get("webhooks") or []),
+                        analysis.get("webhooks"),
+                    )
         else:
             deployments = [doc for doc in chart if kind_of(doc) == "Deployment" and api_of(doc) == "apps/v1"]
             check(f"{prefix} Deployment present", len(deployments) == 1, f"count={len(deployments)}")
@@ -1268,9 +1311,6 @@ run_verifier() {
 		--kafka-dev "$KAFKA_DEV" \
 		--kafka-staging "$KAFKA_STAGING" \
 		--kafka-prod "$KAFKA_PROD" \
-		--prom-dev "$PROM_DEV" \
-		--prom-staging "$PROM_STAGING" \
-		--prom-prod "$PROM_PROD" \
 		--enable-service-account "$V_SA" \
 		--service-account-cluster-wide "$V_SA_CLUSTER" \
 		--service-account-api-group "$V_SA_API_GROUP" \

@@ -72,11 +72,6 @@ patches:
         path: /spec/values/kafka/sources/{{ kafka_source_key }}/initialOffset
         value: earliest
       {% endif %}
-      {% if enable_flagger and workload_deployment == false %}
-      - op: replace
-        path: /spec/values/services/app/flagger/metrics/prometheusAddress
-        value: "{{ canary_prometheus_url_staging }}"
-      {% endif %}
   {% if include_postgres %}
   - target:
       kind: Database

@@ -1,15 +1,15 @@
 apiVersion: kustomize.config.k8s.io/v1alpha1
 kind: Component
 
+# The Canary itself is rendered by the ksvc chart from
+# `services.app.flagger` in deploy/base/helmrelease.yaml. This component keeps
+# only the custom app-metric MetricTemplate that the chart does not render;
+# the HelmRelease postRenderer appends the matching metric gate to the
+# chart-owned Canary. App overlays use explicit per-resource namespaces (no
+# global transformer), so the app-scoped MetricTemplate stays in the app
+# namespace while the operator/loadtester resources stay in flagger-system.
 resources:
-  - canary.yaml
   - metric-templates.yaml
-
-# The k6 script ConfigMap and the flagger-loadtester HelmRelease patch live in
-# deploy/infrastructure/flagger/operator (flagger-system namespace). App
-# overlays use explicit per-resource namespaces (no global transformer), so
-# these app-scoped Canary/MetricTemplate resources stay in the app namespace
-# while the loadtester resources stay in flagger-system.
 
 labels:
   - pairs:

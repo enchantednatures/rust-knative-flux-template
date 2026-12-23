@@ -314,6 +314,8 @@ jobs:
           # Flagger values (prompted when feature_flagger = true). All three
           # Prometheus URLs use the dev observability address on purpose: the
           # in-cluster Prometheus of this E2E installs at exactly that address.
+          # The chart-managed k6 paths/timeouts are exercised by this E2E via
+          # the shipped k6-loadtester (grafana/flagger-k6-webhook).
           if [ "${{ matrix.feature_flagger }}" = "true" ]; then
             cat >> template-values.toml <<EOF
           canary_success_rate_threshold = "99"
@@ -321,6 +323,15 @@ jobs:
           flagger_prometheus_url_staging = "http://prometheus.observability.svc.cluster.local:9090"
           flagger_prometheus_url_prod = "http://prometheus.observability.svc.cluster.local:9090"
           flagger_operator_metrics_server = "http://prometheus.observability.svc.cluster.local:9090"
+          flagger_load_tester_namespace = "flagger-system"
+          flagger_load_tester_service_name = "k6-loadtester"
+          flagger_load_tester_scheme = "http"
+          flagger_load_tester_port = "80"
+          flagger_load_tester_path = "/launch-test"
+          flagger_load_test_smoke_path = "/health/live"
+          flagger_load_test_path = "/health/live"
+          flagger_load_test_smoke_timeout = "2m"
+          flagger_load_test_timeout = "10m"
           EOF
           fi
 
@@ -894,14 +905,14 @@ jobs:
           kubectl apply -k "${GENERATED_DIR}/deploy/infrastructure/flagger/operator"
 
           for i in $(seq 1 60); do
-            if kubectl get deployment/flagger deployment/flagger-loadtester \
+            if kubectl get deployment/flagger deployment/k6-loadtester \
                  -n flagger-system >/dev/null 2>&1; then break; fi
             sleep 5
           done
           kubectl wait --for=condition=available \
             --timeout=600s \
             -n flagger-system \
-            deployment/flagger deployment/flagger-loadtester \
+            deployment/flagger deployment/k6-loadtester \
             || {
               echo "❌ Flagger stack did not become ready"
               kubectl get helmreleases,helmrepositories -A
@@ -912,8 +923,8 @@ jobs:
             }
 
           kubectl rollout status deploy/flagger -n flagger-system --timeout=120s
-          kubectl rollout status deploy/flagger-loadtester -n flagger-system --timeout=120s
-          echo "✓ Flagger operator + loadtester ready"
+          kubectl rollout status deploy/k6-loadtester -n flagger-system --timeout=120s
+          echo "✓ Flagger operator + k6-loadtester ready"
 
       - name: Install CloudNativePG operator + Barman plugin
         if: matrix.feature_postgres == 'true' && matrix.deploy == 'true'
@@ -1125,9 +1136,9 @@ jobs:
               -l app=prometheus \
               -n observability \
               --timeout=120s || { echo "❌ Prometheus not ready"; exit 1; }
-            kubectl rollout status deployment/flagger-loadtester \
+            kubectl rollout status deployment/k6-loadtester \
               -n flagger-system --timeout=60s \
-              || { echo "❌ Flagger loadtester not ready"; exit 1; }
+              || { echo "❌ Flagger k6-loadtester not ready"; exit 1; }
             echo "  ✓ Observability + Flagger healthy"
           fi
 
@@ -1537,54 +1548,72 @@ jobs:
           GENERATED_DIR="./generated/${PROJECT_NAME}"
           source /tmp/kubectl_curl.sh
 
-          # Flux re-applies the rendered manifests every 1m and would revert
-          # manual KnativeService template changes. Suspend the app
-          # Kustomization so revision bumps stick during the canary test.
+          # Flux re-applies the HelmRelease every 1m and would revert manual
+          # KnativeService/Canary changes. Suspend both the app Kustomization
+          # and the chart HelmRelease so revision bumps and canary tuning stick.
           flux suspend kustomization ${PROJECT_NAME} -n flux-system
+          kubectl patch helmrelease ${SERVICE_NAME} -n default --type merge \
+            -p '{"spec":{"suspend":true}}' >/dev/null 2>&1 || true
 
-          # Render the canary surface exactly as the staging overlay applies
-          # it: component (whose resources declare the explicit app namespace)
-          # + the MetricTemplate address patch pulled verbatim from the
-          # generated overlay (yq), plus CI-speed analysis params (shipped
-          # canary.yaml keeps production defaults). No global namespace
-          # transformer — generated overlays avoid it too. The extracted
-          # address is the dev observability URL, which is where the E2E
-          # Prometheus actually runs.
-          CANARY_TMP="${GENERATED_DIR}/deploy/overlays/.canary-e2e"
-          rm -rf "$CANARY_TMP" && mkdir -p "$CANARY_TMP"
-          {
-            echo "apiVersion: kustomize.config.k8s.io/v1beta1"
-            echo "kind: Kustomization"
-            echo "components:"
-            echo "  - ../../components/flagger"
-            echo "patches:"
-            yq eval '.patches | map(select(.target.kind == "MetricTemplate"))' \
-              "${GENERATED_DIR}/deploy/overlays/staging/kustomization.yaml" | sed 's/^/  /'
-            cat <<'PATCH'
-            - target:
-                kind: Canary
-              patch: |-
-                - op: replace
-                  path: /spec/analysis/interval
-                  value: 30s
-                - op: replace
-                  path: /spec/analysis/stepWeight
-                  value: 50
-                - op: replace
-                  path: /spec/analysis/maxWeight
-                  value: 50
-                - op: replace
-                  path: /spec/analysis/threshold
-                  value: 1
-                - op: replace
-                  path: /spec/progressDeadlineSeconds
-                  value: 600
-          PATCH
-          } > "$CANARY_TMP/kustomization.yaml"
-          kustomize build "$CANARY_TMP" > /tmp/canary-rendered.yaml
-          grep -E '^kind:|prometheus' /tmp/canary-rendered.yaml | head -8 || true
-          kubectl apply -f /tmp/canary-rendered.yaml
-          rm -rf "$CANARY_TMP"
+          # The ksvc chart renders the Canary from services.app.flagger
+          # values; wait for the app Kustomization to apply it. The OCI
+          # artifact is raw `helm template` output (no Flux postRenderer and
+          # no overlay), so apply the generated MetricTemplate component and the
+          # HelmRelease's Canary postRenderer once to mirror production, then
+          # assert the custom metric gate exists exactly once before tuning
+          # analysis params. The postRenderer also points the k6 scripts at the
+          # Knative Service FQDN, and the shipped k6-loadtester runs them.
+          for i in $(seq 1 60); do
+            kubectl get canary ${SERVICE_NAME} -n default >/dev/null 2>&1 && break
+            sleep 5
+          done
+          kubectl get canary ${SERVICE_NAME} -n default >/dev/null 2>&1 || {
+            echo "❌ App Kustomization did not render Canary ${SERVICE_NAME}"
+            kubectl get kustomization ${PROJECT_NAME} -n flux-system -o yaml || true
+            kubectl logs -n flux-system deployment/kustomize-controller --tail=40 || true
+            exit 1
+          }
+
+          METRIC_TMP="${GENERATED_DIR}/deploy/overlays/.metric-e2e"
+          rm -rf "$METRIC_TMP" && mkdir -p "$METRIC_TMP"
+          cat > "$METRIC_TMP/kustomization.yaml" <<'YAML'
+          apiVersion: kustomize.config.k8s.io/v1beta1
+          kind: Kustomization
+          components:
+            - ../../components/flagger
+          YAML
+          kubectl kustomize "$METRIC_TMP" | kubectl apply -f -
+          rm -rf "$METRIC_TMP"
+
+          CUSTOM_GATE_COUNT=$(kubectl get canary ${SERVICE_NAME} -n default -o json \
+            | yq eval "[.spec.analysis.metrics[] | select(.name == \"${SERVICE_NAME}-custom-metric\")] | length" -)
+          if [ "$CUSTOM_GATE_COUNT" = "0" ]; then
+            POST_DIR=$(mktemp -d)
+            kubectl get canary ${SERVICE_NAME} -n default -o yaml \
+              | yq eval 'del(.status, .metadata.managedFields, .metadata.resourceVersion, .metadata.uid, .metadata.generation, .metadata.creationTimestamp)' - \
+              > "$POST_DIR/manifest.yaml"
+            yq eval '{"apiVersion": "kustomize.config.k8s.io/v1beta1", "kind": "Kustomization", "resources": ["manifest.yaml"], "patches": [.spec.postRenderers[].kustomize.patches[]]}' \
+              "${GENERATED_DIR}/deploy/base/helmrelease.yaml" > "$POST_DIR/kustomization.yaml"
+            kubectl kustomize "$POST_DIR" > /tmp/canary-postrendered.yaml
+            kubectl apply -f /tmp/canary-postrendered.yaml
+            rm -rf "$POST_DIR"
+          fi
+          METRIC_COUNT=$(kubectl get canary ${SERVICE_NAME} -n default -o json | yq eval '.spec.analysis.metrics | length' -)
+          CUSTOM_GATE_COUNT=$(kubectl get canary ${SERVICE_NAME} -n default -o json \
+            | yq eval "[.spec.analysis.metrics[] | select(.name == \"${SERVICE_NAME}-custom-metric\" and .templateRef.name == \"custom-metric\")] | length" -)
+          [ "$METRIC_COUNT" = "3" ] && [ "$CUSTOM_GATE_COUNT" = "1" ] || {
+            echo "❌ expected 3 metric gates with one custom-metric gate (metrics=${METRIC_COUNT}, custom=${CUSTOM_GATE_COUNT})"
+            kubectl get canary ${SERVICE_NAME} -n default -o yaml || true
+            exit 1
+          }
+
+          kubectl patch canary ${SERVICE_NAME} -n default --type=json -p="[
+            {\"op\":\"replace\",\"path\":\"/spec/analysis/interval\",\"value\":\"30s\"},
+            {\"op\":\"replace\",\"path\":\"/spec/analysis/stepWeight\",\"value\":50},
+            {\"op\":\"replace\",\"path\":\"/spec/analysis/maxWeight\",\"value\":50},
+            {\"op\":\"replace\",\"path\":\"/spec/analysis/threshold\",\"value\":1},
+            {\"op\":\"replace\",\"path\":\"/spec/progressDeadlineSeconds\",\"value\":600}
+          ]"
 
           echo ""
           echo "Waiting for the canary to be Initialized (Flagger adopts the KSvc)..."
@@ -1643,7 +1672,7 @@ jobs:
           kubectl patch ksvc ${SERVICE_NAME} --type merge \
             -p '{"spec":{"template":{"metadata":{"annotations":{"e2e.test/rev":"v2"}}}}}'
           echo ""
-          echo "Waiting for canary analysis (interval 30s, single 50% step, hey load test per step)..."
+          echo "Waiting for canary analysis (interval 30s, single 50% step, k6 load test per step)..."
           PHASE=""; WEIGHT="0"
           for i in $(seq 1 60); do
             PHASE=$(kubectl get canary ${SERVICE_NAME} -o jsonpath='{.status.phase}' 2>/dev/null || echo "")
@@ -1657,7 +1686,7 @@ jobs:
             echo "❌ Canary promotion failed (phase: '$PHASE')"
             kubectl describe canary ${SERVICE_NAME} || true
             kubectl logs -n flagger-system deploy/flagger --tail=120 || true
-            kubectl logs -n flagger-system deploy/flagger-loadtester --tail=60 || true
+            kubectl logs -n flagger-system deploy/k6-loadtester --tail=60 || true
             exit 1
           }
           # Promotion advances the pinned primary to the canary revision and

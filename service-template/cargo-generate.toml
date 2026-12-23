@@ -106,17 +106,19 @@ kafka_topic = { prompt = "Kafka topic for this service (defaults to <slug>-event
 kafka_consumer_group = { prompt = "Kafka consumer group for this service", type = "string", default = "events-consumers" }
 kafka_source_topic = { prompt = "Kafka topic consumed by the Knative KafkaSource (empty = kafka_topic)", type = "string", default = "" }
 
-canary_prometheus_url_dev = { prompt = "Prometheus URL for dev/base canary gates", type = "string", default = "http://prometheus.observability.svc.cluster.local:9090" }
+# ksvc 2.0.0 chart canary metric gates (per-service). Builtin gates query the
+# cluster-wide Flagger operator's metricsServer; per-environment Prometheus
+# addresses are only used by the platform's custom MetricTemplate gate.
+canary_success_rate_threshold = { prompt = "Minimum HTTP success rate % for canary promotion", type = "string", default = "99" }
+canary_latency_threshold_ms = { prompt = "Maximum p99 latency in ms for canary promotion", type = "string", default = "500" }
 
 [conditional.'env_staging'.placeholders]
 target_namespace_staging = { prompt = "Target namespace (staging)", type = "string", default = "default" }
 kafka_bootstrap_servers_staging = { prompt = "Kafka bootstrap servers (staging)", type = "string", default = "kafka.staging.svc.cluster.local:9092" }
-canary_prometheus_url_staging = { prompt = "Prometheus URL for staging canary gates", type = "string", default = "http://prometheus.observability.svc.cluster.local:9090" }
 
 [conditional.'env_prod'.placeholders]
 target_namespace_prod = { prompt = "Target namespace (prod)", type = "string", default = "default" }
 kafka_bootstrap_servers_prod = { prompt = "Kafka bootstrap servers (prod)", type = "string", default = "kafka.prod.svc.cluster.local:9092" }
-canary_prometheus_url_prod = { prompt = "Prometheus URL for prod canary gates", type = "string", default = "http://prometheus.observability.svc.cluster.local:9090" }
 
 # ── Conditional file pruning ──────────────────────────────────────────────
 # Paths are relative to this sub-template. Entries for files that a later

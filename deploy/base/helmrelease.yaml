@@ -27,6 +27,7 @@ spec:
   {% assign has_post_renderers = false %}
   {% if event_source_kafka and workload_type == "Knative" %}{% assign has_post_renderers = true %}{% endif %}
   {% if workload_type == "Deployment" and workload_strategy_type == "Recreate" %}{% assign has_post_renderers = true %}{% endif %}
+  {% if feature_flagger and workload_type == "Knative" %}{% assign has_post_renderers = true %}{% endif %}
   {% if has_post_renderers %}
   postRenderers:
     {% if event_source_kafka and workload_type == "Knative" %}
@@ -97,6 +98,85 @@ spec:
                 value:
                   type: Recreate
     {% endif %}
+    {% if feature_flagger and workload_type == "Knative" %}
+    # The chart renders the Canary with its two builtin gates (success rate +
+    # p99 latency) and k6 webhooks. Two postRenderer patches customize it:
+    #   1. Append this project's custom Prometheus gate; the matching
+    #      MetricTemplate lives in deploy/components/flagger and is patched per
+    #      environment by the staging/prod overlays (docs/FLAGGER.md).
+    #   2. Point the k6 scripts at the Knative Service FQDN. The chart's default
+    #      script targets `<service>-canary`, which exists for mesh providers but
+    #      not for the Knative provider (Flagger traffic-splits the target
+    #      Knative Service directly via its primary-revision annotation).
+    - kustomize:
+        patches:
+          - target:
+              kind: Canary
+              name: "{{ project_name | replace: '_', '-' }}"
+            patch: |-
+              - op: add
+                path: /spec/analysis/metrics/-
+                value:
+                  name: "{{ project_name | replace: '_', '-' }}-custom-metric"
+                  templateRef:
+                    name: custom-metric
+                  thresholdRange:
+                    min: 0
+                  interval: 1m
+              - op: replace
+                path: /spec/analysis/webhooks/0/metadata/script
+                value: |-
+                  import http from 'k6/http';
+                  import { check, sleep } from 'k6';
+
+                  export const options = {
+                    vus: 1,
+                    iterations: 5,
+                    thresholds: {
+                      'http_req_duration': ['p(95)<500'],
+                      'checks': ['rate==1'],
+                    },
+                  };
+
+                  export default function () {
+                    const res = http.get(
+                      'http://{{ project_name | replace: '_', '-' }}.{{ target_namespace }}.svc.cluster.local{{ flagger_load_test_smoke_path }}'
+                    );
+                    check(res, {
+                      'smoke: status is 200': (r) => r.status === 200,
+                    });
+                    sleep(0.5);
+                  }
+              - op: replace
+                path: /spec/analysis/webhooks/1/metadata/script
+                value: |-
+                  import http from 'k6/http';
+                  import { check, sleep } from 'k6';
+                  import { Rate } from 'k6/metrics';
+
+                  const errorRate = new Rate('errors');
+
+                  export const options = {
+                    vus: 10,
+                    duration: '1m',
+                    thresholds: {
+                      'http_req_duration': ['p(95)<500'],
+                      'errors': ['rate<0.01'],
+                    },
+                  };
+
+                  export default function () {
+                    const res = http.get(
+                      'http://{{ project_name | replace: '_', '-' }}.{{ target_namespace }}.svc.cluster.local{{ flagger_load_test_path }}'
+                    );
+                    const ok = check(res, {
+                      'status is 2xx': (r) => r.status >= 200 && r.status < 300,
+                      'response time OK': (r) => r.timings.duration < 500,
+                    });
+                    errorRate.add(!ok);
+                    sleep(1);
+                  }
+    {% endif %}
   {% endif %}
   values:
     global:
@@ -125,6 +205,20 @@ spec:
     # object first.
     dragonfly:
       enabled: false
+
+    {% if feature_flagger and workload_type == "Knative" %}
+    # k6 load-tester webhook target. services.app.flagger.loadTest.webhookUrl
+    # is derived from these values unless overridden per service. The chart
+    # generates k6 scripts that call the canary service URL; the custom metric
+    # gate is appended by the postRenderer above.
+    flagger:
+      loadTester:
+        namespace: "{{ flagger_load_tester_namespace }}"
+        serviceName: "{{ flagger_load_tester_service_name }}"
+        scheme: "{{ flagger_load_tester_scheme }}"
+        port: {{ flagger_load_tester_port }}
+        path: "{{ flagger_load_tester_path }}"
+    {% endif %}
 
     # Named the services key `app` (non-empty) because kafka.sources.*.sink must
     # reference a services key and the ksvc chart rejects an empty sink. An empty
@@ -309,6 +403,28 @@ spec:
               items:
                 - key: ca.crt
                   path: ca.crt
+        {% endif %}
+        {% if feature_flagger and workload_type == "Knative" %}
+        # Chart-managed Flagger Canary for this Knative Service. The chart
+        # renders the Canary, its builtin success-rate/p99 gates, and the k6
+        # load-test webhooks using the URLs/paths/timeouts below.
+        flagger:
+          enabled: true
+          analysis:
+            interval: 1m
+            threshold: 5
+            maxWeight: 50
+            stepWeight: 10
+            progressDeadlineSeconds: 120
+          metrics:
+            successRateThreshold: {{ canary_success_rate_threshold }}
+            latencyP99ThresholdMs: {{ canary_latency_threshold_ms }}
+          loadTest:
+            enabled: true
+            smokePath: "{{ flagger_load_test_smoke_path }}"
+            path: "{{ flagger_load_test_path }}"
+            smokeTimeout: "{{ flagger_load_test_smoke_timeout }}"
+            timeout: "{{ flagger_load_test_timeout }}"
         {% endif %}
 
     {% if workload_type == "Deployment" and ingress_enabled %}

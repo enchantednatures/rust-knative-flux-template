@@ -297,13 +297,18 @@ spec:
         {% if enable_flagger and workload_deployment == false %}
         # Canary is Knative-only in chart 2.0.0. The template also prunes this
         # file for Deployment mode; the Liquid guard is defence in depth.
-        # Disable the chart's k6 webhook and query the environment's Prometheus.
+        # ksvc 2.0.0 exposes these per-service thresholds in place of the
+        # removed Prometheus address field; the builtin gates use the platform Flagger
+        # operator's cluster-wide metricsServer. The k6 load test and custom
+        # metric gate stay disabled for added services (the platform project
+        # owns the k6-loadtester and per-env custom-metric MetricTemplate).
         flagger:
           enabled: true
+          metrics:
+            successRateThreshold: {{ canary_success_rate_threshold }}
+            latencyP99ThresholdMs: {{ canary_latency_threshold_ms }}
           loadTest:
             enabled: false
-          metrics:
-            prometheusAddress: "{{ canary_prometheus_url_dev }}"
         {% endif %}
 
     {% if kafka_source and workload_deployment == false %}
