@@ -84,11 +84,14 @@ are left in the files with `<<<<<<<` markers. See `docs/UPGRADING.md`.
 
 ## Development
 
+{% if env_local %}
 ### How do I start local development?
 
 ```bash
 # Start development environment
+{% if env_local %}
 make local-up
+{% endif %}
 
 # Run application (in another terminal)
 cargo run
@@ -97,10 +100,14 @@ cargo run
 cargo watch -q -c -w src -x run
 
 # Set up port forwarding (in another terminal)
+{% if env_local %}
 make dev-forward
+{% endif %}
 ```
 
+{% if env_local %}
 ### What services are started with make local-up?
+{% endif %}
 
 - **Kind Kubernetes Cluster** - Local Kubernetes environment
 {% if workload_type == "Deployment" %}- **Deployment** - Long-running workload{% else %}- **Knative Serving** - Serverless framework{% endif %}
@@ -112,6 +119,13 @@ make dev-forward
 - **OpenTelemetry Collector** (port 4317) - Telemetry collection
 - **Jaeger** (port 16686) - Distributed tracing UI
 - **Prometheus** (port 9090) - Metrics UI
+{% else %}
+### How do I run locally?
+
+This project was generated without the local Kind environment (`env_local = false`).
+Run the application with `cargo run` (or `cargo watch` if installed) and point
+`APP__*` environment variables at reachable dependencies.
+{% endif %}
 
 ### How do I add a new API endpoint?
 
@@ -144,12 +158,14 @@ pub use my_handler::my_handler;
 # Unit tests
 cargo test
 
-# Integration tests (requires the local environment: enabled dependencies such as Redis/RustFS/PostgreSQL)
-make local-up
-cargo test --all-features -- --ignored --test-threads=1
+# Integration tests require enabled dependencies such as Redis/RustFS/PostgreSQL
+{% if env_local %}make local-up
+{% endif %}cargo test --all-features -- --ignored --test-threads=1
 
-# End-to-end tests run in CI (see docs/TESTING.md); reproduce locally with
-# make local-up && make dev-test
+# End-to-end tests run in CI (see docs/TESTING.md){% if env_local %}; reproduce locally with
+{% if env_local %}
+# make local-up && make dev-test{% endif %}
+{% endif %}
 ```
 
 ### What IDE do you recommend?
@@ -169,9 +185,11 @@ Recommended VS Code extensions:
 
 ### How do I deploy to Kubernetes?
 
+{% if env_dev or env_local or env_staging or env_prod %}
+{% if env_prod %}{% assign faq_env = "prod" %}{% elsif env_staging %}{% assign faq_env = "staging" %}{% else %}{% assign faq_env = "dev" %}{% endif %}
 **Manual**:
 ```bash
-kubectl apply -k deploy/overlays/prod
+kubectl apply -k deploy/overlays/{{ faq_env }}
 ```
 
 **Via FluxCD (GitOps)**:
@@ -182,14 +200,19 @@ flux bootstrap github --owner=your-org --repo=your-repo
 # Create Kustomization
 flux create kustomization {{ project_name }} \
   --source=GitRepository/{{ project_name }} \
-  --path=deploy/overlays/prod
+  --path=deploy/overlays/{{ faq_env }}
 ```
+{% else %}
+This is a base-only project with no environment overlays; see
+`docs/ENVIRONMENTS.md`.
+{% endif %}
 
 ### What's the difference between the overlays?
 
-- **dev**: Local development (min resources, debug logging)
-- **staging**: Pre-production environment (moderate resources)
-- **prod**: Production (maximum resources, warn logging)
+{% if env_dev or env_local %}- **dev**: Development environment (min resources, debug logging)
+{% endif %}{% if env_staging %}- **staging**: Pre-production environment (moderate resources)
+{% endif %}{% if env_prod %}- **prod**: Production (maximum resources, warn logging)
+{% endif %}
 
 ### How do I rollback a deployment?
 
@@ -371,10 +394,12 @@ See `docs/TROUBLESHOOTING.md` for detailed solutions.
 ### Why are tests failing?
 
 ```bash
-# Start development environment
+{% if env_local %}# Start development environment
+{% if env_local %}
 make local-up
+{% endif %}
 
-# Run tests with output
+{% endif %}# Run tests with output
 cargo test -- --nocapture
 
 # Run integration tests
@@ -382,9 +407,10 @@ cargo test -- --ignored --nocapture
 ```
 
 Common causes:
-- **Services not running**: Check `make dev-status`
-- **Port conflicts**: Check `lsof -i :8080`
-- **Kubernetes issues**: Check `export KUBECONFIG=.kubeconfig-dev && kubectl get pods`
+{% if env_local %}- **Services not running**: Check `make dev-status`
+{% endif %}- **Port conflicts**: Check `lsof -i :8080`
+{% if env_local %}- **Kubernetes issues**: Check `export KUBECONFIG=.kubeconfig-dev && kubectl get pods`
+{% endif %}
 
 ### Why is {% if feature_s3 %}S3{% elsif feature_redis %}Redis{% else %}a dependency{% endif %} connection failing?
 

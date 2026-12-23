@@ -31,8 +31,8 @@ spec:
   cluster:
     name: "{{ project_name | replace: '_', '-' }}-postgres"
   type: rw   # pool the primary (rw); read-only pools would use `ro`
-  # Base default; overlays patch per env (dev 1 / staging 2 / prod 4, from
-  # the postgres_pooler_instances_{dev,staging,prod} placeholders).
+  # Base default; enabled overlays patch per env from the
+  # postgres_pooler_instances_* placeholders.
   instances: 2
 
   template:

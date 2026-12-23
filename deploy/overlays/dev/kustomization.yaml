@@ -257,7 +257,7 @@ patches:
         value: {{ postgres_instances_dev }}
   # Per-env ObjectStore settings: backup retention (base carries the prod
   # default) and the Ceph RGW endpoint (base carries the RustFS dev value;
-  # the Kind-only overlay deploy/dev/app-overlay reverts it to RustFS).
+  # the local Kind overlay reverts it to in-cluster RustFS).
   - target:
       kind: ObjectStore
       name: "{{ project_name | replace: '_', '-' }}-postgres-backup-store"

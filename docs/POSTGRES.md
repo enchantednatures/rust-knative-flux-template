@@ -19,14 +19,22 @@ Complete guide for deploying, managing, and troubleshooting CloudNativePG Postgr
 
 ```bash
 # Deploy with dev configuration (1 instance, RustFS backups)
+{% if env_local %}
 make local-up
+{% endif %}
 
 # Or manually
+{% if env_local %}
 export KUBECONFIG=.kubeconfig-dev
+{% endif %}
+{% if env_dev or env_local %}
 kubectl apply -k deploy/overlays/dev/
+{% endif %}
 
 # Wait for cluster to be ready (~2 minutes)
+{% if env_local %}
 ./scripts/dev/check-postgres-status.sh
+{% endif %}
 ```
 
 ### 2. Connect to PostgreSQL
@@ -36,7 +44,9 @@ kubectl apply -k deploy/overlays/dev/
 kubectl get secret {{ project_name }}-postgres-app -o jsonpath='{.data.password}' | base64 -d
 
 # Port-forward from local machine
+{% if env_local %}
 ./scripts/dev/port-forward-postgres.sh
+{% endif %}
 
 # Connect with psql (user + db both come from the same secret)
 psql "postgresql://app:PASSWORD@localhost:5432/app" -c '\dt'
@@ -49,20 +59,28 @@ kubectl exec -it {{ project_name }}-postgres-1 -- psql -U app -d app
 
 ```bash
 # Trigger manual backup
+{% if env_local %}
 ./scripts/dev/create-backup.sh
+{% endif %}
 
 # Check backup status
+{% if env_local %}
 ./scripts/dev/check-backup-status.sh
+{% endif %}
 ```
 
 ### 4. Restore from Backup
 
 ```bash
 # Restore to specific backup
+{% if env_local %}
 ./scripts/dev/restore-from-backup.sh -b {{ project_name }}-postgres-backup-1704326400
+{% endif %}
 
 # Point-in-time restore
+{% if env_local %}
 ./scripts/dev/restore-from-backup.sh -t "2024-01-03 15:30:00"
+{% endif %}
 ```
 
 ## Deployment
@@ -90,7 +108,9 @@ Each environment's backup bucket is declared in the overlay (`objectBuckets`) as
 
 1. **Operator install** (one-time per cluster, Flux-managed):
    ```bash
+{% if env_dev or env_local %}
    make bootstrap dev   # applies deploy/flux/config/dev incl. cnpg-operator
+{% endif %}
    # Operator + Barman plugin land in the cnpg-system namespace
    # (skip the plugin with the barman_plugin_installed prompt — see below)
    ```
@@ -98,7 +118,9 @@ Each environment's backup bucket is declared in the overlay (`objectBuckets`) as
 2. **Prepare environment overlay**:
    ```bash
    # Dev (local Kind wires ObjectStore to the bundled RustFS bucket)
+{% if env_dev or env_local %}
    kubectl apply -k deploy/overlays/dev/
+{% endif %}
 
    # Staging / Production
    # No bucket and no credential Secret to make by hand: the overlay declares
@@ -106,8 +128,12 @@ Each environment's backup bucket is declared in the overlay (`objectBuckets`) as
    # provisioner creates each bucket plus a claim-named Secret
    # (<project>-postgres-backups[-staging|-prod]) and ConfigMap. Set the Ceph
    # RGW endpoint and a Retain StorageClass through the overlay values, then:
+{% if env_staging %}
    kubectl apply -k deploy/overlays/staging/
+{% endif %}
+{% if env_prod %}
    kubectl apply -k deploy/overlays/prod/
+{% endif %}
    ```
 
    Cluster prerequisites: the ObjectBucketClaim CRDs (shipped with Rook/Ceph)
@@ -220,13 +246,19 @@ kubectl get pods -l postgresql={{ project_name }}-postgres --watch
 
 ```bash
 # Create on-demand backup
+{% if env_local %}
 ./scripts/dev/create-backup.sh
+{% endif %}
 
 # Monitor backup progress
+{% if env_local %}
 ./scripts/dev/check-backup-status.sh
+{% endif %}
 
 # List all backups in object storage
+{% if env_local %}
 ./scripts/dev/list-backups.sh
+{% endif %}
 ```
 
 #### Scheduled Backups
@@ -252,10 +284,14 @@ retentionPolicy:
 
 ```bash
 # Find backup name
+{% if env_local %}
 ./scripts/dev/check-backup-status.sh
+{% endif %}
 
 # Restore to new cluster
+{% if env_local %}
 ./scripts/dev/restore-from-backup.sh -b <BACKUP_NAME> -n restored-cluster
+{% endif %}
 
 # Verify restore
 kubectl exec restored-cluster-1 -- psql -U postgres -d app -c "SELECT COUNT(*) FROM my_table;"
@@ -265,7 +301,9 @@ kubectl exec restored-cluster-1 -- psql -U postgres -d app -c "SELECT COUNT(*) F
 
 ```bash
 # Restore to specific timestamp
+{% if env_local %}
 ./scripts/dev/restore-from-backup.sh -t "2024-01-03 15:30:00" -n pitr-cluster
+{% endif %}
 
 # Verification after PITR
 kubectl exec pitr-cluster-1 -- psql -U postgres -d app -c "SELECT NOW();"
@@ -299,7 +337,9 @@ kubectl logs {{ project_name }}-postgres-1 | grep -i "failover\|promote"
 kubectl delete pod {{ project_name }}-postgres-1
 
 # Verify new primary elected
+{% if env_local %}
 ./scripts/dev/check-postgres-status.sh
+{% endif %}
 ```
 
 ### Monitoring
@@ -387,7 +427,9 @@ watch -n 5 'kubectl exec {{ project_name }}-postgres-1 -- psql -U postgres -c "S
 
 ```bash
 # Check backup status
+{% if env_local %}
 ./scripts/dev/check-backup-status.sh
+{% endif %}
 
 # Check operator logs for backup errors
 kubectl logs -l app.kubernetes.io/name=cloudnative-pg -n cnpg-system | grep -i "backup\|error"
@@ -411,7 +453,9 @@ kubectl get endpoints {{ project_name }}-postgres-rw
 kubectl get endpoints {{ project_name }}-postgres-ro
 
 # Port-forward for local testing
+{% if env_local %}
 ./scripts/dev/port-forward-postgres.sh
+{% endif %}
 
 # Test local connection
 psql postgresql://app:PASSWORD@localhost:5432/app
@@ -487,7 +531,9 @@ WAL archiving enables point-in-time recovery to any timestamp within the WAL ret
 
 ```bash
 # Restore to specific timestamp
+{% if env_local %}
 ./scripts/dev/restore-from-backup.sh -t "2024-01-03 15:30:00"
+{% endif %}
 
 # PITR window = Latest backup time + WAL retention days
 ```
@@ -587,7 +633,9 @@ Readiness probes the DB: `/health/ready` runs `SELECT 1` (2s timeout), returning
 
 **Known limitations**:
 - Repository issue #136 (resolved): the HelmRelease now uses a named services.app key instead of the empty-string services."" patch.
+{% if env_local %}
 - Backup destinations are chart-provisioned buckets: dev/staging/prod each declare an `ObjectBucketClaim` (`<project>-postgres-backups`, `-staging`, `-prod`), and the cluster's bucket provisioner creates the bucket and delivers a claim-named Secret (keys `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY`). The bucket StorageClass must set `reclaimPolicy: Retain`. On the local Kind cluster (no bucket provisioner) the dev RustFS init job creates a matching bucket, Secret and ConfigMap so `make local-up` works unchanged.
+{% endif %}
 - PgBouncer pooling is not part of the shipped Component (the deprecated Helm values-pooler design was removed with the dead chart values block).
 
 ## PgBouncer Pooler

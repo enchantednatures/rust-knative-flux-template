@@ -96,8 +96,8 @@ a plain `Deployment` (no Knative Service, no KafkaSource, no HPA).
 {% else %}
 a Knative `Service`{% if kafka_source %} plus a Knative `KafkaSource`{% endif %}.
 {% endif %}
-`deploy/overlays/{dev,staging,prod}` set per-environment namespaces, resources,
-broker values, and keep lakehouse query execution disabled by default.
+Enabled environment overlays set per-environment namespaces, resources, broker
+values, and keep lakehouse query execution disabled by default.
 {% if include_s3 %}
 S3 wiring reuses the project-level `{{ project_slug }}-app-data` Secret and
 ConfigMap; no new bucket claim is created.

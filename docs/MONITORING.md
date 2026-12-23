@@ -23,11 +23,12 @@ Application
     └─ Logs (structured JSON) ──────────► stdout / cluster log collector
 ```
 
-**Local Development** (via make local-up):
+{% if env_local %}**Local Development** (via make local-up):
 - Jaeger: http://localhost:16686
 - Prometheus: http://localhost:9090
 {% if feature_grafana_dashboards %}- Grafana: http://localhost:3000 (`admin` / `admin`)
 {% endif %}- OpenTelemetry Collector: http://localhost:4317
+{% endif %}
 
 **Production**:
 - Deployed to Kubernetes
@@ -182,10 +183,10 @@ export APP__TELEMETRY__SAMPLER=ratio:0.01
 export APP__TELEMETRY__SAMPLER=always
 ```
 
-Knative infrastructure tracing is configured separately. `make local-up`
+{% if env_local %}Knative infrastructure tracing is configured separately. `make local-up`
 applies `config-tracing` to `knative-serving` and `knative-eventing` so the
 activator, queue-proxy, and eventing adapters send Zipkin spans to the local
-collector.
+collector.{% endif %}
 
 ### Trace Analysis
 
@@ -384,7 +385,9 @@ http_request_duration_seconds_count{service="my_service",status="200"} 45
 
 ### Prometheus Scraping
 
-**Prometheus Configuration** (`deploy/dev/observability/prometheus.yaml`):
+{% if env_local %}
+**Prometheus Configuration**{% if env_local %} (`deploy/dev/observability/prometheus.yaml`){% endif %}:
+{% endif %}
 ```yaml
 scrape_configs:
   - job_name: 'rust-service'

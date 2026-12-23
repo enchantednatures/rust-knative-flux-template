@@ -40,10 +40,12 @@ cargo install cargo-watch
 cargo install cargo-edit
 cargo install cargo-audit
 
-# Start local development environment
+{% if env_local %}# Start local development environment
+{% if env_local %}
 make local-up
+{% endif %}
 
-# Run tests
+{% endif %}# Run tests
 cargo test
 ```
 

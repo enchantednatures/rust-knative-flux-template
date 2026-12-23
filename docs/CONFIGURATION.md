@@ -49,8 +49,8 @@ export TOKIO_WORKER_THREADS=4
 ### Redis Configuration (enabled)
 
 Redis is enabled (`feature_redis=true`). The Kubernetes manifests read
-`APP__REDIS__URL` from the `<project>-secrets` Secret (`redis-url` key). Locally
-the default points at `redis://localhost:6379` from `make local-up`.
+`APP__REDIS__URL` from the `<project>-secrets` Secret (`redis-url` key).{% if env_local %} Locally
+the default points at `redis://localhost:6379` from `make local-up`.{% endif %}
 
 ```bash
 # Redis connection URL (default: redis://localhost:6379)
@@ -428,11 +428,14 @@ kubectl apply -f my-secret.sealed.yaml
 
 ## Environment-Specific Setup
 
+{% if env_local %}
 ### Development
 
 1. **Start services**:
    ```bash
+{% if env_local %}
    make local-up
+{% endif %}
    ```
 
 2. **Run app** (uses `config/development.toml`):
@@ -441,7 +444,9 @@ kubectl apply -f my-secret.sealed.yaml
    ```
 
 3. **Environment**: Automatically selected based on `APP_ENV=development`
+{% endif %}
 
+{% if env_staging %}
 ### Staging
 
 1. **Build and push image**:
@@ -453,7 +458,9 @@ kubectl apply -f my-secret.sealed.yaml
 
 2. **Deploy with Kustomize** (the app runs with `APP_ENV=production`, so `config/production.toml` applies):
    ```bash
+{% if env_staging %}
    kubectl apply -k deploy/overlays/staging
+{% endif %}
    ```
 
 3. **Create secrets** before deployment:
@@ -464,7 +471,9 @@ kubectl apply -f my-secret.sealed.yaml
      --from-literal=aws-secret-access-key='...' \
      {% endif %}-n staging{% endif %}
    ```
+{% endif %}
 
+{% if env_prod %}
 ### Production
 
 1. **Same build process as staging**
@@ -477,7 +486,9 @@ kubectl apply -f my-secret.sealed.yaml
    
    flux create kustomization {{ project_name }} \
      --source=GitRepository/{{ project_name }} \
+{% if env_prod %}
      --path=deploy/overlays/prod \
+{% endif %}
      --prune=true \
      --interval=30s
    ```
@@ -486,6 +497,13 @@ kubectl apply -f my-secret.sealed.yaml
    ```bash
    kubectl apply -f deploy/secrets/external-secret.yaml
    ```
+{% endif %}
+{% if env_local == false and env_dev == false and env_staging == false and env_prod == false %}
+### Deployment environments
+
+No deployment environment overlays are generated in this base-only project; see
+`docs/ENVIRONMENTS.md`.
+{% endif %}
 
 ---
 

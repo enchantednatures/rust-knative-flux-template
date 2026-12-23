@@ -38,7 +38,7 @@ spec:
     destinationPath: "s3://{{ project_name | replace: '_', '-' }}-postgres-backups/"
 
     # Dev-only default: RustFS installed imperatively by
-    # deploy/dev/infrastructure/rustfs.yaml.liquid (namespace `rustfs`), which
+    # {% if env_local %}deploy/dev/infrastructure/rustfs.yaml (namespace `rustfs`), which{% else %}the local RustFS fixture, which{% endif %}
     # exists only in the local dev cluster. Per-env overlays patch this to the
     # Ceph RGW endpoint for staging/prod (for plain AWS S3, remove endpointURL
     # entirely and set s3Credentials.region instead).

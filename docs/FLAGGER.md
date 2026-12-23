@@ -23,8 +23,12 @@ fails, the rollout is automatically rolled back.
    | `flagger_prometheus_url_prod` | prod overlay patch (custom metric gate) | same dev URL |
    | `flagger_operator_metrics_server` | Flagger operator `metricsServer` — data source for the builtin success-rate/p99 gates | same dev URL |
 
+{% if env_local %}
    The default points at the **dev-only** observability stack (`deploy/dev/observability/`,
+{% endif %}
+{% if env_local %}
    installed by `make dev-observability`). Staging/prod clusters typically have no such
+{% endif %}
    endpoint — set each environment's real Prometheus URL during generation. To change it
    after generation, edit the `MetricTemplate` address patch in
    `deploy/overlays/{staging,prod}/kustomization.yaml` — that patch is the source of
@@ -195,7 +199,9 @@ immediate rollback:
 kubectl delete canary/{{ project_name | replace: "_", "-" }} -n <namespace>
 
 # Re-apply after fixing the issue
+{% if env_staging %}
 kubectl apply -k deploy/overlays/staging  # or prod
+{% endif %}
 ```
 
 ## Customizing Analysis Parameters
@@ -257,7 +263,9 @@ If your staging and production overlays use different namespaces (e.g. `staging`
 `production`), you'll need to patch the webhook `cmd` per overlay:
 
 ```yaml
+{% if env_staging %}
 # deploy/overlays/staging/canary-patch.yaml
+{% endif %}
 - op: replace
   path: /spec/analysis/webhooks/1/metadata/cmd
   value: "hey -z 1m -q 5 -c 2 http://<service>.<namespace>.svc.cluster.local/"

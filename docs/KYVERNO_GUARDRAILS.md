@@ -45,7 +45,9 @@ kubectl get crd namespacedvalidatingpolicies.policies.kyverno.io \
 The generated values are visible without a cluster:
 
 ```bash
+{% if env_dev or env_local %}
 kubectl kustomize deploy/overlays/dev \
+{% endif %}
   | yq 'select(.kind == "HelmRelease") | .spec.values.kyverno'
 ```
 
@@ -71,17 +73,25 @@ schema requires at least one) and letting Flux reconcile.
 
 ## Local development (Kind)
 
+{% if env_local %}
 Kind has no Kyverno, so `make local-up` installs it before deploying the app
+{% endif %}
 when the feature is enabled. The install step is also available on its own:
 
 ```bash
+{% if env_local %}
 make dev-kyverno
+{% endif %}
 ```
 
+{% if env_local %}
 `scripts/dev/install-kyverno.sh` applies the pinned upstream `install.yaml`
+{% endif %}
 (Kyverno 1.20.0 by default), waits for the NamespacedValidatingPolicy CRD and
 the admission controller, and is safe to re-run. Override the version on the
+{% if env_local %}
 command line, e.g. `KYVERNO_VERSION=1.16.1 make dev-kyverno` (pair it with the
+{% endif %}
 `v1beta1` policy apiVersion).
 
 The dev overlay keeps the policies: only the app image, scaling, resources, and
@@ -89,7 +99,9 @@ environment are patched.
 
 ## Verify the guardrails
 
+{% if env_local %}
 After `make dev-deploy` (and Kyverno is running), wait for the policies to be
+{% endif %}
 ready:
 
 ```bash
@@ -163,5 +175,7 @@ The same pattern applies to a CNPG `Cluster` (`instances: 17` is denied,
 - If Kyverno is uninstalled, the HelmRelease's policy resources disappear on
   the next reconcile; remove `kyverno` from the values first (or delete the
   release) if the CRDs are gone, otherwise Helm fails to delete them.
+{% if env_local %}
 - `make local-down` destroys the Kind cluster and therefore the local Kyverno
+{% endif %}
   install too.

@@ -306,14 +306,12 @@ fi
 # Per-env Flux Kustomizations: dependsOn + healthChecks
 for env in dev staging prod; do
   kf="deploy/flux/kustomization-${env}.yaml"
-  if [ -f "$kf" ]; then
-    grep -q 'name: cnpg-operator' "$kf" \
-      && pass "$kf depends on cnpg-operator" || fail "$kf missing cnpg-operator dependsOn"
-    grep -q 'kind: Cluster' "$kf" \
-      && pass "$kf healthChecks the CNPG Cluster" || fail "$kf missing Cluster healthCheck"
-  else
-    fail "$kf (missing)"
-  fi
+  # Disabled environments are not generated; only validate present ones.
+  [ -f "$kf" ] || continue
+  grep -q 'name: cnpg-operator' "$kf" \
+    && pass "$kf depends on cnpg-operator" || fail "$kf missing cnpg-operator dependsOn"
+  grep -q 'kind: Cluster' "$kf" \
+    && pass "$kf healthChecks the CNPG Cluster" || fail "$kf missing Cluster healthCheck"
 done
 
 # ---------------------------------------------------------------------------
@@ -328,8 +326,8 @@ echo ""
 echo "==> Checking per-env overlay object-bucket wiring"
 for env in dev staging prod; do
   overlay="deploy/overlays/${env}/kustomization.yaml"
+  # Disabled environments are not generated; only validate present overlays.
   if [ ! -f "$overlay" ]; then
-    fail "$overlay (missing)"
     continue
   fi
   if kustomize_is_liquid "$overlay"; then
@@ -384,6 +382,7 @@ for env in dev staging prod; do
   fi
 done
 
+{% if env_local %}
 # ---------------------------------------------------------------------------
 # 7. Kind-local app-overlay render assertions (generated projects only)
 # ---------------------------------------------------------------------------
@@ -417,6 +416,8 @@ else
     fi
   fi
 fi
+
+{% endif %}
 
 echo ""
 if [ "$failures" -gt 0 ]; then

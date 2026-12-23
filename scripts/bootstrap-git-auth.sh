@@ -113,4 +113,4 @@ fi
 
 echo ""
 ok "Git auth ready: Flux can pull over SSH via secretRef '$SECRET_NAME'."
-info "Next: make deploy dev   (commit + push + apply the Flux bootstrap)"
+info "Next: make deploy <env>   (commit + push + apply the Flux bootstrap)"

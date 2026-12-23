@@ -82,9 +82,10 @@ spec:
     {% if workload_type == "Deployment" and workload_strategy_type == "Recreate" %}
     # ksvc 2.0.0 renders `strategy.type: RollingUpdate` unconditionally. For a
     # single-replica Recreate rollout (old pod stops before the new one starts),
-    # patch the rendered Deployment strategy after Helm renders it. Flux and the
-    # local `scripts/dev/build-and-deploy.sh` apply HelmRelease postRenderers;
-    # plain `helm install` of deploy/chart does not.
+    # patch the rendered Deployment strategy after Helm renders it. Flux applies
+    # HelmRelease postRenderers{% if env_local %} and the local
+    # `scripts/dev/build-and-deploy.sh` mirrors them{% endif %}; plain
+    # `helm install` of deploy/chart does not.
     - kustomize:
         patches:
           - target:
@@ -135,8 +136,8 @@ spec:
           repository: "{{ image_registry }}/{{ github_org }}/{{ project_name | replace: '_', '-' }}"
           tag: "latest"  # {"$imagepolicy": "flux-system:{{ project_name | replace: '_', '-' }}:tag"}
           {% if image_pull_secret != "" %}
-          # Private registry credentials (see deploy/overlays/dev for the
-          # SOPS-encrypted Secret and `make` targets).
+          # Private registry credentials{% if env_dev or env_local %} (see
+          # deploy/overlays/dev for the SOPS-encrypted Secret example){% endif %}.
           imagePullSecrets:
             - name: {{ image_pull_secret }}
           {% endif %}
