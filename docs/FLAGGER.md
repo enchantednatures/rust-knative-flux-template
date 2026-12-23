@@ -128,9 +128,14 @@ namespace-less refs resolved in the Canary's namespace; do not add
 The chart analysis uses k6 scripts embedded in the webhook metadata
 (`k6 run --out json /dev/stdin`). Both webhooks post to the URL derived from
 `flagger.loadTester` (for example
-`http://k6-loadtester.flagger-system/launch-test`). The scripts call the
-service under canary control through the Knative FQDN
-`<service>-canary.<namespace>.svc.<global.clusterDomain>`.
+`http://k6-loadtester.flagger-system/launch-test`). The chart's default k6
+scripts call `<service>-canary.<namespace>.svc.<clusterDomain>`, which exists
+for service-mesh providers but **not** for the Knative provider (Flagger
+splits traffic on the target Knative Service directly using its
+`flagger.app/primary-revision` annotation). The HelmRelease postRenderer
+therefore replaces both webhook scripts so they call the Knative Service FQDN
+`<service>.<target_namespace>.svc.cluster.local` while keeping the chart-owned
+webhook URLs, timeouts, `smokePath`, and `path`.
 
 ### Webhook configuration
 
@@ -139,12 +144,16 @@ service under canary control through the Knative FQDN
 | smoke-test | pre-rollout | `{{ flagger_load_test_smoke_path }}` | `{{ flagger_load_test_smoke_timeout }}` | `loadTest.smokePath` / `loadTest.smokeTimeout` |
 | load-test | rollout | `{{ flagger_load_test_path }}` | `{{ flagger_load_test_timeout }}` | `loadTest.path` / `loadTest.timeout` |
 
-The default load-test script uses 10 virtual users for `1m`, a 500 ms p95
-threshold, and a 1% error-rate threshold. Override the full script by setting
-`services.app.flagger.loadTest.script` in `deploy/base/helmrelease.yaml`; tune
-`vus`, `duration`, `p95ThresholdMs`, and `errorRateThreshold` in the same block.
-Set `services.app.flagger.loadTest.webhookUrl` to override the derived URL for
-a single service, or set `flagger.loadTester.*` to change it everywhere.
+The postRenderer-rendered load-test script uses 10 virtual users for `1m`, a
+500 ms p95 threshold, and a 1% error-rate threshold; the smoke script asserts
+every check returns HTTP 200 (so DNS or non-2xx errors fail the pre-rollout
+check). Tune the scripts in the Canary postRenderer in
+`deploy/base/helmrelease.yaml` (the chart's `loadTest.script`/`vus`/`duration`
+values are superseded by that postRenderer for the Knative provider). Set
+`services.app.flagger.loadTest.webhookUrl` to override the derived load-tester
+URL for a single service, or set `flagger.loadTester.*` to change it everywhere.
+Disabling `loadTest.enabled` also requires removing the two webhook-script
+patch operations from the postRenderer.
 
 ## Metric Gates
 
@@ -311,10 +320,11 @@ The generated k6 scripts target the Knative Service under canary control via
 its full cluster-local FQDN:
 
 ```
-<service>-canary.<target_namespace>.svc.<global.clusterDomain>
+<service>.<target_namespace>.svc.cluster.local
 ```
 
-The chart derives this from the release namespace and `global.clusterDomain`
-(default `cluster.local`), so it follows `target_namespace` automatically. The
-load-test webhook URL is derived from `flagger.loadTester.namespace` and
-`flagger.loadTester.serviceName`, independently of the app namespace.
+The postRenderer renders the project name and `target_namespace` into both
+scripts (the chart's default `<service>-canary` host does not exist for the
+Knative provider). The load-test webhook URL is derived from
+`flagger.loadTester.namespace` and `flagger.loadTester.serviceName`,
+independently of the app namespace.

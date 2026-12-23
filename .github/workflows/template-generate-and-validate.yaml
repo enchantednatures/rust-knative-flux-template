@@ -1113,6 +1113,29 @@ jobs:
             || { echo "FAIL: smoke k6 script does not use the configured smokePath"; exit 1; }
           grep -Fq "svc.cluster.local/api/health" /tmp/flagger-render.yaml \
             || { echo "FAIL: rollout k6 script does not use the configured path"; exit 1; }
+
+          # Flux applies the HelmRelease postRenderer on top of the chart
+          # output. Apply the Canary patches here too and verify the k6
+          # scripts target the Knative Service FQDN (the chart default
+          # <service>-canary host does not exist with the Knative provider)
+          # and that the custom metric gate is appended exactly once.
+          POST_DIR="$(mktemp -d)"
+          cp /tmp/flagger-render.yaml "$POST_DIR/manifest.yaml"
+          yq eval '{"apiVersion": "kustomize.config.k8s.io/v1beta1", "kind": "Kustomization", "resources": ["manifest.yaml"], "patches": [.spec.postRenderers[].kustomize.patches[] | select(.target.kind == "Canary")]}' \
+            deploy/base/helmrelease.yaml > "$POST_DIR/kustomization.yaml"
+          kubectl kustomize "$POST_DIR" > /tmp/flagger-postrendered.yaml
+          rm -rf "$POST_DIR"
+          APP_NS="$(yq '.metadata.namespace' deploy/base/helmrelease.yaml)"
+          grep -Fq "http://${PROJECT_NAME}.${APP_NS}.svc.cluster.local/health/live" /tmp/flagger-postrendered.yaml \
+            || { echo "FAIL: postrendered smoke k6 script does not target the Knative Service smokePath"; exit 1; }
+          grep -Fq "http://${PROJECT_NAME}.${APP_NS}.svc.cluster.local/api/health" /tmp/flagger-postrendered.yaml \
+            || { echo "FAIL: postrendered rollout k6 script does not target the Knative Service path"; exit 1; }
+          if grep -Fq "${PROJECT_NAME}-canary.${APP_NS}.svc.cluster.local" /tmp/flagger-postrendered.yaml; then
+            echo "FAIL: postrendered k6 script still targets the nonexistent -canary host"
+            exit 1
+          fi
+          require_value "postrendered Canary metric gate count" "3" \
+            "$(yq 'select(.kind == "Canary") | .spec.analysis.metrics | length' /tmp/flagger-postrendered.yaml | head -1)"
           require_value "Canary success-rate gate" "99" \
             "$(yq 'select(.kind == "Canary") | .spec.analysis.metrics[0].thresholdRange.min' /tmp/flagger-render.yaml | head -1)"
           require_value "Canary p99 gate" "500" \

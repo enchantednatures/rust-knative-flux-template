@@ -993,7 +993,10 @@ FluxCD Kustomization (app) dependsOn (flagger)
 
 The ksvc chart renders the `Canary` itself (builtin success-rate/p99 gates +
 k6 webhooks); a HelmRelease postRenderer appends the custom metric gate that
-references the `custom-metric` MetricTemplate.
+references the `custom-metric` MetricTemplate and rewrites both k6 webhook
+scripts to target `<service>.<target_namespace>.svc.cluster.local` instead of
+the chart default `<service>-canary` host (which does not exist for the
+Knative provider).
 
 ### How It Works
 

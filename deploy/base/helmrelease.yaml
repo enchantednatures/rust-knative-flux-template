@@ -99,10 +99,14 @@ spec:
     {% endif %}
     {% if feature_flagger and workload_type == "Knative" %}
     # The chart renders the Canary with its two builtin gates (success rate +
-    # p99 latency). Append this project's custom Prometheus gate to the
-    # chart-owned Canary; the matching MetricTemplate lives in
-    # deploy/components/flagger and is patched per environment by the
-    # staging/prod overlays (see docs/FLAGGER.md "Metric Gates").
+    # p99 latency) and k6 webhooks. Two postRenderer patches customize it:
+    #   1. Append this project's custom Prometheus gate; the matching
+    #      MetricTemplate lives in deploy/components/flagger and is patched per
+    #      environment by the staging/prod overlays (docs/FLAGGER.md).
+    #   2. Point the k6 scripts at the Knative Service FQDN. The chart's default
+    #      script targets `<service>-canary`, which exists for mesh providers but
+    #      not for the Knative provider (Flagger traffic-splits the target
+    #      Knative Service directly via its primary-revision annotation).
     - kustomize:
         patches:
           - target:
@@ -118,6 +122,59 @@ spec:
                   thresholdRange:
                     min: 0
                   interval: 1m
+              - op: replace
+                path: /spec/analysis/webhooks/0/metadata/script
+                value: |-
+                  import http from 'k6/http';
+                  import { check, sleep } from 'k6';
+
+                  export const options = {
+                    vus: 1,
+                    iterations: 5,
+                    thresholds: {
+                      'http_req_duration': ['p(95)<500'],
+                      'checks': ['rate==1'],
+                    },
+                  };
+
+                  export default function () {
+                    const res = http.get(
+                      'http://{{ project_name | replace: '_', '-' }}.{{ target_namespace }}.svc.cluster.local{{ flagger_load_test_smoke_path }}'
+                    );
+                    check(res, {
+                      'smoke: status is 200': (r) => r.status === 200,
+                    });
+                    sleep(0.5);
+                  }
+              - op: replace
+                path: /spec/analysis/webhooks/1/metadata/script
+                value: |-
+                  import http from 'k6/http';
+                  import { check, sleep } from 'k6';
+                  import { Rate } from 'k6/metrics';
+
+                  const errorRate = new Rate('errors');
+
+                  export const options = {
+                    vus: 10,
+                    duration: '1m',
+                    thresholds: {
+                      'http_req_duration': ['p(95)<500'],
+                      'errors': ['rate<0.01'],
+                    },
+                  };
+
+                  export default function () {
+                    const res = http.get(
+                      'http://{{ project_name | replace: '_', '-' }}.{{ target_namespace }}.svc.cluster.local{{ flagger_load_test_path }}'
+                    );
+                    const ok = check(res, {
+                      'status is 2xx': (r) => r.status >= 200 && r.status < 300,
+                      'response time OK': (r) => r.timings.duration < 500,
+                    });
+                    errorRate.add(!ok);
+                    sleep(1);
+                  }
     {% endif %}
   {% endif %}
   values:

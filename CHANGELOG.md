@@ -20,8 +20,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `deploy/components/flagger`. The operator Kustomization installs Grafana's
   `flagger-k6-webhook` chart as `k6-loadtester` (Service port 80 -> 8000,
   `/launch-test`), so the chart-generated k6 webhooks work with the shipped
-  operator stack. `docs/FLAGGER.md`, the generated README, and CI render
-  assertions cover the chart-rendered k6 webhook URLs and timeouts. The thin
+  operator stack. Because the chart's default k6 scripts target a
+  `<service>-canary` host that the Knative provider never creates, the
+  HelmRelease postRenderer also rewrites both webhook scripts to call the
+  target Knative Service FQDN while keeping the configured paths and timeouts.
+  `docs/FLAGGER.md`, the generated README, and CI render assertions cover the
+  chart-rendered k6 webhook URLs, timeouts, and postrendered script targets. The thin
   service template now uses the chart's `metrics.successRateThreshold` /
   `latencyP99ThresholdMs` fields (with `loadTest` explicitly disabled) instead
   of the removed `metrics.prometheusAddress` field.
