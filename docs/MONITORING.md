@@ -236,7 +236,11 @@ app_info (counter)                         labels: service
 in the shared metrics middleware. Raw request paths are never used as labels;
 requests that match no route use the fixed value `unmatched`, so cardinality is
 bounded even for scanner traffic. `http_requests_in_flight` tracks active
-requests per route and returns to zero when a request finishes or is cancelled.
+requests per route and returns to zero when a response is returned or the
+request is cancelled. For streaming responses (the Deployment-mode
+`/api/v1/stream` SSE route), timing and the in-flight gauge stop when the
+handler returns the response headers; open SSE connections are tracked by
+`stream_connections_active` (and `stream_connections_total`).
 
 The latency histogram uses explicit second buckets: `0.001`, `0.005`, `0.01`,
 `0.025`, `0.05`, `0.1`, `0.25`, `0.5`, `1`, `2.5`, `5`, `10`, and `+Inf`.

@@ -33,6 +33,11 @@ pub const UNMATCHED_ROUTE: &str = "unmatched";
 /// never the raw request path. Unmatched requests use [`UNMATCHED_ROUTE`].
 /// The same bounded label set is attached to the request counter, latency
 /// histogram, and in-flight gauge.
+///
+/// Timing and the in-flight gauge cover handler execution up to the response
+/// headers. For streaming bodies (for example the SSE route) the handler
+/// returns after the stream is established; use the stream-specific gauge
+/// (`stream_connections_active`) to observe open connections.
 pub async fn metrics_middleware(req: Request<Body>, next: Next) -> Response {
     let route = req
         .extensions()

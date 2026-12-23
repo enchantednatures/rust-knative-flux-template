@@ -330,11 +330,13 @@ Events are counted in Prometheus metrics:
 # Total HTTP requests (includes events)
 rate(http_requests_total[5m])
 
-# Events per service
-rate(http_requests_total{handler="handle_event"}[5m])
+# CloudEvents requests for this service (route template "/")
+rate(http_requests_total{service="{{ crate_name }}",route="/"}[5m])
 
-# Event latency
-histogram_quantile(0.95, http_request_duration_seconds_bucket)
+# Event latency p95 for the CloudEvents route
+histogram_quantile(0.95,
+  sum by (le) (rate(http_request_duration_seconds_bucket{service="{{ crate_name }}",route="/"}[5m]))
+)
 ```
 
 ## Best Practices

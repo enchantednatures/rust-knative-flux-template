@@ -128,7 +128,10 @@ http_requests_in_flight{service="my_service",route="/health/live"} 0
 
 `route` is always the matched axum route template (for example
 `/api/v1/items/{key}`); unmatched paths collapse to the fixed label
-`unmatched`, so raw paths never increase metric cardinality.
+`unmatched`, so raw paths never increase metric cardinality. HTTP timing and
+the in-flight gauge cover handler execution through response headers; streaming
+responses (the Deployment-mode `/api/v1/stream` endpoint) are tracked separately
+by `stream_connections_active` for open connections.
 {% if feature_kafka %}- `kafka_events_*` and `kafka_publish_latency_ms` - Kafka publisher metrics
 {% endif %}- Custom application metrics (see `docs/MONITORING.md`)
 

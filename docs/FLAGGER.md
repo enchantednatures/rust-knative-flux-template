@@ -242,13 +242,13 @@ Replace the placeholder query in `deploy/components/flagger/metric-templates.yam
 ```yaml
 # Example: error rate from your app's own Prometheus counter
 query: |
-  sum(rate(http_requests_total{status=~"5.."}[{% raw %}{{ interval }}{% endraw %}]))
-  / sum(rate(http_requests_total[{% raw %}{{ interval }}{% endraw %}]))
+  sum(rate(http_requests_total{service="{{ crate_name }}",status=~"5.."}[{% raw %}{{ interval }}{% endraw %}]))
+  / sum(rate(http_requests_total{service="{{ crate_name }}"}[{% raw %}{{ interval }}{% endraw %}]))
 
 # Example: app-measured p99 latency (seconds) for one route template
 # query: |
 #   histogram_quantile(0.99,
-#     sum by (le) (rate(http_request_duration_seconds_bucket{route="/health/live"}[{% raw %}{{ interval }}{% endraw %}]))
+#     sum by (le) (rate(http_request_duration_seconds_bucket{service="{{ crate_name }}",route="/health/live"}[{% raw %}{{ interval }}{% endraw %}]))
 #   )
 ```
 

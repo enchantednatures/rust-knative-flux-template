@@ -18,8 +18,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `http_requests_in_flight` gauge by route (RAII-decremented on completion or
   cancellation), documented ready-to-paste per-route PromQL and explicit
   histogram buckets, and updated the service/dataflow templates to share the
-  middleware. The health test asserts the Prometheus exposition format, buckets,
-  route templates, and that raw paths never leak into labels.
+  middleware. Streaming responses record timing/in-flight through response
+  headers; open SSE connections remain tracked by `stream_connections_active`.
+  The health test asserts the Prometheus exposition format, buckets, route
+  templates, and that raw paths never leak into labels.
 - Deployment workloads can now use a single-replica `Recreate` strategy
   (`workload_strategy_type = "Recreate"`), plus an explicit PDB toggle
   (`workload_pdb_enabled`). The `ksvc` 2.0.0 chart hardcodes RollingUpdate, so
