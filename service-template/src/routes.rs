@@ -1,8 +1,6 @@
 use std::sync::Arc;
-use std::time::Instant;
 
-use axum::{Router, body::Body, http::Request, middleware::Next, routing};
-use metrics::{counter, histogram};
+use axum::{Router, body::Body, http::Request, routing};
 use tower_governor::GovernorLayer;
 use tower_governor::governor::GovernorConfigBuilder;
 use tower_http::trace::TraceLayer;
@@ -18,7 +16,9 @@ use crate::handlers::api;
 use crate::handlers::events;
 {%- endif %}
 use service_core::health;
-use service_core::middleware::{request_id_middleware, security_headers_middleware};
+use service_core::middleware::{
+    metrics_middleware, request_id_middleware, security_headers_middleware,
+};
 use service_core::observability;
 use service_core::state::AppState;
 
@@ -55,17 +55,6 @@ use service_core::state::AppState;
 )]
 struct ApiDoc;
 {%- endif %}
-
-async fn metrics_middleware(req: Request<Body>, next: Next) -> axum::response::Response {
-    let start = Instant::now();
-    let response = next.run(req).await;
-    let status = response.status().as_u16().to_string();
-
-    counter!("http_requests_total", "status" => status.clone()).increment(1);
-    histogram!("http_request_duration_seconds", "status" => status)
-        .record(start.elapsed().as_secs_f64());
-    response
-}
 
 /// Build the HTTP router for this service.
 pub fn create_router(state: AppState) -> Router {

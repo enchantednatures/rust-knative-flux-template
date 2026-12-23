@@ -929,13 +929,13 @@ pub async fn handle_event(event: CloudEvent<Data>) -> Result<impl IntoResponse, 
 
 **Prometheus queries:**
 ```promql
-# Event processing rate
-rate(http_requests_total{handler="handle_event"}[5m])
+# Event processing rate (CloudEvents root route)
+rate(http_requests_total{service="{{ crate_name }}",route="/"}[5m])
 
 # Error rate
-rate(http_requests_total{handler="handle_event",status=~"5.."}[5m])
+rate(http_requests_total{service="{{ crate_name }}",route="/",status=~"5.."}[5m])
 
-# DLQ delivery rate
+# DLQ delivery rate (replace the service label with the DLQ crate/service name)
 rate(http_requests_total{service="<project-name>-dlq"}[5m])
 
 # Consumer lag (custom metric or Kafka JMX)

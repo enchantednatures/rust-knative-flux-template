@@ -3,13 +3,81 @@
 //! Provides:
 //! - Request ID propagation for distributed tracing
 //! - Security headers for HTTP responses
+//! - Prometheus HTTP metrics with bounded route labels
 //! - Request/response logging with contextual fields
 
-use axum::{body::Body, extract::Request, http::HeaderValue, middleware::Next, response::Response};
+use std::time::Instant;
+
+use axum::{
+    body::Body,
+    extract::{MatchedPath, Request},
+    http::HeaderValue,
+    middleware::Next,
+    response::Response,
+};
+use metrics::{counter, gauge, histogram};
 use uuid::Uuid;
 
 /// Request ID header name (standard header for request correlation)
 pub const REQUEST_ID_HEADER: &str = "x-request-id";
+
+/// Route label used for requests that did not match a registered route.
+///
+/// Raw request paths are never used as metric labels: they can contain
+/// user-controlled values and would make Prometheus cardinality unbounded.
+pub const UNMATCHED_ROUTE: &str = "unmatched";
+
+/// Records Prometheus HTTP request metrics using the matched route template.
+///
+/// `route` is axum's [`MatchedPath`] (for example `/api/v1/items/{key}`),
+/// never the raw request path. Unmatched requests use [`UNMATCHED_ROUTE`].
+/// The same bounded label set is attached to the request counter, latency
+/// histogram, and in-flight gauge.
+///
+/// Timing and the in-flight gauge cover handler execution up to the response
+/// headers. For streaming bodies (for example the SSE route) the handler
+/// returns after the stream is established; use the stream-specific gauge
+/// (`stream_connections_active`) to observe open connections.
+pub async fn metrics_middleware(req: Request<Body>, next: Next) -> Response {
+    let route = req
+        .extensions()
+        .get::<MatchedPath>()
+        .map(|matched| matched.as_str().to_owned())
+        .unwrap_or_else(|| UNMATCHED_ROUTE.to_owned());
+
+    let start = Instant::now();
+    gauge!("http_requests_in_flight", "route" => route.clone()).increment(1.0);
+    let _in_flight = InFlightGuard { route: route.clone() };
+
+    let response = next.run(req).await;
+    let status = response.status().as_u16().to_string();
+
+    counter!(
+        "http_requests_total",
+        "route" => route.clone(),
+        "status" => status.clone()
+    )
+    .increment(1);
+    histogram!(
+        "http_request_duration_seconds",
+        "route" => route,
+        "status" => status
+    )
+    .record(start.elapsed().as_secs_f64());
+    tracing::debug!("HTTP request counted with route, status, and duration");
+    response
+}
+
+/// Decrements the in-flight gauge even if the request future is cancelled.
+struct InFlightGuard {
+    route: String,
+}
+
+impl Drop for InFlightGuard {
+    fn drop(&mut self) {
+        gauge!("http_requests_in_flight", "route" => self.route.clone()).decrement(1.0);
+    }
+}
 
 /// Extract or generate a request ID for distributed tracing
 ///

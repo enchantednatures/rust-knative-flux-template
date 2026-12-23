@@ -226,14 +226,27 @@ The app records metrics with the `metrics` crate and exposes them through
 
 **HTTP metrics**:
 ```
-http_requests_total (counter)              labels: service, status
-http_request_duration_seconds (histogram)  labels: service, status
+http_requests_total (counter)              labels: service, status, route
+http_request_duration_seconds (histogram)  labels: service, status, route
+http_requests_in_flight (gauge)            labels: service, route
 app_info (counter)                         labels: service
 ```
 
-`status` is the HTTP status code. `method` and `path` are intentionally not
-recorded: a path label can grow without bound on unmatched routes. Add them in
-`src/routes.rs` if your traffic has a small, fixed route set.
+`status` is the HTTP status code. `route` is the matched axum route template
+(for example `/health/live` or `/api/v1/items/{key}`), read from `MatchedPath`
+in the shared metrics middleware. Raw request paths are never used as labels;
+requests that match no route use the fixed value `unmatched`, so cardinality is
+bounded even for scanner traffic. `http_requests_in_flight` tracks active
+requests per route and returns to zero when a response is returned or the
+request is cancelled. For streaming responses (the Deployment-mode
+`/api/v1/stream` SSE route), timing and the in-flight gauge stop when the
+handler returns the response headers; open SSE connections are tracked by
+`stream_connections_active` (and `stream_connections_total`).
+
+The latency histogram uses explicit second buckets: `0.001`, `0.005`, `0.01`,
+`0.025`, `0.05`, `0.1`, `0.25`, `0.5`, `1`, `2.5`, `5`, `10`, and `+Inf`.
+Using buckets instead of a summary keeps `histogram_quantile()` accurate across
+replicas.
 
 {% if feature_kafka %}
 **Kafka publisher metrics**:
@@ -288,7 +301,7 @@ metrics).
 > When querying Prometheus directly, replace it with the crate name (for
 > example `service="my_service"`).
 
-**Request rate**:
+**Request rate, latency, and concurrency**:
 ```promql
 # Requests per second
 sum(rate(http_requests_total{service=~"$service"}[5m]))
@@ -296,9 +309,30 @@ sum(rate(http_requests_total{service=~"$service"}[5m]))
 # By status
 sum by (status) (rate(http_requests_total{service=~"$service"}[5m]))
 
-# p95 latency
+# By matched route template (bounded cardinality)
+sum by (route) (rate(http_requests_total{service=~"$service"}[5m]))
+
+# p95 latency (all routes)
 histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket{service=~"$service"}[5m])))
+
+# p95 latency per route template
+histogram_quantile(0.95, sum by (le, route) (rate(http_request_duration_seconds_bucket{service=~"$service"}[5m])))
+
+# p99 latency for one route template
+histogram_quantile(0.99, sum by (le) (rate(http_request_duration_seconds_bucket{service=~"$service",route="/health/live"}[5m])))
+
+# In-flight requests by route
+sum by (route) (http_requests_in_flight{service=~"$service"})
+
+# Average latency (seconds) for one route
+sum(rate(http_request_duration_seconds_sum{service=~"$service",route="/health/live"}[5m]))
+  / clamp_min(sum(rate(http_request_duration_seconds_count{service=~"$service",route="/health/live"}[5m])), 0.001)
 ```
+{% if generation_profile != "minimal" %}
+Replace `/health/live` with `/api/v1/hello` (or `/api/v1/items/{key}` when
+PostgreSQL is enabled) to target an application route. Always use the route
+template for parameterized routes, never a concrete path.
+{% endif %}
 
 **Error rate**:
 ```promql
@@ -371,16 +405,20 @@ Output:
 ```
 # HELP http_requests_total Total number of HTTP requests
 # TYPE http_requests_total counter
-http_requests_total{service="my_service",status="200"} 45
+http_requests_total{service="my_service",route="/health/live",status="200"} 45
 
 # HELP http_request_duration_seconds HTTP request latency in seconds
 # TYPE http_request_duration_seconds histogram
-http_request_duration_seconds_bucket{service="my_service",status="200",le="0.005"} 42
-http_request_duration_seconds_bucket{service="my_service",status="200",le="0.01"} 45
-http_request_duration_seconds_bucket{service="my_service",status="200",le="0.025"} 45
+http_request_duration_seconds_bucket{service="my_service",route="/health/live",status="200",le="0.005"} 42
+http_request_duration_seconds_bucket{service="my_service",route="/health/live",status="200",le="0.01"} 45
+http_request_duration_seconds_bucket{service="my_service",route="/health/live",status="200",le="0.025"} 45
 ...
-http_request_duration_seconds_sum{service="my_service",status="200"} 0.15
-http_request_duration_seconds_count{service="my_service",status="200"} 45
+http_request_duration_seconds_sum{service="my_service",route="/health/live",status="200"} 0.15
+http_request_duration_seconds_count{service="my_service",route="/health/live",status="200"} 45
+
+# HELP http_requests_in_flight Number of HTTP requests currently being processed
+# TYPE http_requests_in_flight gauge
+http_requests_in_flight{service="my_service",route="/health/live"} 0
 ```
 
 ### Prometheus Scraping
@@ -651,8 +689,9 @@ The application exports these metrics from `/metrics`:
 
 | Metric | Type | Labels |
 |---|---|---|
-| `http_requests_total` | counter | `service`, `status` |
-| `http_request_duration_seconds` | histogram | `service`, `status` |
+| `http_requests_total` | counter | `service`, `status`, `route` |
+| `http_request_duration_seconds` | histogram | `service`, `status`, `route` |
+| `http_requests_in_flight` | gauge | `service`, `route` |
 | `app_info` | counter | `service` |
 {% if feature_kafka %}| `kafka_events_published_total` | counter | `service`, `topic` |
 | `kafka_events_failed_total` | counter | `service`, `topic`, `error_type` |
@@ -673,7 +712,9 @@ application.
 1. **Request rate**: `sum(rate(http_requests_total{service=~"$service"}[$__rate_interval]))`
 2. **Error ratio**: `sum(rate(http_requests_total{service=~"$service",status=~"5.."}[$__rate_interval])) / clamp_min(sum(rate(http_requests_total{service=~"$service"}[$__rate_interval])), 0.001)`
 3. **p95 latency**: `histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket{service=~"$service"}[$__rate_interval])))`
-4. **Targets up**: `sum(up{job=~"$job"})`
+4. **p95 latency by route**: `histogram_quantile(0.95, sum by (le, route) (rate(http_request_duration_seconds_bucket{service=~"$service"}[$__rate_interval])))`
+5. **In-flight requests by route**: `sum by (route) (http_requests_in_flight{service=~"$service"})`
+6. **Targets up**: `sum(up{job=~"$job"})`
 
 {% if feature_postgres %}For CNPG PostgreSQL panels, use the official dashboard described in
 [`docs/POSTGRES_MONITORING.md`](POSTGRES_MONITORING.md).{% endif %}
