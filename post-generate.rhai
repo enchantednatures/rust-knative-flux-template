@@ -99,6 +99,10 @@ const TEMPLATE_VALUES_PLACEHOLDERS = [
     "template_repo_url",
     "template_ref",
     "workload_type",
+    "env_local",
+    "env_dev",
+    "env_staging",
+    "env_prod",
     "feature_redis",
     "feature_s3",
     "feature_postgres",
@@ -120,9 +124,9 @@ const TEMPLATE_VALUES_PLACEHOLDERS = [
     "image_registry",
     "git_auth_secret",
     "image_pull_secret",
+    "use_default_scaling",
     "custom_domain",
     "network_policy_allow_all",
-    "use_default_scaling",
     "base_min_scale",
     "base_max_scale",
     "base_target",
@@ -149,9 +153,6 @@ const TEMPLATE_VALUES_PLACEHOLDERS = [
     "prod_memory_request",
     "prod_memory_limit",
     "workload_replicas",
-    "workload_replicas_dev",
-    "workload_replicas_staging",
-    "workload_replicas_prod",
     "workload_strategy_type",
     "workload_max_unavailable",
     "workload_max_surge",
@@ -169,12 +170,15 @@ const TEMPLATE_VALUES_PLACEHOLDERS = [
     "ingress_path_type",
     "ingress_tls_enabled",
     "ingress_tls_secret_name",
+    "workload_replicas_dev",
+    "workload_replicas_staging",
+    "workload_replicas_prod",
     "kafka_topic",
     "kafka_consumer_group",
-    "kafka_bootstrap_servers_staging",
-    "kafka_bootstrap_servers_prod",
     "kafka_managed_cluster",
     "kafka_managed_provider",
+    "kafka_bootstrap_servers_staging",
+    "kafka_bootstrap_servers_prod",
     "kafka_storage_class",
     "feature_bucket_notifications",
     "bucket_notification_events",
@@ -212,29 +216,29 @@ const TEMPLATE_VALUES_PLACEHOLDERS = [
     "kyverno_scaling_enforcement",
     "postgres_version",
     "postgres_pooler",
-    "postgres_pooler_instances_dev",
-    "postgres_pooler_instances_staging",
-    "postgres_pooler_instances_prod",
-    "postgres_instances_dev",
-    "postgres_instances_staging",
-    "postgres_instances_prod",
     "postgres_storage_class",
     "backup_schedule",
-    "backup_retention_dev",
-    "backup_retention_staging",
-    "backup_retention_prod",
     "barman_plugin_installed",
+    "postgres_pooler_instances_dev",
+    "postgres_instances_dev",
+    "backup_retention_dev",
     "ceph_rgw_endpoint_dev",
+    "postgres_pooler_instances_staging",
+    "postgres_instances_staging",
+    "backup_retention_staging",
     "ceph_rgw_endpoint_staging",
+    "postgres_pooler_instances_prod",
+    "postgres_instances_prod",
+    "backup_retention_prod",
     "ceph_rgw_endpoint_prod",
     "ceph_bucket_storage_class",
     "kafka_broker_url",
     "kafka_event_name",
     "canary_success_rate_threshold",
     "canary_latency_threshold_ms",
+    "flagger_operator_metrics_server",
     "flagger_prometheus_url_staging",
     "flagger_prometheus_url_prod",
-    "flagger_operator_metrics_server",
     "gha_runner_chart_version",
     "gha_runner_image_tag",
     "gha_runner_max",
@@ -302,8 +306,23 @@ try {
     print("    Fix later with: make template-update (it needs " + TEMPLATE_VALUES_PATH + ")");
 }
 
+let has_local = variable::is_set("env_local") && variable::get("env_local").to_string() == "true";
+let has_dev = (variable::is_set("env_dev") && variable::get("env_dev").to_string() == "true") || has_local;
+let has_staging = variable::is_set("env_staging") && variable::get("env_staging").to_string() == "true";
+let has_prod = variable::is_set("env_prod") && variable::get("env_prod").to_string() == "true";
+
 print("\nNext steps:");
 print("  1. Review the generated code");
 print("  2. Update config files with your settings");
-print("  3. Run: make local-up  (to start the local dev environment)");
-print("  4. Deploy to a cluster: make deploy dev  (see docs/DEPLOYMENT.md)");
+if has_local {
+    print("  3. Run: make local-up  (to start the local dev environment)");
+    print("  4. Deploy to a cluster: make deploy dev  (see docs/DEPLOYMENT.md)");
+} else if has_staging {
+    print("  3. Deploy to a cluster: make deploy staging  (see docs/DEPLOYMENT.md)");
+} else if has_prod {
+    print("  3. Deploy to a cluster: make deploy prod  (see docs/DEPLOYMENT.md)");
+} else if has_dev {
+    print("  3. Deploy to a cluster: make deploy dev  (see docs/DEPLOYMENT.md)");
+} else {
+    print("  3. This is a base-only project (no deploy environment selected; see docs/ENVIRONMENTS.md)");
+}

@@ -1,6 +1,6 @@
 # CloudNativePG PostgreSQL Cluster for {{ project_name | replace: '_', '-' }}.
 #
-# Naming contract (consumed by scripts/dev/*.sh and the app HelmRelease):
+# Naming contract (consumed by the app HelmRelease{% if env_local %} and local scripts/dev/*.sh{% endif %}):
 #   Cluster name:  <project>-postgres
 #   Services:      <project>-postgres-rw (primary) / -ro (replicas) / -r (any)
 #   App secret:    <project>-postgres-app (auto-generated, see bootstrap below)
@@ -33,7 +33,7 @@ spec:
       # No `secret:` reference on purpose: the operator generates a random
       # password and stores it in the `<cluster>-app` secret with keys
       # username/password/host/port/dbname/uri/jdbc-uri. Dev scripts read
-      # `.data.password` from that secret (see scripts/dev/deploy-postgres.sh).
+      # `.data.password` from that secret{% if env_local %} (see scripts/dev/deploy-postgres.sh){% endif %}.
       dataChecksums: true   # detect corruption early; negligible CPU cost
 
   storage:

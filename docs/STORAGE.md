@@ -33,12 +33,24 @@ bundled RustFS, which mimics the same contract. See
 ### Local Development (RustFS)
 
 Local development runs RustFS inside the Kind cluster
+{% if env_local %}
+{% if env_local %}
 (`deploy/dev/infrastructure/rustfs.yaml.liquid`). `make local-up` deploys it
+{% endif %}
+{% endif %}
 along with an init Job that creates the buckets:
 
 ```bash
+{% if env_local %}
+{% if env_local %}
 make local-up          # Kind + RustFS + the rustfs-init bucket job
+{% endif %}
+{% endif %}
+{% if env_local %}
+{% if env_local %}
 make dev-forward       # expose the API on :9000 and the console on :9001
+{% endif %}
+{% endif %}
 ```
 
 The init Job uses the `rc` CLI to create:
@@ -174,7 +186,11 @@ Integration tests are provided in `tests/storage_test.rs`:
 
 ```bash
 # Start the local environment (Kind + RustFS + buckets)
+{% if env_local %}
+{% if env_local %}
 make local-up
+{% endif %}
+{% endif %}
 
 # Run the storage suite (bucket `data`, rustfsadmin credentials)
 cargo test --test storage_test -- --ignored --nocapture
@@ -397,7 +413,11 @@ the normal ping payload and labels
 `bucket_notifications_received_total{event_type,topic}`. The chart marks the
 feature Experimental; authenticated or TLS Kafka notifications are not supported
 yet. Kind does not run Rook/RGW or the managed Kafka operator, so
+{% if env_local %}
+{% if env_local %}
 `deploy/dev/app-overlay` removes the bucket claims and every
+{% endif %}
+{% endif %}
 `s3-events-<event>` source.
 
 {% endif %}

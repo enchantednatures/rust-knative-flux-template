@@ -600,6 +600,27 @@ case "$GENERATION_PROFILE" in
 		exit 1 ;;
 esac
 
+# Environment selection inherited from the project snapshot. Projects
+# generated before environment toggles existed default to all enabled.
+snapshot_env_flag() {
+	local name="$1" value
+	value="$(toml_section_value "$ROOT_SNAPSHOT" values "$name")"
+	if [[ "$value" == "false" ]]; then
+		printf 'false'
+	else
+		printf 'true'
+	fi
+}
+ENV_LOCAL="$(snapshot_env_flag env_local)"
+ENV_DEV="$(snapshot_env_flag env_dev)"
+ENV_STAGING="$(snapshot_env_flag env_staging)"
+ENV_PROD="$(snapshot_env_flag env_prod)"
+{% if env_local %}# local implies dev (the Kind workflow renders the dev overlay).{% else %}# the local Kind workflow is disabled for this project.{% endif %}
+ACTIVE_ENVS=()
+[[ "$ENV_DEV" == "true" || "$ENV_LOCAL" == "true" ]] && ACTIVE_ENVS+=("dev")
+[[ "$ENV_STAGING" == "true" ]] && ACTIVE_ENVS+=("staging")
+[[ "$ENV_PROD" == "true" ]] && ACTIVE_ENVS+=("prod")
+
 IMAGE_REGISTRY=""
 GITHUB_ORG=""
 IMAGE_REPO=""
@@ -1903,18 +1924,25 @@ fi
 echo
 
 echo "== Planned registration edits =="
-for _env in dev staging prod; do
-	_overlay="$OVERLAYS/$_env/kustomization.yaml"
-	_line="  - ../../../services/$SLUG/deploy/overlays/$_env"
-	if [[ -f "$_overlay" ]] && grep -qF "services/$SLUG/deploy/overlays/$_env" "$_overlay"; then
-		echo "$_overlay: already registered ($_line)"
-	else
-		echo "$_overlay: resources += $_line"
-	fi
-done
-if [[ "$IMAGE_UPDATES" == true ]]; then
-	for _env in dev staging prod; do
-		echo "deploy/flux/config/$_env/kustomization.yaml: add ImageRepository/ImagePolicy for ${PROJECT_SLUG}-${SLUG} (image updates enabled)"
+if (( ${#ACTIVE_ENVS[@]} > 0 )); then
+	for _env in "${ACTIVE_ENVS[@]}"; do
+		_overlay="$OVERLAYS/$_env/kustomization.yaml"
+		_line="  - ../../../services/$SLUG/deploy/overlays/$_env"
+		if [[ ! -f "$_overlay" ]]; then
+			continue
+		fi
+		if grep -qF "services/$SLUG/deploy/overlays/$_env" "$_overlay"; then
+			echo "$_overlay: already registered ($_line)"
+		else
+			echo "$_overlay: resources += $_line"
+		fi
+	done
+fi
+if [[ "$IMAGE_UPDATES" == true ]] && (( ${#ACTIVE_ENVS[@]} > 0 )); then
+	for _env in "${ACTIVE_ENVS[@]}"; do
+		if [[ -f "$ROOT/deploy/flux/config/$_env/kustomization.yaml" ]]; then
+			echo "deploy/flux/config/$_env/kustomization.yaml: add ImageRepository/ImagePolicy for ${PROJECT_SLUG}-${SLUG} (image updates enabled)"
+		fi
 	done
 fi
 echo
@@ -1987,6 +2015,10 @@ generate_and_register() {
 			toml_str project_slug "$PROJECT_SLUG"
 			toml_str image_registry "$IMAGE_REGISTRY"
 			toml_str github_org "$GITHUB_ORG"
+			printf 'env_local = %s\n' "$ENV_LOCAL"
+			printf 'env_dev = %s\n' "$ENV_DEV"
+			printf 'env_staging = %s\n' "$ENV_STAGING"
+			printf 'env_prod = %s\n' "$ENV_PROD"
 			printf 'workload_deployment = %s\n' "$WORKLOAD_DEPLOYMENT"
 			printf 'ingestion_direct = %s\n' "$INGESTION_DIRECT"
 			printf 'kafka_source = %s\n' "$KAFKA_SOURCE"
@@ -2015,6 +2047,10 @@ generate_and_register() {
 			toml_str project_slug "$PROJECT_SLUG"
 			toml_str image_registry "$IMAGE_REGISTRY"
 			toml_str github_org "$GITHUB_ORG"
+			printf 'env_local = %s\n' "$ENV_LOCAL"
+			printf 'env_dev = %s\n' "$ENV_DEV"
+			printf 'env_staging = %s\n' "$ENV_STAGING"
+			printf 'env_prod = %s\n' "$ENV_PROD"
 			printf 'include_redis = %s\n' "$INCLUDE_REDIS"
 			printf 'include_postgres = %s\n' "$INCLUDE_POSTGRES"
 			printf 'include_s3 = %s\n' "$INCLUDE_S3"
@@ -2112,8 +2148,7 @@ PYWORKSPACE
 	for env in dev staging prod; do
 		overlay="${OVERLAYS}/${env}/kustomization.yaml"
 		if [[ ! -f "$overlay" ]]; then
-			echo "Error: missing environment overlay: $overlay" >&2
-			return 1
+			continue
 		fi
 		line="  - ../../../services/${SLUG}/deploy/overlays/${env}"
 		if grep -qF "services/${SLUG}/deploy/overlays/${env}" "$overlay"; then
@@ -2135,8 +2170,8 @@ print(f"{path}: registered {line.strip()}")
 PYOVERLAY
 	done
 
-	if [[ "$IMAGE_UPDATES" == true ]]; then
-		for env in dev staging prod; do
+	if [[ "$IMAGE_UPDATES" == true ]] && (( ${#ACTIVE_ENVS[@]} > 0 )); then
+		for env in "${ACTIVE_ENVS[@]}"; do
 			config="${ROOT}/deploy/flux/config/${env}/kustomization.yaml"
 			[[ -f "$config" ]] || continue
 			for file in flux-image-repository.yaml flux-image-policy.yaml; do
@@ -2174,13 +2209,13 @@ PYFLUX
 	echo
 	echo "✓ Service '${SLUG}' generated at services/${SLUG} (${TEMPLATE_SUBFOLDER})"
 	echo "  Workload: $([[ "$WORKLOAD_DEPLOYMENT" == true ]] && echo Deployment || echo Knative)"
-	echo "  Workspace member and dev/staging/prod overlay registration updated."
+	echo "  Workspace member and enabled overlay registration updated."
 	echo "  Generation inputs: services/${SLUG}/.cargo-generate/values.toml"
 	echo "  Future service template updates: make template-update NAME=${SLUG}"
 	echo
 	echo "Next steps:"
 	echo "  1. Review services/${SLUG}/README.md and services/${SLUG}/deploy."
-	echo "  2. Build the image with: make dev-restart SERVICE=${SLUG}"
+{% if env_local %}	echo "  2. Build the image with: make dev-restart SERVICE=${SLUG}"{% else %}	echo "  2. Build and push the image, then reconcile Flux."{% endif %}
 	echo "  3. Commit the new service and reconcile Flux."
 }
 

@@ -25,9 +25,9 @@ metadata:
 spec:
   provider:
     type: prometheus
-    # Default: the dev observability Prometheus. Staging/prod overlays patch
+    # Default: the local observability Prometheus. Deployment overlays patch
     # this address per environment (JSON6902 on kind: MetricTemplate — see
-    # deploy/overlays/{staging,prod}/kustomization.yaml and docs/FLAGGER.md).
+    # the staging/prod overlays and docs/FLAGGER.md).
     address: http://prometheus.observability.svc.cluster.local:9090
   query: vector(0)
 

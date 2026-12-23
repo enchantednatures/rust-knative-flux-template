@@ -29,7 +29,8 @@ Flux is the only deployer; CI never applies manifests.
 - A `{{ project_name | replace: "_", "-" }}-secrets` Secret in
   `{{ target_namespace }}` containing the key `redis-url`, pointing at a Redis
   instance reachable from the cluster. The base HelmRelease always references
-  it (the local Kind `dev` flow substitutes an in-cluster Redis URL instead).
+  it{% if env_local %} (the local Kind flow substitutes an in-cluster Redis URL
+  instead){% endif %}.
   Create the namespace (unless it already exists) and the Secret before
   bootstrapping:
 
@@ -90,7 +91,7 @@ Flux is the only deployer; CI never applies manifests.
 {% if feature_flagger and workload_type == "Knative" %}
 - Prometheus reachable from the cluster at the configured canary gate URLs.
   Flux installs the Flagger operator and loadtester from
-  `deploy/flux/flagger-kustomization.yaml` as part of the `staging`/`prod`
+  `deploy/flux/flagger-kustomization.yaml` as part of the enabled environment
   bootstrap.
 {% endif %}
 {% if feature_gha_runner %}
@@ -124,7 +125,12 @@ Flux is the only deployer; CI never applies manifests.
 {% endif %}
 {% if image_pull_secret != "" %}
 - A registry pull Secret named `{{ image_pull_secret }}` in the target
-  namespace (see `deploy/overlays/dev/image-pull-secret.sops.yaml.example`).
+  namespace{% if env_dev or env_local %} (see
+{% if env_dev or env_local %}
+{% if env_dev or env_local %}
+  `deploy/overlays/dev/image-pull-secret.sops.yaml.example`){% endif %}.
+{% endif %}
+{% endif %}
 {% endif %}
 
 ## Which workflow builds which image
@@ -268,34 +274,52 @@ Before Flux reconciles:
 
 ## Step 5: Bootstrap Flux
 
+{% if env_staging or env_prod %}
 Use `staging` or `prod` for a real cluster. The generated `dev` overlay points
+{% if env_dev or env_local %}
+{% if env_dev or env_local %}
 at the local Kind registry (`kind-registry-dev:5000/...:dev`) and is meant for
-`make local-up`, not published registry images. If you use `dev` on a real
-cluster, patch its image repository/tag first.
-
+{% endif %}
+{% endif %}
+the local Kind workflow, not published registry images.
+{% elsif env_dev or env_local %}
+This project only has the `dev` deployment environment. Its overlay points at
+{% if env_dev or env_local %}
+{% if env_dev or env_local %}
+the local Kind registry (`kind-registry-dev:5000/...:dev`), so patch its image
+{% endif %}
+{% endif %}
+repository/tag to a published registry image before reconciling it on a real
+cluster.
+{% else %}
+This is a base-only project with no Flux environment Kustomizations; add one as
+described in `docs/ENVIRONMENTS.md` before bootstrapping.
+{% endif %}
+{% if env_dev or env_local or env_staging or env_prod %}
 ```bash
 # Private repositories only (when git_auth_secret was configured)
 KUBECONFIG=/path/to/kubeconfig make git-auth
 
 # First run: apply the GitRepository + Kustomizations (and operators)
-KUBECONFIG=/path/to/kubeconfig make bootstrap staging
+KUBECONFIG=/path/to/kubeconfig make bootstrap {% if env_staging %}staging{% elsif env_prod %}prod{% else %}dev{% endif %}
 
 # Later: commit, push, and re-apply the Flux bootstrap
-KUBECONFIG=/path/to/kubeconfig make deploy staging
+KUBECONFIG=/path/to/kubeconfig make deploy {% if env_staging %}staging{% elsif env_prod %}prod{% else %}dev{% endif %}
 ```
 
 `make bootstrap <env>` applies `deploy/flux/git-repository.yaml` and renders
 `deploy/flux/config/<env>`; Flux then reconciles `deploy/overlays/<env>`.
-Staging and prod include the cluster-wide Flagger operator (`flagger`
-Kustomization) when `feature_flagger` is enabled on a Knative workload, the
-CloudNativePG operator when `feature_postgres` is enabled, and the ARC runner
-scale set when `feature_gha_runner` is enabled (the ARC controller itself is a
-cluster prerequisite).
+Enabled deployment environments include the cluster-wide Flagger operator
+(`flagger` Kustomization) when `feature_flagger` is enabled on a Knative
+workload, the CloudNativePG operator when `feature_postgres` is enabled, and
+the ARC runner scale set when `feature_gha_runner` is enabled (the ARC
+controller itself is a cluster prerequisite).
+{% endif %}
 
 ## Step 6: Verify the deployment
 
 ```bash
-ENV=staging  # or prod
+ENV={% if env_staging %}staging{% elsif env_prod %}prod{% else %}dev{% endif %}
 
 # Flux source and reconciliation
 kubectl -n flux-system get gitrepository {{ project_name | replace: "_", "-" }}
@@ -331,9 +355,13 @@ see `docs/DEPLOYMENT.md` for the RBAC and secret setup.
 - **Pods stuck in `CreateContainerConfigError`**: the
   `{{ project_name | replace: "_", "-" }}-secrets` Secret (or its `redis-url`
   key) is missing in `{{ target_namespace }}`, or the namespace itself does not
-  exist yet. Create both as shown in Prerequisites; the `dev` overlay used by
-  `make local-up` is the only environment that uses an in-cluster Redis literal
-  instead of this Secret.
+  exist yet. Create both as shown in Prerequisites.{% if env_local %} The `dev`
+{% if env_local %}
+{% if env_local %}
+  overlay used by `make local-up` is the only environment that uses an
+{% endif %}
+{% endif %}
+  in-cluster Redis literal instead of this Secret.{% endif %}
 - **Added service stuck in `ImagePullBackOff` / `manifest unknown`**: its image
   is only built by the `Release` workflow on a `v*` tag, and Release never
   pushes `:latest`. Check the `Build Release Image (<slug>)` matrix job, then
@@ -374,6 +402,12 @@ see `docs/DEPLOYMENT.md` for the RBAC and secret setup.
   push. The automation runs on a 5-minute interval and commits to
   `{{ default_branch }}`.
 {% endif %}
+{% if env_dev or env_local %}
 - **`dev` overlay cannot pull images**: it is patched to
-  `kind-registry-dev:5000/...:dev` for local Kind. Use `staging`/`prod` for
-  registry images or patch the overlay.
+{% if env_dev or env_local %}
+{% if env_dev or env_local %}
+  `kind-registry-dev:5000/...:dev` for local Kind. Use a published-registry
+{% endif %}
+{% endif %}
+  environment or patch the overlay.
+{% endif %}

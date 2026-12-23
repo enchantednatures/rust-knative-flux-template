@@ -311,11 +311,17 @@ services:
 |---------|---------|-------------|-----------|------------|
 | Kubernetes | Container orchestration | REQUIRED | Kind (tests) | EKS/GKE/etc |
 | Knative | Serverless runtime | REQUIRED | Included in Kind | Pre-installed |
-{% if feature_redis %}| Redis | Caching/sessions | OPTIONAL | make local-up | AWS ElastiCache/Redis Enterprise |
-{% endif %}| {% if feature_s3 %}RustFS/S3 | Object storage | REQUIRED | make local-up | AWS S3 |{% else %}OpenTelemetry | Observability | OPTIONAL | make local-up | Dedicated collector |{% endif %} |
-| OpenTelemetry | Observability | OPTIONAL | make local-up | Dedicated collector |
-| Jaeger | Distributed tracing | OPTIONAL | make local-up | Cloud provider/self-hosted |
-| Prometheus | Metrics collection | OPTIONAL | make local-up | Cloud provider/self-hosted |
+{% if feature_redis %}| Redis | Caching/sessions | OPTIONAL | {% if env_local %}make local-up{% else %}self-hosted{% endif %} | AWS ElastiCache/Redis Enterprise |
+{% endif %}| {% if feature_s3 %}RustFS/S3 | Object storage | REQUIRED | {% if env_local %}make local-up{% else %}self-hosted{% endif %} | AWS S3 |{% else %}OpenTelemetry | Observability | OPTIONAL | {% if env_local %}make local-up{% else %}self-hosted{% endif %} | Dedicated collector |{% endif %} |
+{% if env_local %}
+| OpenTelemetry | Observability | OPTIONAL | {% if env_local %}make local-up{% else %}self-hosted{% endif %} | Dedicated collector |
+{% endif %}
+{% if env_local %}
+| Jaeger | Distributed tracing | OPTIONAL | {% if env_local %}make local-up{% else %}self-hosted{% endif %} | Cloud provider/self-hosted |
+{% endif %}
+{% if env_local %}
+| Prometheus | Metrics collection | OPTIONAL | {% if env_local %}make local-up{% else %}self-hosted{% endif %} | Cloud provider/self-hosted |
+{% endif %}
 
 ### Rust Dependencies
 

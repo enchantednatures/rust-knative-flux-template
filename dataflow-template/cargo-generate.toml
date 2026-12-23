@@ -24,6 +24,14 @@ project_slug = { prompt = "Platform project slug", type = "string", default = "e
 image_registry = { prompt = "Container image registry", type = "string", default = "ghcr.io" }
 github_org = { prompt = "GitHub organization or username", type = "string", default = "your-org" }
 
+# ── Environment selection (inherited from the platform snapshot) ─────────
+# Mirrors the root project's env_* toggles so disabled environments are
+# pruned from the added service's deploy subtree and its snapshot.
+env_local = { prompt = "Generate local Kind development environment?", type = "bool", default = true }
+env_dev = { prompt = "Generate the dev environment?", type = "bool", default = true }
+env_staging = { prompt = "Generate the staging environment?", type = "bool", default = true }
+env_prod = { prompt = "Generate the prod environment?", type = "bool", default = true }
+
 # ── Workload and ingestion ────────────────────────────────────────────────
 workload_deployment = { prompt = "Use a plain Kubernetes Deployment instead of a Knative Service?", type = "bool", default = false }
 ingestion_direct = { prompt = "Consume Kafka records directly with rdkafka?", type = "bool", default = true }
@@ -34,17 +42,13 @@ enable_image_updates = { prompt = "Add Flux image-update resources for this serv
 
 # ── Per-environment targets ───────────────────────────────────────────────
 target_namespace_dev = { prompt = "Target namespace (dev)", type = "string", default = "default" }
-target_namespace_staging = { prompt = "Target namespace (staging)", type = "string", default = "default" }
-target_namespace_prod = { prompt = "Target namespace (prod)", type = "string", default = "default" }
 
 # ── Reused infrastructure ─────────────────────────────────────────────────
 redis_url = { prompt = "Redis URL used by the dev overlay", type = "string", default = "redis://redis.default.svc.cluster.local:6379" }
 otel_endpoint = { prompt = "OpenTelemetry OTLP endpoint", type = "string", default = "http://otel-collector.observability.svc.cluster.local:4317" }
 
 # ── Kafka and Timely ──────────────────────────────────────────────────────
-kafka_bootstrap_servers = { prompt = "Kafka bootstrap servers (dev)", type = "string", default = "kafka.kafka.svc.cluster.local:9092" }
-kafka_bootstrap_servers_staging = { prompt = "Kafka bootstrap servers (staging)", type = "string", default = "kafka.staging.svc.cluster.local:9092" }
-kafka_bootstrap_servers_prod = { prompt = "Kafka bootstrap servers (prod)", type = "string", default = "kafka.prod.svc.cluster.local:9092" }
+kafka_bootstrap_servers = { prompt = "Kafka bootstrap servers (dev/base)", type = "string", default = "kafka.kafka.svc.cluster.local:9092" }
 kafka_topic = { prompt = "Kafka topic consumed by this service", type = "string", default = "events" }
 kafka_consumer_group = { prompt = "Kafka consumer group owned by this service", type = "string", default = "events-consumers" }
 timely_workers = { prompt = "Timely worker threads per pod", type = "string", default = "1" }
@@ -54,6 +58,14 @@ knative_max_scale = { prompt = "Knative maximum scale (keep 1 for in-memory per-
 # ── Optional lakehouse catalog ────────────────────────────────────────────
 gravitino_uri = { prompt = "Iceberg REST catalog URI (e.g. Gravitino http://gravitino:9001/iceberg/)", type = "string", default = "http://gravitino:9001/iceberg/" }
 lakehouse_warehouse = { prompt = "Iceberg warehouse URI", type = "string", default = "s3://example-app-app-data/warehouse" }
+
+[conditional.'env_staging'.placeholders]
+target_namespace_staging = { prompt = "Target namespace (staging)", type = "string", default = "default" }
+kafka_bootstrap_servers_staging = { prompt = "Kafka bootstrap servers (staging)", type = "string", default = "kafka.staging.svc.cluster.local:9092" }
+
+[conditional.'env_prod'.placeholders]
+target_namespace_prod = { prompt = "Target namespace (prod)", type = "string", default = "default" }
+kafka_bootstrap_servers_prod = { prompt = "Kafka bootstrap servers (prod)", type = "string", default = "kafka.prod.svc.cluster.local:9092" }
 
 # ── Conditional file pruning ──────────────────────────────────────────────
 [conditional.'!ingestion_direct']
@@ -79,3 +91,14 @@ ignore = [
 ignore = [
   "deploy/flux",
 ]
+
+# Environment selection: omit overlays for disabled environments (local
+# implies dev, matching the root template).
+[conditional.'!env_dev && !env_local']
+ignore = ["deploy/overlays/dev"]
+
+[conditional.'!env_staging']
+ignore = ["deploy/overlays/staging"]
+
+[conditional.'!env_prod']
+ignore = ["deploy/overlays/prod"]

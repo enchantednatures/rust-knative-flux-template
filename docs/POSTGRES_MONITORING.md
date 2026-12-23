@@ -173,7 +173,11 @@ The monitoring resources are deployed as part of the PostgreSQL base configurati
 
 ```bash
 # Overlays automatically include monitoring
+{% if env_dev or env_local %}
+{% if env_dev or env_local %}
 kubectl apply -k deploy/overlays/dev/
+{% endif %}
+{% endif %}
 
 # Verify PodMonitors
 kubectl get podmonitor -n default
@@ -251,7 +255,11 @@ kubectl exec -it prometheus-pod -n monitoring -- \
 
 ### When PostgreSQLBackupFailed fires
 
+{% if env_local %}
+{% if env_local %}
 1. **Check backup status**: `./scripts/dev/check-backup-status.sh`
+{% endif %}
+{% endif %}
 2. **Review operator logs**: `kubectl logs -l app.kubernetes.io/name=cloudnative-pg -n cnpg-system`
 3. **Verify storage connectivity**:
    ```bash

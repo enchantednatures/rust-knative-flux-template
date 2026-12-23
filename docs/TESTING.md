@@ -286,17 +286,26 @@ async fn test_with_fixture() {
 ### Running Integration Tests
 
 ```bash
-# Start the local Kind environment (enabled dependencies)
+{% if env_local %}# Start the local Kind environment (enabled dependencies)
+{% if env_local %}
+{% if env_local %}
 make local-up
+{% endif %}
+{% endif %}
 
-# Run the ignored, infrastructure-backed suites
+{% endif %}# Run the ignored, infrastructure-backed suites
 cargo test --all-features -- --ignored --test-threads=1
 
 # Run one suite only
 cargo test --all-features --test integration -- --ignored
-
+{% if env_local %}
 # Run directly against a deployed service
+{% if env_local %}
+{% if env_local %}
 make dev-test
+{% endif %}
+{% endif %}
+{% endif %}
 ```
 
 ---
@@ -311,16 +320,34 @@ with the template anymore.
 | Template generation matrix (template repo CI) | `.github/workflows/template-generate-and-validate.yaml` (`generate-and-validate` job) | Feature/profile combinations generate, format, lint, and compile; the minimal profile also runs its tests |
 | Full-stack validation | same workflow, `full-stack` job | All-features project builds (debug + release), Docker image builds, Helm chart and overlays render, Flux config renders |
 | Live E2E (template repo CI) | `.github/workflows/template-e2e-test.yaml` | Kind + Flux deploy of the generated project, health/event/storage assertions per scenario, plus a 305s SSE stream for Deployment mode |
-| Local smoke | `make local-up` then `make dev-test` | The service runs in a real Kind cluster with the same manifests |
-
+{% if env_local %}| Local smoke | `make local-up` then `make dev-test` | The service runs in a real Kind cluster with the same manifests |
+{% endif %}
+{% if env_local %}
 To reproduce a live cluster locally, use the same path the E2E job uses:
 
 ```bash
+{% if env_local %}
+{% if env_local %}
 make local-up        # Kind{% if workload_type == "Knative" %} + Knative{% endif %} + Flux + app
+{% endif %}
+{% endif %}
+{% if env_local %}
+{% if env_local %}
 make dev-status      # confirm the {% if workload_type == "Deployment" %}Deployment{% else %}Knative service{% endif %} is Ready
+{% endif %}
+{% endif %}
+{% if env_local %}
+{% if env_local %}
 make dev-test        # run the integration suite against the cluster
+{% endif %}
+{% endif %}
+{% if env_local %}
+{% if env_local %}
 make local-down      # tear it down
+{% endif %}
+{% endif %}
 ```
+{% endif %}
 
 The CI-run scenarios are listed in the workflow matrix; add a row there rather
 than a bespoke script.

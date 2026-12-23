@@ -84,7 +84,11 @@ spec:
 
 ### App Kustomization (per env)
 
+{% if env_dev or env_local %}
+{% if env_dev or env_local %}
 **File**: `deploy/flux/kustomization-dev.yaml` (staging/prod identical except `path` and the healthCheck namespace)
+{% endif %}
+{% endif %}
 
 ```yaml
 apiVersion: kustomize.toolkit.fluxcd.io/v1
@@ -94,7 +98,11 @@ metadata:
   namespace: flux-system
 spec:
   interval: 10m
+{% if env_dev or env_local %}
+{% if env_dev or env_local %}
   path: ./deploy/overlays/dev
+{% endif %}
+{% endif %}
   prune: true
   sourceRef:
     kind: GitRepository
@@ -136,7 +144,11 @@ spec:
 kubectl create secret generic sops-age -n flux-system \
   --from-file=age.agekey=./sops.key
 # Bootstrap the environment
+{% if env_dev or env_local %}
+{% if env_dev or env_local %}
 make bootstrap dev
+{% endif %}
+{% endif %}
 ```
 
 ### 2. GitOps Workflow
@@ -204,14 +216,22 @@ Because the names are delivered by the cluster, do not create them in Git. A Git
 
 ## Kind vs Real Dev
 
+{% if env_local %}
+{% if env_local %}
 The local Kind cluster has no Rook/Ceph and no bucket provisioner, so the Kind loop cannot run the claims. `deploy/dev/app-overlay` is a Kind-only Kustomize layer that neutralizes them:
+{% endif %}
+{% endif %}
 
 - clears the `objectBuckets` HelmRelease values to an empty map (no `ObjectBucketClaim` is rendered)
 - points the CNPG `ObjectStore` back at the in-cluster RustFS (`http://rustfs.rustfs.svc.cluster.local:9000`)
 
+{% if env_local %}
+{% if env_local %}
 `scripts/dev/build-and-deploy.sh`, `make local-up`, and `make dev-postgres` render that layer. The RustFS init job stands in for the provisioner: it writes the same claim-named Secret and ConfigMap keys, so the backup `ObjectStore` and the app read the same contract locally. For projects without `feature_s3`/`feature_postgres` the layer is a passthrough.
+{% endif %}
+{% endif %}
 
-A real cluster (including a Flux-managed dev cluster) uses `deploy/overlays/dev` directly and gets the Ceph bucket from `ceph_rgw_endpoint_dev`. Only the Kind loop uses `deploy/dev/app-overlay`.
+{% if env_dev or env_local %}A real cluster (including a Flux-managed dev cluster) uses `deploy/overlays/dev` directly and gets the Ceph bucket from `ceph_rgw_endpoint_dev`.{% endif %}{% if env_local %} Only the Kind loop uses `deploy/dev/app-overlay`.{% endif %}
 
 ## Multi-Environment Deployment
 
@@ -229,7 +249,11 @@ Notes:
 - The endpoint values shown for staging and prod are placeholders. Set `ceph_rgw_endpoint_staging` / `ceph_rgw_endpoint_prod` (and `ceph_rgw_endpoint_dev`) at generate time to your RGW service; the overlays patch `ObjectStore /spec/configuration/endpointURL` from them. No manual endpoint patch is needed per environment.
 - Bucket names are final. The claim's `bucketName` is immutable once the claim first binds, so a late rename is rejected by the CRD. Pick names before the first deploy, and make them unique per environment.
 
+{% if env_dev or env_local %}
+{% if env_dev or env_local %}
 Bootstrap the matching config (`make bootstrap dev|staging|prod`). All three environments reconcile the cluster-wide operator cleanly when `feature_postgres` is enabled at generate time.
+{% endif %}
+{% endif %}
 
 ## Escape Hatches
 
@@ -284,5 +308,9 @@ kubectl logs -l cnpg.io/cluster=<project>-postgres -n default --tail=100
 flux logs --all-namespaces | grep -i decrypt
 
 # Overlays build cleanly now (issue #136 resolved via the named services.app key)
+{% if env_dev or env_local %}
+{% if env_dev or env_local %}
 kubectl kustomize deploy/overlays/dev    # build the overlay locally
+{% endif %}
+{% endif %}
 ```

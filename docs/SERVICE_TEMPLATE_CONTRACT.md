@@ -142,7 +142,11 @@ Contract points:
 
 ## 5. Kind app-overlay: keep the `objectBuckets` removal name-targeted
 
+{% if env_local %}
+{% if env_local %}
 `deploy/dev/app-overlay/kustomization.yaml` removes
+{% endif %}
+{% endif %}
 `/spec/values/objectBuckets` because Kind has no bucket provisioner. The JSON6902
 patch **must keep its `name` target** pointing at the first-service HelmRelease:
 
@@ -225,9 +229,21 @@ From a generated project (or a fixture with an added service):
 
 ```bash
 # Directory resources across roots work under the default restrictor.
+{% if env_dev or env_local %}
+{% if env_dev or env_local %}
 kubectl kustomize deploy/overlays/dev
+{% endif %}
+{% endif %}
+{% if env_staging %}
+{% if env_staging %}
 kubectl kustomize deploy/overlays/staging
+{% endif %}
+{% endif %}
+{% if env_prod %}
+{% if env_prod %}
 kubectl kustomize deploy/overlays/prod
+{% endif %}
+{% endif %}
 
 # First-service chart resolves the pin. Run this in the generated project:
 # in the template source, deploy/chart/Chart.yaml is still Liquid and cannot
@@ -235,7 +251,11 @@ kubectl kustomize deploy/overlays/prod
 helm dependency build deploy/chart          # resolves ksvc 2.0.0
 
 # Kind overlay keeps working with a service that has no objectBuckets.
+{% if env_local %}
+{% if env_local %}
 kubectl kustomize deploy/dev/app-overlay
+{% endif %}
+{% endif %}
 ```
 
 The first service's dev/staging/prod renders are validated by the template CI

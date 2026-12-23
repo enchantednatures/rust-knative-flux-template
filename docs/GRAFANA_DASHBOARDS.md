@@ -50,8 +50,12 @@ stack's provider folder is `Apps` as well.
 
 ## Local development
 
+{% if env_local %}
 `make local-up` deploys `deploy/dev/observability`, which includes Grafana when
+{% endif %}
+{% if env_local %}
 the feature is on. `make dev-forward` forwards it:
+{% endif %}
 
 - Grafana: http://localhost:3000 (`admin` / `admin`)
 - Prometheus: http://localhost:9090
@@ -61,7 +65,9 @@ The dev Grafana uses the same k8s-sidecar contract as kube-prometheus-stack, so
 a dashboard that appears locally will also be discovered by a production
 sidecar with the same label.
 
+{% if env_local %}
 `make dev-observability` redeploys only the stack.
+{% endif %}
 
 ## Production wiring
 
@@ -186,7 +192,9 @@ the `service` variable can distinguish them.
 Render the overlay and parse the dashboard JSON before committing:
 
 ```bash
+{% if env_dev or env_local %}
 kubectl kustomize deploy/overlays/dev > /tmp/dev-overlay.yaml
+{% endif %}
 yq eval 'select(.kind == "ConfigMap" and .metadata.labels.grafana_dashboard == "1") | .data' \
   /tmp/dev-overlay.yaml > /tmp/dashboard-data.yaml
 yq eval 'to_entries | .[0].value' /tmp/dashboard-data.yaml | jq empty
