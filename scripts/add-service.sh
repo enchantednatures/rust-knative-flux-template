@@ -615,7 +615,8 @@ ENV_LOCAL="$(snapshot_env_flag env_local)"
 ENV_DEV="$(snapshot_env_flag env_dev)"
 ENV_STAGING="$(snapshot_env_flag env_staging)"
 ENV_PROD="$(snapshot_env_flag env_prod)"
-{% if env_local %}# local implies dev (the Kind workflow renders the dev overlay).{% else %}# the local Kind workflow is disabled for this project.{% endif %}
+# local implies dev (the Kind workflow renders the dev overlay); when local
+# is disabled the Kind workflow and deploy/dev tree are absent.
 ACTIVE_ENVS=()
 [[ "$ENV_DEV" == "true" || "$ENV_LOCAL" == "true" ]] && ACTIVE_ENVS+=("dev")
 [[ "$ENV_STAGING" == "true" ]] && ACTIVE_ENVS+=("staging")
@@ -2215,7 +2216,11 @@ PYFLUX
 	echo
 	echo "Next steps:"
 	echo "  1. Review services/${SLUG}/README.md and services/${SLUG}/deploy."
-{% if env_local %}	echo "  2. Build the image with: make dev-restart SERVICE=${SLUG}"{% else %}	echo "  2. Build and push the image, then reconcile Flux."{% endif %}
+	if [[ "$ENV_LOCAL" == "true" ]]; then
+		echo "  2. Build the image with: make dev-restart SERVICE=${SLUG}"
+	else
+		echo "  2. Build and push the image, then reconcile Flux."
+	fi
 	echo "  3. Commit the new service and reconcile Flux."
 }
 
