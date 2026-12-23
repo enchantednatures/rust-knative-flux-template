@@ -134,8 +134,9 @@ The full metric contract:
 
 | Metric | Type | Labels | Emitted when |
 |---|---|---|---|
-| `http_requests_total` | counter | `service`, `status` | always |
-| `http_request_duration_seconds` | histogram | `service`, `status` | always |
+| `http_requests_total` | counter | `service`, `status`, `route` | always |
+| `http_request_duration_seconds` | histogram | `service`, `status`, `route` | always |
+| `http_requests_in_flight` | gauge | `service`, `route` | always |
 | `app_info` | counter | `service` | always |
 | `kafka_events_published_total` | counter | `service`, `topic` | `feature_kafka` |
 | `kafka_events_failed_total` | counter | `service`, `topic`, `error_type` | `feature_kafka` |
@@ -150,10 +151,14 @@ The full metric contract:
 Rust crate name (`env!("CARGO_PKG_NAME")`), so it uses underscores even though
 the Kubernetes name uses hyphens. Keep that in mind when writing saved queries.
 
-The `status` label on HTTP metrics is set by the metrics middleware in
-`src/routes.rs` (and `service-template/src/routes.rs` for services added with
-`make add-service`). The latency histogram is a true Prometheus histogram
-because `init_metrics` configures buckets explicitly.
+The `status` and `route` labels on HTTP metrics are set by the shared metrics
+middleware in `crates/service-core/src/middleware.rs` (used by the root service,
+`service-template`, and `dataflow-template`). `route` is the matched axum route
+template (for example `/api/v1/items/{key}`), with unmatched requests mapped to
+the fixed value `unmatched`; raw paths are never labelled. The latency histogram
+is a true Prometheus histogram because `init_metrics` configures explicit
+buckets. Aggregate panels still work unchanged; add `by (route)` to split a
+panel per route without unbounded cardinality.
 
 ## Customizing
 

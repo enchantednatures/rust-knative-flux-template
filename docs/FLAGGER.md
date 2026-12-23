@@ -112,6 +112,24 @@ provider they query Kourier gateway Envoy stats through the operator's metrics
 server (`flagger_operator_metrics_server`). The gateway must be scraped via its
 `prometheus.io/*` annotations — the dev observability stack ships that scrape job.
 
+The application's own `/metrics` endpoint also exports
+`http_requests_total` and a true histogram `http_request_duration_seconds`
+(buckets 1ms–10s) with bounded `route` template labels such as `/health/live`
+or `/api/v1/items/{key}`; unmatched requests use the fixed `unmatched` label,
+so raw paths never enter Prometheus. If you want a canary gate on app-measured
+latency instead of the gateway's Envoy stats, point the custom MetricTemplate
+at the application histogram:
+
+```promql
+# App-measured p99 latency in seconds for one route template
+histogram_quantile(0.99,
+  sum by (le) (rate(http_request_duration_seconds_bucket{route="/health/live"}[5m]))
+)
+```
+
+Use the custom gate's `thresholdRange.max` to enforce the threshold (Flagger
+substitutes `{% raw %}{{ interval }}{% endraw %}` when it evaluates the template).
+
 The custom gate uses a MetricTemplate whose provider address is patched **per
 environment** in `deploy/overlays/{staging,prod}/kustomization.yaml` (JSON6902
 patch targeting `kind: MetricTemplate`), so staging and prod can point at
@@ -224,12 +242,20 @@ Replace the placeholder query in `deploy/components/flagger/metric-templates.yam
 ```yaml
 # Example: error rate from your app's own Prometheus counter
 query: |
-  sum(rate(http_requests_total{job="{% raw %}{{ target }}{% endraw %}", status=~"5.."}[{% raw %}{{ interval }}{% endraw %}]))
-  / sum(rate(http_requests_total{job="{% raw %}{{ target }}{% endraw %}"}[{% raw %}{{ interval }}{% endraw %}]))
+  sum(rate(http_requests_total{status=~"5.."}[{% raw %}{{ interval }}{% endraw %}]))
+  / sum(rate(http_requests_total[{% raw %}{{ interval }}{% endraw %}]))
+
+# Example: app-measured p99 latency (seconds) for one route template
+# query: |
+#   histogram_quantile(0.99,
+#     sum by (le) (rate(http_request_duration_seconds_bucket{route="/health/live"}[{% raw %}{{ interval }}{% endraw %}]))
+#   )
 ```
 
 The variables `{% raw %}{{ target }}{% endraw %}`, `{% raw %}{{ namespace }}{% endraw %}`, and `{% raw %}{{ interval }}{% endraw %}` are substituted
 by Flagger at runtime. `{% raw %}{{ target }}{% endraw %}` is the Knative service name.
+The app metrics carry the global `service` label (`{{ crate_name }}`) and the
+bounded `route` template label, so per-route latency gates stay low-cardinality.
 
 To remove the custom metric gate entirely, delete the third entry from the `metrics:`
 list in `canary.yaml` and delete the `custom-metric` MetricTemplate from

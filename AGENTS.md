@@ -1242,6 +1242,17 @@ GitHub event (workflow_dispatch / pull_request / /oc comment)
   absence when the feature is off.
 
 ## Recent Changes
+- route-latency-histograms: Shared `service_core::middleware::metrics_middleware`
+  records `http_requests_total` and `http_request_duration_seconds` (explicit
+  1ms–10s buckets) with a bounded `route` label from axum `MatchedPath`
+  (templated routes like `/api/v1/items/{key}`; unmatched requests use
+  `unmatched`, never raw paths), plus an `http_requests_in_flight` gauge
+  decremented via RAII even on cancellation. Root, service, and dataflow
+  routers use the shared middleware; direct `metrics` dependencies are gated
+  to the handlers that need them. Docs (`MONITORING`, `API`,
+  `GRAFANA_DASHBOARDS`, `FLAGGER`) and the Flagger `MetricTemplate` comments
+  include per-route PromQL and app-histogram p99 examples, and the generated
+  health test asserts exposition format, buckets, and route-label boundedness.
 - template-values-validation: `ci/template-values-full.toml` and
   `template-values.toml` now supply every active placeholder (including the
   conditional Kafka keys and template origin refs), and

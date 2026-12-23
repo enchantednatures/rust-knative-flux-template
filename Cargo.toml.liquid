@@ -129,8 +129,13 @@ service-core = { path = "crates/service-core", features = [
 # Observability - Tracing
 tracing = { workspace = true }
 
-# Metrics
+# Metrics (handlers emit direct counters/gauges for cron, bucket
+# notifications, and long-lived streams; HTTP metrics live in service-core)
+{%- if feature_cron or workload_type == "Deployment" %}
 metrics = { workspace = true }
+{%- elsif feature_s3 and feature_bucket_notifications %}
+metrics = { workspace = true }
+{%- endif %}
 
 {% if feature_kafka %}
 # Time handling (Kafka event timestamps and demo event construction)

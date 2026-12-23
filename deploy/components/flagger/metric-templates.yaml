@@ -33,9 +33,19 @@ spec:
 
   # Replace the placeholder above with your application-specific PromQL.
   # {% raw %}Template variables: {{ target }} (canary revision name), {{ namespace }},
-  # {{ interval }}. Example (error rate from the app's own counter):
-  #   sum(rate(http_requests_total{job="app", status=~"5.."}[{{ interval }}]))
-  #   / sum(rate(http_requests_total{job="app"}[{{ interval }}])){% endraw %}
+  # {{ interval }}. Examples from the app's own /metrics endpoint:
+  #
+  #   # Error rate
+  #   sum(rate(http_requests_total{status=~"5.."}[{{ interval }}]))
+  #   / sum(rate(http_requests_total[{{ interval }}]))
+  #
+  #   # App-measured p99 latency (seconds) for one route template
+  #   histogram_quantile(0.99,
+  #     sum by (le) (rate(http_request_duration_seconds_bucket{route="/health/live"}[{{ interval }}]))
+  #   )
+  #
+  # http_requests_total and http_request_duration_seconds carry the bounded
+  # route template label (for example /api/v1/items/{key}), never raw paths.{% endraw %}
   #
   # IMPORTANT: keep the query free of '#' comment lines and trailing prose —
   # Flagger collapses the query to a single line (whitespace removal), so a

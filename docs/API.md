@@ -103,23 +103,32 @@ curl http://localhost:8080/metrics
 ```
 # HELP http_request_duration_seconds HTTP request latency in seconds
 # TYPE http_request_duration_seconds histogram
-http_request_duration_seconds_bucket{service="my_service",status="200",le="0.005"} 42
-http_request_duration_seconds_bucket{service="my_service",status="200",le="0.01"} 45
-http_request_duration_seconds_bucket{service="my_service",status="200",le="0.025"} 45
-http_request_duration_seconds_bucket{service="my_service",status="200",le="0.05"} 45
+http_request_duration_seconds_bucket{service="my_service",route="/health/live",status="200",le="0.005"} 42
+http_request_duration_seconds_bucket{service="my_service",route="/health/live",status="200",le="0.01"} 45
+http_request_duration_seconds_bucket{service="my_service",route="/health/live",status="200",le="0.025"} 45
+http_request_duration_seconds_bucket{service="my_service",route="/health/live",status="200",le="0.05"} 45
 ...
-http_request_duration_seconds_sum{service="my_service",status="200"} 0.15
-http_request_duration_seconds_count{service="my_service",status="200"} 45
+http_request_duration_seconds_sum{service="my_service",route="/health/live",status="200"} 0.15
+http_request_duration_seconds_count{service="my_service",route="/health/live",status="200"} 45
 
 # HELP http_requests_total Total number of HTTP requests
 # TYPE http_requests_total counter
-http_requests_total{service="my_service",status="200"} 45
+http_requests_total{service="my_service",route="/health/live",status="200"} 45
+
+# HELP http_requests_in_flight Number of HTTP requests currently being processed
+# TYPE http_requests_in_flight gauge
+http_requests_in_flight{service="my_service",route="/health/live"} 0
 ```
 
 **Metrics Exposed**:
-- `http_request_duration_seconds` (histogram) - Request latency by status
-- `http_requests_total` (counter) - Request count by status
+- `http_request_duration_seconds` (histogram) - Request latency by status and matched route template
+- `http_requests_total` (counter) - Request count by status and matched route template
+- `http_requests_in_flight` (gauge) - Active requests by matched route template
 - `app_info` (counter) - Application identity
+
+`route` is always the matched axum route template (for example
+`/api/v1/items/{key}`); unmatched paths collapse to the fixed label
+`unmatched`, so raw paths never increase metric cardinality.
 {% if feature_kafka %}- `kafka_events_*` and `kafka_publish_latency_ms` - Kafka publisher metrics
 {% endif %}- Custom application metrics (see `docs/MONITORING.md`)
 
