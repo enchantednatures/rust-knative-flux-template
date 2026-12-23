@@ -6,10 +6,17 @@ are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.4.0] - 2026-12-23
 
 ### Added
 
+- Environment selection: `env_local`, `env_dev`, `env_staging`, and `env_prod`
+  generation toggles (default `true`) prune disabled overlays, Flux wiring,
+  local Kind tooling, environment-only prompts, and dangling references.
+  `env_local` implies dev; selecting no deploy environment yields a base-only
+  project. `add-service.sh`, `service-template`, and `dataflow-template`
+  inherit the selection in snapshots, and `scripts/test-environment-selection.sh`
+  renders representative combinations. See `docs/ENVIRONMENTS.md`.
 - Richer HTTP Prometheus metrics (#128): the shared metrics middleware now
   records `http_requests_total` and the `http_request_duration_seconds`
   histogram with a bounded `route` label taken from axum's `MatchedPath` route
@@ -113,7 +120,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   placeholder is missing from a preset. `--values <file>` validates one values
   file directly. `scripts/update-from-template.sh` reports missing no-default
   placeholders by name with the exact key to add instead of only dumping an
-  opaque render failure. Template version is `1.3.0`.
+  opaque render failure. Template version is `1.4.0`.
 
 - Service-template review follow-up: `add-service.sh` dry-run Kafka guidance now
   checks and prints every effective topic (deduped) using the sanitized
