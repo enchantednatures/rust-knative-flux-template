@@ -91,6 +91,18 @@ jobs:
             project_name: "test-app-with-cron"
             deploy: "true"
 
+          - scenario: with-keda
+            feature_cron: "false"
+            feature_s3: "false"
+            feature_kafka: "false"
+            feature_postgres: "false"
+            feature_flagger: "false"
+            feature_gha_runner: "false"
+            feature_keda: "true"
+            event_source_kafka: "true"
+            project_name: "test-app-with-keda"
+            deploy: "true"
+
           - scenario: with-kyverno-guardrails
             feature_cron: "false"
             feature_s3: "false"
@@ -242,6 +254,7 @@ jobs:
           feature_flagger = ${{ matrix.feature_flagger }}
           feature_gha_runner = ${{ matrix.feature_gha_runner }}
           feature_kyverno_guardrails = ${{ matrix.feature_kyverno_guardrails || 'false' }}
+          feature_keda = ${{ matrix.feature_keda || 'false' }}
           event_source_kafka = ${{ matrix.event_source_kafka }}
           enable_image_updates = false
           target_namespace = "default"
@@ -332,6 +345,22 @@ jobs:
           flagger_load_test_path = "/health/live"
           flagger_load_test_smoke_timeout = "2m"
           flagger_load_test_timeout = "10m"
+          EOF
+          fi
+
+          # KEDA Kafka consumer autoscaling values (prompted for Knative Kafka
+          # consumers when feature_keda = true). lag-threshold=1 makes scale-up
+          # deterministic; max-scale=3 matches the local 3-partition topic.
+          if [ "${{ matrix.feature_keda || 'false' }}" = "true" ]; then
+            cat >> template-values.toml <<'EOF'
+          kafka_topic = "events"
+          kafka_consumer_group = "test-app-with-keda-consumers"
+          kafka_managed_cluster = false
+          kafka_bootstrap_servers_staging = "kafka.staging.svc.cluster.local:9092"
+          kafka_bootstrap_servers_prod = "kafka.prod.svc.cluster.local:9092"
+          keda_min_scale = "1"
+          keda_max_scale = "3"
+          keda_lag_threshold = "1"
           EOF
           fi
 
@@ -882,14 +911,40 @@ jobs:
             deployment/controller \
             deployment/webhook
 
-      - name: Install Knative Eventing (scheduled work)
-        if: matrix.feature_cron == 'true' && matrix.deploy == 'true'
+      - name: Install Knative Eventing (scheduled work or Kafka source)
+        if: (matrix.feature_cron == 'true' || matrix.event_source_kafka == 'true') && matrix.deploy == 'true'
         run: |
           GENERATED_DIR="./generated/${PROJECT_NAME}"
 
-          # Eventing (and the PingSource CRD) must exist before Flux applies
-          # the OCI artifact, otherwise the rendered PingSource is rejected.
-          bash "${GENERATED_DIR}/scripts/dev/install-knative-eventing.sh"
+          # Eventing CRDs must exist before Flux applies the OCI artifact,
+          # otherwise the rendered PingSource/KafkaSource is rejected.
+          if [ "${{ matrix.event_source_kafka }}" = "true" ]; then
+            bash "${GENERATED_DIR}/scripts/dev/install-knative-kafka.sh"
+          else
+            bash "${GENERATED_DIR}/scripts/dev/install-knative-eventing.sh"
+          fi
+
+      - name: Install KEDA (Kafka consumer autoscaling)
+        if: (matrix.feature_keda || 'false') == 'true' && matrix.deploy == 'true'
+        run: |
+          GENERATED_DIR="./generated/${PROJECT_NAME}"
+
+          # Installs KEDA and enables controller-autoscaler-keda in
+          # config-kafka-features; requires the Eventing Kafka controller.
+          bash "${GENERATED_DIR}/scripts/dev/install-keda.sh"
+
+      - name: Install local Kafka broker (KafkaSource test)
+        if: matrix.event_source_kafka == 'true' && matrix.deploy == 'true'
+        run: |
+          GENERATED_DIR="./generated/${PROJECT_NAME}"
+
+          kubectl apply -f "${GENERATED_DIR}/deploy/dev/infrastructure/kafka.yaml"
+          for i in $(seq 1 90); do
+            if kubectl get pod kafka-0 -n kafka >/dev/null 2>&1; then break; fi
+            sleep 2
+          done
+          kubectl wait --for=condition=ready pod/kafka-0 -n kafka --timeout=300s
+          kubectl wait --for=condition=complete job/kafka-topic-init -n kafka --timeout=180s
 
       - name: Install Kyverno (guardrail policies)
         if: matrix.feature_kyverno_guardrails == 'true' && matrix.deploy == 'true'
@@ -1135,6 +1190,22 @@ jobs:
             -l app.kubernetes.io/name=redis \
             --timeout=120s || { echo "❌ Redis not ready"; exit 1; }
           echo "  ✓ Redis healthy"
+
+          if [ "${{ matrix.feature_keda || 'false' }}" = "true" ]; then
+            echo ""
+            echo "Checking KEDA + Knative Kafka autoscaler..."
+            kubectl wait --for=condition=available \
+              deployment/keda-operator \
+              deployment/keda-operator-metrics-apiserver \
+              deployment/keda-admission-webhooks \
+              -n keda --timeout=120s \
+              || { echo "❌ KEDA not ready"; kubectl -n keda get pods; exit 1; }
+            FLAG=$(kubectl -n knative-eventing get configmap config-kafka-features \
+              -o jsonpath='{.data.controller-autoscaler-keda}' 2>/dev/null || true)
+            [ "$FLAG" = "enabled" ] \
+              || { echo "❌ controller-autoscaler-keda is '${FLAG}', expected enabled"; exit 1; }
+            echo "  ✓ KEDA healthy and controller-autoscaler-keda enabled"
+          fi
 
           if [ "${{ matrix.feature_s3 }}" = "true" ]; then
             echo ""
@@ -1957,6 +2028,166 @@ jobs:
           fi
           echo "======================================"
 
+      - name: Run KEDA KafkaSource autoscaling E2E
+        if: (matrix.feature_keda || 'false') == 'true' && matrix.deploy == 'true'
+        run: |
+          set -euo pipefail
+          SERVICE_NAME="${SERVICE_NAME}"
+          KS="${SERVICE_NAME}-events-kafka-source"
+          GROUP="${SERVICE_NAME}-consumers"
+
+          if ! kubectl get kafkasources.sources.knative.dev "$KS" -n default >/dev/null 2>&1; then
+            KS=$(kubectl get kafkasources.sources.knative.dev -n default \
+              -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' \
+              | grep -m1 'events-kafka-source$' || true)
+          fi
+          [ -n "$KS" ] || { echo "❌ KafkaSource not found"; kubectl get kafkasources -n default || true; exit 1; }
+          echo "KafkaSource: ${KS}"
+
+          # Generated annotations must reach the KafkaSource metadata.
+          MIN=$(kubectl -n default get kafkasource "$KS" \
+            -o jsonpath='{.metadata.annotations.autoscaling\.eventing\.knative\.dev/min-scale}')
+          MAX=$(kubectl -n default get kafkasource "$KS" \
+            -o jsonpath='{.metadata.annotations.autoscaling\.eventing\.knative\.dev/max-scale}')
+          LAG=$(kubectl -n default get kafkasource "$KS" \
+            -o jsonpath='{.metadata.annotations.autoscaling\.eventing\.knative\.dev/lag-threshold}')
+          [ "$MIN" = "1" ] || { echo "❌ min-scale annotation is '${MIN}', expected 1"; exit 1; }
+          [ "$MAX" = "3" ] || { echo "❌ max-scale annotation is '${MAX}', expected 3"; exit 1; }
+          [ "$LAG" = "1" ] || { echo "❌ lag-threshold annotation is '${LAG}', expected 1"; exit 1; }
+          echo "✓ KafkaSource carries generated min-scale/max-scale/lag-threshold annotations"
+
+          FLAG=$(kubectl -n knative-eventing get configmap config-kafka-features \
+            -o jsonpath='{.data.controller-autoscaler-keda}')
+          [ "$FLAG" = "enabled" ] \
+            || { echo "❌ controller-autoscaler-keda is '${FLAG}', expected enabled"; exit 1; }
+          echo "✓ config-kafka-features enables controller-autoscaler-keda"
+
+          if ! kubectl wait --for=condition=Ready --timeout=300s \
+            -n default "kafkasources.sources.knative.dev/${KS}"; then
+            echo "❌ KafkaSource ${KS} did not become Ready"
+            kubectl describe kafkasource "$KS" -n default || true
+            kubectl logs -n knative-eventing deploy/kafka-controller --tail=100 || true
+            exit 1
+          fi
+
+          SO=""
+          for _ in $(seq 1 60); do
+            SO=$(kubectl get scaledobjects.keda.sh -n default \
+              -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' | head -1)
+            [ -n "$SO" ] && break
+            sleep 5
+          done
+          [ -n "$SO" ] || {
+            echo "❌ No KEDA ScaledObject was created for the KafkaSource"
+            kubectl get consumergroups.internal.kafka.eventing.knative.dev -n default -o yaml || true
+            kubectl logs -n knative-eventing deploy/kafka-controller --tail=100 || true
+            exit 1
+          }
+          echo "ScaledObject: ${SO}"
+          SO_YAML=$(kubectl get scaledobject "$SO" -n default -o yaml)
+          [ "$(echo "$SO_YAML" | yq eval '.spec.minReplicaCount' -)" = "1" ] \
+            || { echo "❌ ScaledObject minReplicaCount is not 1"; echo "$SO_YAML"; exit 1; }
+          [ "$(echo "$SO_YAML" | yq eval '.spec.maxReplicaCount' -)" = "3" ] \
+            || { echo "❌ ScaledObject maxReplicaCount is not 3"; echo "$SO_YAML"; exit 1; }
+          [ "$(echo "$SO_YAML" | yq eval '.spec.triggers[0].type' -)" = "kafka" ] \
+            || { echo "❌ ScaledObject trigger is not the kafka scaler"; echo "$SO_YAML"; exit 1; }
+          [ "$(echo "$SO_YAML" | yq eval '.spec.triggers[0].metadata.lagThreshold' -)" = "1" ] \
+            || { echo "❌ ScaledObject lagThreshold is not 1"; echo "$SO_YAML"; exit 1; }
+          echo "✓ ScaledObject carries minReplicaCount=1, maxReplicaCount=3, lagThreshold=1"
+
+          CG_NAME=$(kubectl -n default get kafkasource "$KS" -o jsonpath='{.metadata.uid}')
+          for _ in $(seq 1 60); do
+            kubectl get consumergroups.internal.kafka.eventing.knative.dev "$CG_NAME" -n default >/dev/null 2>&1 && break
+            sleep 2
+          done
+          kubectl get consumergroups.internal.kafka.eventing.knative.dev "$CG_NAME" -n default >/dev/null 2>&1 \
+            || { echo "❌ ConsumerGroup ${CG_NAME} not found"; kubectl get consumergroups -n default || true; exit 1; }
+
+          # Freeze Flux so the temporary sink patch and scale assertions stick.
+          flux suspend kustomization "${PROJECT_NAME}" -n flux-system
+
+          # Point the KafkaSource sink at an unreachable URI so events cannot
+          # be delivered and consumer-group lag accumulates. Then produce a
+          # burst of valid CloudEvents.
+          ORIGINAL_SINK=$(kubectl -n default get kafkasource "$KS" -o jsonpath='{.spec.sink}')
+          kubectl -n default patch kafkasource "$KS" --type=json \
+            -p='[{"op":"replace","path":"/spec/sink","value":{"uri":"http://127.0.0.1:1/"}}]'
+
+          {
+            for i in $(seq 1 20); do
+              printf '{"message":"keda-lag-%s"}\n' "$i"
+            done
+          } | kubectl -n kafka exec -i kafka-0 -- kafka-console-producer \
+              --bootstrap-server localhost:9092 --topic events
+
+          echo "Waiting for KEDA to scale consumers up on lag..."
+          SCALED_UP=0
+          REPLICAS=""
+          for _ in $(seq 1 90); do
+            REPLICAS=$(kubectl -n default get consumergroups.internal.kafka.eventing.knative.dev "$CG_NAME" \
+              -o jsonpath='{.spec.replicas}' 2>/dev/null || true)
+            echo "  ConsumerGroup replicas=${REPLICAS:-<unset>}"
+            if [ -n "${REPLICAS:-}" ] && [ "${REPLICAS}" -gt 1 ] 2>/dev/null; then
+              SCALED_UP=1
+              break
+            fi
+            sleep 4
+          done
+          [ "$SCALED_UP" = "1" ] || {
+            echo "❌ ConsumerGroup did not scale above 1 on lag (replicas=${REPLICAS:-unset})"
+            kubectl -n default get consumergroups.internal.kafka.eventing.knative.dev "$CG_NAME" -o yaml || true
+            kubectl -n default get scaledobject,hpa -o yaml || true
+            kubectl -n keda logs deploy/keda-operator --tail=120 || true
+            kubectl -n knative-eventing logs deploy/kafka-controller --tail=120 || true
+            exit 1
+          }
+          echo "✓ ConsumerGroup scaled to ${REPLICAS} replicas on lag"
+
+          # Restore the real sink so events drain and lag returns to zero.
+          RESTORE_PATCH=$(printf '[{"op":"replace","path":"/spec/sink","value":%s}]' "$ORIGINAL_SINK")
+          kubectl -n default patch kafkasource "$KS" --type=json -p "$RESTORE_PATCH"
+
+          echo "Waiting for consumer lag to drain..."
+          LAG_ZERO=0
+          for _ in $(seq 1 90); do
+            DESCRIBE=$(kubectl -n kafka exec kafka-0 -- kafka-consumer-groups \
+              --bootstrap-server localhost:9092 --describe --group "$GROUP" 2>/dev/null || true)
+            TOTAL_LAG=$(printf '%s\n' "$DESCRIBE" \
+              | awk 'NR>1 && $6 ~ /^[0-9]+$/ {sum += $6} END {print sum + 0}')
+            echo "  consumer group lag=${TOTAL_LAG}"
+            if [ "$TOTAL_LAG" = "0" ]; then
+              LAG_ZERO=1
+              break
+            fi
+            sleep 4
+          done
+          [ "$LAG_ZERO" = "1" ] || {
+            echo "❌ Consumer lag did not drain after restoring the sink"
+            echo "$DESCRIBE"
+            exit 1
+          }
+
+          echo "Waiting for KEDA to scale consumers down after idle..."
+          SCALED_DOWN=0
+          for _ in $(seq 1 90); do
+            REPLICAS=$(kubectl -n default get consumergroups.internal.kafka.eventing.knative.dev "$CG_NAME" \
+              -o jsonpath='{.spec.replicas}' 2>/dev/null || true)
+            echo "  ConsumerGroup replicas=${REPLICAS:-<unset>}"
+            if [ -n "${REPLICAS:-}" ] && [ "${REPLICAS}" -eq 1 ] 2>/dev/null; then
+              SCALED_DOWN=1
+              break
+            fi
+            sleep 4
+          done
+          flux resume kustomization "${PROJECT_NAME}" -n flux-system || true
+          [ "$SCALED_DOWN" = "1" ] || {
+            echo "❌ ConsumerGroup did not scale back to min-scale 1 after idle (replicas=${REPLICAS:-unset})"
+            kubectl -n default get consumergroups.internal.kafka.eventing.knative.dev "$CG_NAME" -o yaml || true
+            kubectl -n keda logs deploy/keda-operator --tail=120 || true
+            exit 1
+          }
+          echo "✅ KEDA KafkaSource autoscaling passed (scaled up on lag and back to min-scale after idle)"
+
       - name: Run long-lived SSE stream test
         if: env.WORKLOAD_TYPE == 'Deployment' && matrix.deploy == 'true'
         run: |
@@ -2129,6 +2360,16 @@ jobs:
             kubectl get pingsources.sources.knative.dev -A -o wide || true
             kubectl describe pingsources.sources.knative.dev -n default || true
             kubectl logs -n knative-eventing deploy/pingsource-mt-adapter --tail=120 || true
+            echo "::endgroup::"
+          fi
+
+          if [ "${{ matrix.feature_keda || 'false' }}" = "true" ]; then
+            echo "::group::KEDA autoscaling diagnostics"
+            kubectl get kafkasources.sources.knative.dev,scaledobjects.keda.sh,hpa \
+              -A -o wide || true
+            kubectl get consumergroups.internal.kafka.eventing.knative.dev -A -o yaml || true
+            kubectl logs -n keda deploy/keda-operator --tail=120 || true
+            kubectl logs -n knative-eventing deploy/kafka-controller --tail=120 || true
             echo "::endgroup::"
           fi
 

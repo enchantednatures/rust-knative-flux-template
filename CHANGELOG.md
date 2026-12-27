@@ -23,6 +23,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a service from consuming its own published events. Render tests cover both
   the legacy shared-topic fallback and a split-topic managed cluster, and the
   service render matrix covers split source/publish topics for added services.
+- KEDA lag-based autoscaling for Knative `KafkaSource` consumers (#130):
+  `feature_keda` installs the KEDA operator cluster-wide through Flux
+  (`deploy/infrastructure/keda/` + `deploy/flux/keda-kustomization.yaml`),
+  enables Knative's first-class `controller-autoscaler-keda` flag in the
+  `config-kafka-features` ConfigMap, and renders `min-scale`, `max-scale`, and
+  `lag-threshold` annotations onto the main `KafkaSource` from the new
+  `keda_min_scale`, `keda_max_scale`, and `keda_lag_threshold` prompts.
+  `scripts/dev/install-keda.sh`/`make dev-keda`, `make local-up`,
+  `docs/KEDA_AUTOSCALING.md` (including the default `min-scale=1` rebalance
+  caveat), a `keda-render` CI job, and a `with-keda` Kind E2E covering scale-up
+  on lag and scale-down after idle are included. Local Kind now installs the
+  Knative Eventing Kafka controller for `event_source_kafka` projects.
+- KEDA operator HelmRelease pins chart `2.21.2` and declares explicit resource
+  requests/limits for its operator, metrics server, and admission webhooks.
 
 ### Changed
 
@@ -33,6 +47,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   HelmRelease values (including added-service ServiceAccounts/RBAC). Removed the
   service-template HelmRelease post-renderer patches and updated docs/tests to
   assert native value rendering and invalid-name rejection.
+- Bumped the pinned `ksvc` chart from `2.0.0` to `2.6.0` (`Chart.yaml` and
+  `Chart.lock`) to consume per-source `KafkaSource` metadata annotations
+  natively, with matching doc/comment updates.
 
 ## [1.4.0] - 2026-12-23
 

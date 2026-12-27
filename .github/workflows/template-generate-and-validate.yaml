@@ -182,6 +182,7 @@ jobs:
             feature_kafka: "false"
             feature_postgres: "false"
             feature_flagger: "true"
+            feature_keda: "true"
             event_source_kafka: "true"
             feature_cron: "true"
             feature_cluster_smoke: "true"
@@ -319,6 +320,7 @@ jobs:
           feature_postgres = ${{ matrix.feature_postgres }}
           feature_flagger = ${{ matrix.feature_flagger }}
           feature_grafana_dashboards = ${{ matrix.feature_grafana_dashboards || 'false' }}
+          feature_keda = ${{ matrix.feature_keda || 'false' }}
           feature_opencode_ci = ${{ matrix.feature_opencode_ci || 'false' }}
           feature_kyverno_guardrails = ${{ matrix.feature_kyverno_guardrails || 'false' }}
           event_source_kafka = ${{ matrix.event_source_kafka }}
@@ -468,6 +470,16 @@ jobs:
           kafka_bootstrap_servers_staging = "kafka.staging.svc.cluster.local:9092"
           kafka_bootstrap_servers_prod = "kafka.prod.svc.cluster.local:9092"
           TOML_KAFKA_ES
+          fi
+
+          # KEDA autoscaling values (prompted for Knative Kafka consumers when
+          # feature_keda = true).
+          if [[ "${{ matrix.feature_keda || 'false' }}" == "true" && "${{ matrix.event_source_kafka }}" == "true" && "${WORKLOAD_TYPE}" != "Deployment" ]]; then
+            cat >> "$TEMP_DIR/template-values.toml" <<'TOML_KEDA'
+          keda_min_scale = "1"
+          keda_max_scale = "10"
+          keda_lag_threshold = "100"
+          TOML_KEDA
           fi
 
           # Kafka feature values (prompted when feature_kafka = true)
@@ -1134,6 +1146,25 @@ jobs:
           echo "✓ no managed-Kafka residue"
         shell: bash
 
+      - name: Assert no KEDA residue when disabled
+        if: (matrix.feature_keda || 'false') != 'true'
+        run: |
+          set -euo pipefail
+          cd "$GENERATED_DIR"
+
+          for path in \
+            deploy/infrastructure/keda \
+            deploy/flux/keda-kustomization.yaml \
+            scripts/dev/install-keda.sh \
+            docs/KEDA_AUTOSCALING.md; do
+            [ ! -e "$path" ] \
+              || { echo "FAIL: KEDA artifact present when feature_keda=false: $path"; exit 1; }
+          done
+          ! grep -q 'autoscaling.eventing.knative.dev' deploy/base/helmrelease.yaml \
+            || { echo "FAIL: KafkaSource KEDA annotations present when feature_keda=false"; exit 1; }
+          echo "✓ no KEDA residue (feature_keda=false)"
+        shell: bash
+
       - name: Validate Flagger per-env metric gates
         if: matrix.feature_flagger == 'true' && matrix.workload_type != 'Deployment'
         run: |
@@ -1475,6 +1506,16 @@ jobs:
               exit 1
             fi
           done
+          for path in \
+            deploy/infrastructure/keda \
+            deploy/flux/keda-kustomization.yaml \
+            scripts/dev/install-keda.sh \
+            docs/KEDA_AUTOSCALING.md; do
+            if [ -e "$path" ]; then
+              echo "FAIL: KEDA artifact present for Deployment workload: $path"
+              exit 1
+            fi
+          done
           assert_eq "exactly one Deployment" "1" \
             "$(grep -c '^kind: Deployment$' "$RENDERED" || true)"
           assert_eq "Deployment name" "$PROJECT_NAME" \
@@ -1599,7 +1640,7 @@ jobs:
             "$(yq 'select(.kind == "HelmRelease") | .spec.values.services.app.podDisruptionBudget.enabled' /tmp/deployment-prod.yaml)"
 
           # Singleton Recreate + explicit PDB off, rendered natively from the
-          # ksvc 2.4.0 values (no HelmRelease postRenderer). Copy the Template
+          # ksvc 2.6.0 values (no HelmRelease postRenderer). Copy the Template
           # source because cargo-generate reads --path from the git index, not
           # the working tree.
           SINGLETON_TEMPLATE_SRC=$(mktemp -d)
@@ -2127,8 +2168,9 @@ jobs:
             "$(yq 'select(.kind == "Redpanda") | .spec.clusterSpec.statefulset.podTemplate.spec.containers[] | select(.name == "sidecar") | .resources.limits.memory' /tmp/managed-render.yaml | head -1)"
           require_value "managed broker StorageClass" "ceph-block" \
             "$(yq 'select(.kind == "Redpanda") | .spec.clusterSpec.storage.persistentVolume.storageClass' /tmp/managed-render.yaml | head -1)"
-          # ksvc 2.4.0 rejects provider auto-create while chart-managed topics
+          # ksvc 2.6.0 rejects provider auto-create while chart-managed topics
           # are enabled, so no generated values may set this override.
+
           require_value "provider auto-create disabled" "false" \
             "$(yq 'select(.kind == "Redpanda") | .spec.clusterSpec.config.cluster.auto_create_topics_enabled // false' /tmp/managed-render.yaml | head -1)"
           require_value "Helm install timeout" "10m" \
@@ -2622,6 +2664,187 @@ jobs:
           done
 
           echo "✓ all six notification event branches render"
+        shell: bash
+
+  keda-render:
+    name: "KEDA autoscaling render"
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+
+      - name: Install helm, kubectl, and yq
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash
+          curl -fsSLo /tmp/kubectl https://dl.k8s.io/release/v1.32.0/bin/linux/amd64/kubectl
+          sudo install -m 0755 /tmp/kubectl /usr/local/bin/kubectl
+          sudo curl -fsSLo /usr/local/bin/yq \
+            https://github.com/mikefarah/yq/releases/download/v4.44.3/yq_linux_amd64
+          sudo chmod +x /usr/local/bin/yq
+          helm version --short
+          kubectl version --client
+          yq --version
+        shell: bash
+
+      - name: Install pinned cargo-generate
+        run: |
+          ./scripts/install-cargo-generate.sh
+          ./scripts/check-cargo-generate-version.sh
+        shell: bash
+
+      - name: Generate KEDA Kafka autoscaling project
+        run: |
+          set -euo pipefail
+          TEMPLATE_SRC=$(mktemp -d)
+          rsync -a --exclude='.git' --exclude='target' "$GITHUB_WORKSPACE/" "$TEMPLATE_SRC/"
+
+          TEMP_DIR=$(mktemp -d)
+          cat > "$TEMP_DIR/template-values.toml" <<'TOML'
+          [values]
+          project_name = "keda-app"
+          project_author = "CI Bot <ci@github.com>"
+          generation_profile = "default"
+          template_repo_url = "https://github.com/enchantednatures/rust-knative-flux-template"
+          template_ref = "main"
+          workload_type = "Knative"
+          env_local = true
+          env_dev = true
+          env_staging = true
+          env_prod = true
+          feature_redis = true
+          feature_s3 = false
+          feature_postgres = false
+          feature_kafka = true
+          feature_flagger = false
+          feature_gha_runner = false
+          feature_opencode_ci = false
+          feature_cluster_smoke = false
+          feature_grafana_dashboards = false
+          feature_keda = true
+          event_source_kafka = true
+          feature_cron = false
+          feature_kyverno_guardrails = false
+          enable_image_updates = false
+          target_namespace = "default"
+          manage_namespace = true
+          github_org = "enchantednatures"
+          github_repo = "rust-knative-flux-template"
+          default_branch = "main"
+          image_registry = "ghcr.io"
+          git_auth_secret = ""
+          image_pull_secret = ""
+          custom_domain = ""
+          network_policy_allow_all = false
+          use_default_scaling = true
+          kafka_topic = "events"
+          kafka_consumer_group = "keda-app-consumers"
+          kafka_managed_cluster = false
+          kafka_managed_provider = "redpanda"
+          kafka_bootstrap_servers_staging = "kafka.staging.svc.cluster.local:9092"
+          kafka_bootstrap_servers_prod = "kafka.prod.svc.cluster.local:9092"
+          kafka_broker_url = "kafka.kafka.svc.cluster.local:9092"
+          kafka_event_name = "com.example.keda.event.published"
+          keda_min_scale = "1"
+          keda_max_scale = "3"
+          keda_lag_threshold = "1"
+          TOML
+          bash "$TEMPLATE_SRC/scripts/check-template-values.sh" --values "$TEMP_DIR/template-values.toml"
+
+          cargo generate \
+            --path "$TEMPLATE_SRC" \
+            --name "keda-app" \
+            --values-file "$TEMP_DIR/template-values.toml" \
+            --destination "$TEMP_DIR" \
+            --silent \
+            --allow-commands
+
+          echo "GENERATED_DIR=$TEMP_DIR/keda-app" >> "$GITHUB_ENV"
+        shell: bash
+
+      - name: Assert KEDA render
+        run: |
+          set -euo pipefail
+          cd "$GENERATED_DIR"
+
+          require_value() {
+            local description="$1" expected="$2" actual="$3"
+            if [[ "${actual}" != "${expected}" ]]; then
+              echo "FAIL: ${description}: expected '${expected}', got '${actual:-<empty>}'"
+              exit 1
+            fi
+            echo "PASS: ${description}"
+          }
+
+          test -x scripts/dev/install-keda.sh \
+            || { echo "FAIL: scripts/dev/install-keda.sh missing or not executable"; exit 1; }
+          test -f deploy/flux/keda-kustomization.yaml \
+            || { echo "FAIL: deploy/flux/keda-kustomization.yaml missing"; exit 1; }
+          test -f docs/KEDA_AUTOSCALING.md \
+            || { echo "FAIL: docs/KEDA_AUTOSCALING.md missing"; exit 1; }
+          grep -q 'controller-autoscaler-keda' scripts/dev/install-keda.sh \
+            || { echo "FAIL: local KEDA script does not enable controller-autoscaler-keda"; exit 1; }
+          grep -qi 'rebalanc' docs/KEDA_AUTOSCALING.md \
+            || { echo "FAIL: KEDA guide missing rebalance caveat"; exit 1; }
+
+          # Feature flag ConfigMap patch.
+          require_value "config-kafka-features namespace" "knative-eventing" \
+            "$(yq '.metadata.namespace' deploy/infrastructure/keda/configmap.yaml)"
+          require_value "config-kafka-features controller-autoscaler-keda" "enabled" \
+            "$(yq '.data["controller-autoscaler-keda"]' deploy/infrastructure/keda/configmap.yaml)"
+          require_value "KEDA HelmRelease chart version" "2.21.2" \
+            "$(yq '.spec.chart.spec.version' deploy/infrastructure/keda/helmrelease.yaml)"
+          require_value "KEDA HelmRelease namespace" "keda" \
+            "$(yq '.metadata.namespace' deploy/infrastructure/keda/helmrelease.yaml)"
+
+          kubectl kustomize deploy/infrastructure/keda > /tmp/keda-infra.yaml
+          require_value "KEDA infra renders ConfigMap" "config-kafka-features" \
+            "$(yq 'select(.kind == "ConfigMap" and .metadata.name == "config-kafka-features") | .metadata.name' /tmp/keda-infra.yaml | head -1)"
+          require_value "KEDA infra renders HelmRelease" "keda" \
+            "$(yq 'select(.kind == "HelmRelease" and .metadata.name == "keda") | .metadata.name' /tmp/keda-infra.yaml | head -1)"
+
+          # Generated HelmRelease values and chart-rendered KafkaSource metadata.
+          require_value "HelmRelease min-scale annotation value" "1" \
+            "$(yq '.spec.values.kafka.sources.events.annotations["autoscaling.eventing.knative.dev/min-scale"]' deploy/base/helmrelease.yaml)"
+          require_value "HelmRelease max-scale annotation value" "3" \
+            "$(yq '.spec.values.kafka.sources.events.annotations["autoscaling.eventing.knative.dev/max-scale"]' deploy/base/helmrelease.yaml)"
+          require_value "HelmRelease lag-threshold annotation value" "1" \
+            "$(yq '.spec.values.kafka.sources.events.annotations["autoscaling.eventing.knative.dev/lag-threshold"]' deploy/base/helmrelease.yaml)"
+
+          helm dependency build deploy/chart
+          VALUES_FILE=$(mktemp)
+          yq eval '.spec.values' deploy/base/helmrelease.yaml > "$VALUES_FILE"
+          helm lint deploy/chart -n keda-app -f "$VALUES_FILE"
+          helm template keda-app deploy/chart -n keda-app -f "$VALUES_FILE" > /tmp/keda-render.yaml
+
+          require_value "KafkaSource renders min-scale annotation" "1" \
+            "$(yq 'select(.kind == "KafkaSource" and .metadata.name == "keda-app-events-kafka-source") | .metadata.annotations["autoscaling.eventing.knative.dev/min-scale"]' /tmp/keda-render.yaml | head -1)"
+          require_value "KafkaSource renders max-scale annotation" "3" \
+            "$(yq 'select(.kind == "KafkaSource" and .metadata.name == "keda-app-events-kafka-source") | .metadata.annotations["autoscaling.eventing.knative.dev/max-scale"]' /tmp/keda-render.yaml | head -1)"
+          require_value "KafkaSource renders lag-threshold annotation" "1" \
+            "$(yq 'select(.kind == "KafkaSource" and .metadata.name == "keda-app-events-kafka-source") | .metadata.annotations["autoscaling.eventing.knative.dev/lag-threshold"]' /tmp/keda-render.yaml | head -1)"
+
+          # Flux wiring in every enabled environment: keda Kustomization is
+          # included, patches the feature flag, and the app depends on it.
+          for env in dev staging prod; do
+            kubectl kustomize --load-restrictor=LoadRestrictionsNone \
+              "deploy/flux/config/${env}" > "/tmp/keda-flux-${env}.yaml"
+            require_value "${env} flux keda Kustomization" "./deploy/infrastructure/keda" \
+              "$(yq 'select(.kind == "Kustomization" and .metadata.name == "keda") | .spec.path' "/tmp/keda-flux-${env}.yaml" | head -1)"
+            if ! yq 'select(.kind == "Kustomization" and .metadata.name == "keda-app-'"${env}"'") | .spec.dependsOn[].name' \
+              "/tmp/keda-flux-${env}.yaml" | grep -qx 'keda'; then
+              echo "FAIL: ${env} app Kustomization does not dependOn keda"
+              exit 1
+            fi
+            echo "PASS: ${env} app Kustomization dependsOn keda"
+          done
+
+          echo "✓ KEDA autoscaling render assertions passed"
         shell: bash
 
   template-values-guard:

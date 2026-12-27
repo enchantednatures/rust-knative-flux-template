@@ -1,0 +1,12 @@
+# Enable Knative Eventing's first-class KEDA autoscaler for Kafka consumers.
+# The upstream eventing-kafka-controller manifest creates
+# `config-kafka-features` in `knative-eventing` with this flag disabled.
+# Flux applies this manifest with server-side apply, so it owns only the
+# controller-autoscaler-keda key and leaves the other feature keys untouched.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: config-kafka-features
+  namespace: knative-eventing
+data:
+  controller-autoscaler-keda: "enabled"

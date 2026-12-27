@@ -12,7 +12,9 @@ spec:
     name: {{ project_name | replace: "_", "-" }}
   wait: true
   timeout: 5m
-  {% if feature_flagger or feature_postgres %}
+  {% assign keda_kustomization = false %}
+  {% if feature_keda and event_source_kafka and workload_type == "Knative" %}{% assign keda_kustomization = true %}{% endif %}
+  {% if feature_flagger or feature_postgres or keda_kustomization %}
   {% if feature_postgres or workload_type == "Knative" %}
   dependsOn:
     {% if feature_flagger and workload_type == "Knative" %}
@@ -22,6 +24,11 @@ spec:
     # CNPG operator (cluster-wide) must be ready before the overlay's postgres
     # component (Cluster/ObjectStore/ScheduledBackup CRs) is applied.
     - name: cnpg-operator
+    {% endif %}
+    {% if keda_kustomization %}
+    # KEDA CRDs and the controller-autoscaler-keda feature flag must exist before
+    # the KafkaSource is applied.
+    - name: keda
     {% endif %}
   {% endif %}
   {% endif %}

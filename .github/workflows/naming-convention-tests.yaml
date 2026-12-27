@@ -102,6 +102,7 @@ jobs:
           event_source_kafka = false
           feature_cron = false
           feature_flagger = false
+          feature_keda = false
           feature_gha_runner = false
           feature_cluster_smoke = false
           enable_image_updates = false

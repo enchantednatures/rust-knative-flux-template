@@ -88,6 +88,13 @@ Flux is the only deployer; CI never applies manifests.
 {% if feature_cron and workload_type == "Knative" %}
 - Knative Eventing (the `PingSource` CRD and `pingsource-mt-adapter`).
 {% endif %}
+{% if feature_keda and event_source_kafka and workload_type == "Knative" %}
+- KEDA is installed cluster-wide by the generated `keda` Flux Kustomization
+  (`deploy/flux/keda-kustomization.yaml`), which also enables Knative's
+  `controller-autoscaler-keda` feature flag in `config-kafka-features`.
+  Keep `min-scale = "{{ keda_min_scale }}"` (the default 1 avoids cold-start
+  consumer-group rebalancing); see `docs/KEDA_AUTOSCALING.md`.
+{% endif %}
 {% if feature_flagger and workload_type == "Knative" %}
 - Prometheus reachable from the cluster at the configured canary gate URLs.
   Flux installs the Flagger operator and k6-loadtester (grafana/flagger-k6-webhook)

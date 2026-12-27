@@ -22,7 +22,7 @@ spec:
   chart:
     spec:
       # Resolved from the platform GitRepository root. Every service renders the
-      # same local wrapper chart, which depends on the pinned ksvc chart (2.4.0).
+      # same local wrapper chart, which depends on the pinned ksvc chart (2.6.0).
       chart: ./deploy/chart
       sourceRef:
         # FULL sourceRef: the PLATFORM GitRepository, never this service.
@@ -74,11 +74,11 @@ spec:
           tag: "latest"  # {"$imagepolicy": "flux-system:{{ project_slug }}-{{ service_name }}:tag"}
         {% if workload_deployment %}
         # Plain Deployment workload. Knative autoscaling annotations and HPA are
-        # never rendered in this mode (chart 2.4.0 has no HPA support).
+        # never rendered in this mode (chart 2.6.0 has no HPA support).
         workload:
           type: Deployment
           replicas: {% if replicas != "" %}{{ replicas }}{% else %}2{% endif %}
-          # ksvc 2.4.0 renders the Deployment strategy natively. `Recreate`
+          # ksvc 2.6.0 renders the Deployment strategy natively. `Recreate`
           # stops the old pod before starting the new one; maxUnavailable and
           # maxSurge apply only to RollingUpdate and are omitted for Recreate.
           strategy:
@@ -242,7 +242,7 @@ spec:
                   path: ca.crt
         {% endif %}
         {% if enable_flagger and workload_deployment == false %}
-        # Canary is Knative-only in chart 2.4.0. The template also prunes this
+        # Canary is Knative-only in chart 2.6.0. The template also prunes this
         # file for Deployment mode; the Liquid guard is defence in depth.
         # ksvc exposes these per-service thresholds in place of the
         # removed Prometheus address field; the builtin gates use the platform Flagger

@@ -1274,7 +1274,47 @@ GitHub event (workflow_dispatch / pull_request / /oc comment)
   absence when the feature is off.
 
 ## Recent Changes
-concat_theirs_ours
+- keda-kafka-autoscaling: Added opt-in `feature_keda` for Knative KafkaSource
+  consumers using Knative Eventing's first-class `controller-autoscaler-keda`
+  path (not the experimental `eventing-autoscaler-keda` controller). A KEDA
+  HelmRelease (chart `2.21.2`) installs cluster-wide via
+  `deploy/infrastructure/keda` + `deploy/flux/keda-kustomization.yaml`, sets
+  `controller-autoscaler-keda: "enabled"` in the `knative-eventing`
+  `config-kafka-features` ConfigMap, and Flux app Kustomizations depend on
+  `keda`. Prompts `keda_min_scale` (default `1` to avoid cold-start
+  consumer-group rebalancing), `keda_max_scale`, and `keda_lag_threshold`
+  render onto `kafka.sources.<topic>.annotations` in the HelmRelease; the
+  pinned `ksvc` chart moved `2.0.0` -> `2.6.0` for native per-source
+  annotations. `scripts/dev/install-keda.sh`/`make dev-keda` cover Kind
+  (also called by `make local-up`; `install-knative.sh` now installs the
+  Knative Kafka controller for `event_source_kafka` and
+  `install-knative-kafka.sh` honors `KUBECONFIG`). `docs/KEDA_AUTOSCALING.md`
+  documents the rebalance caveat and tuning; CI adds the `keda-render` job and
+  a `with-keda` E2E that scales on lag and back to min-scale after idle.
+  Deployment workloads and `feature_keda=false` projects suppress all KEDA
+  artifacts/annotations.
+- objectbuckets-app-binding: Replaced the manual S3 claim Secret/ConfigMap env
+  block with `services.app.objectBuckets.app-data` (`mode: envFrom`). The chart
+  injects the claim Secret/ConfigMap as envFrom and the app keeps only
+  `APP__S3__ENDPOINT=http://$(BUCKET_HOST):$(BUCKET_PORT)`,
+  `APP__S3__BUCKET=$(BUCKET_NAME)`, and `APP__S3__REGION`. The dev overlay no
+  longer duplicates the claim wiring; the Kind app-overlay drops the binding
+  and supplies the RustFS claim-named objects through an explicit envFrom. CI
+  renders assert the Secret/ConfigMap references and endpoint/key expansion.
+- native-ksvc-service-account-name: Bumped the local chart dependency from
+  `ksvc` 2.0.0 to 2.1.0 and deleted the `deploy/chart/templates/common.yaml`
+  ServiceAccount shim (it now only invokes `ksvc.loader.generate`). HelmRelease
+  values pass `services.<key>.serviceAccountName` directly; the service template
+  sets it from `service_account` or the generated `<service>-sa` (removing the
+  Flux post-renderer patches), and `ksvc` renders/validates it natively for
+  Knative Services and Deployments. Tests/docs cover native values, absent
+  post-renderers, unset defaults, and invalid/non-string rejection.
+- ksvc-recreate-native: Bumped the pinned `ksvc` chart to 2.2.0 and removed the
+  Recreate Deployment strategy HelmRelease post-renderer from both the root and
+  service templates. `workload_strategy_type = "Recreate"` now renders natively
+  with `workload.strategy.type: Recreate`; Knative + Recreate and Recreate +
+  non-default `maxUnavailable`/`maxSurge` fail chart validation. Docs and CI
+  render assertions cover the native strategy.
 - route-latency-histograms: Shared `service_core::middleware::metrics_middleware`
   records `http_requests_total` and `http_request_duration_seconds` (explicit
   1ms–10s buckets) with a bounded `route` label from axum `MatchedPath`

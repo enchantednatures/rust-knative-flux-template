@@ -90,6 +90,7 @@ feature_gravitino = false
 feature_postgres = true
 feature_kafka = $kafka
 feature_flagger = $flagger
+feature_keda = false
 feature_gha_runner = false
 event_source_kafka = $kafka
 enable_image_updates = false

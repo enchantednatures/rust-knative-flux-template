@@ -50,7 +50,7 @@ cargo --version
 ### Starting Local Development Environment
 
 ```bash
-# Start all services (Kind cluster with Knative{% if feature_redis %}, Redis{% endif %}{% if feature_s3 %}, RustFS{% endif %}, Jaeger, Prometheus, OTEL Collector{% if feature_grafana_dashboards %}, Grafana{% endif %})
+# Start all services (Kind cluster with Knative{% if feature_redis %}, Redis{% endif %}{% if feature_s3 %}, RustFS{% endif %}{% if feature_keda and event_source_kafka and workload_type == "Knative" %}, KEDA{% endif %}, Jaeger, Prometheus, OTEL Collector{% if feature_grafana_dashboards %}, Grafana{% endif %})
 make local-up
 
 # Verify services are running
@@ -68,7 +68,9 @@ make dev-clean
 
 **Services Started**:
 - Kind Kubernetes Cluster (local)
-- Knative Serving v1.20.0
+- Knative Serving v1.20.0{% if event_source_kafka and workload_type == "Knative" %}
+- Knative Eventing + Kafka source controller (local Kind){% endif %}{% if feature_keda and event_source_kafka and workload_type == "Knative" %}
+- KEDA v2.21.2 (Kafka consumer autoscaling){% endif %}
 {% if feature_redis %}- Redis (port 6379) - Caching/sessions
 {% endif %}{% if feature_s3 %}- RustFS S3 API (port 9000) - Object storage
 - RustFS Console (port 9001) - Web UI at http://localhost:9001{% endif %}
