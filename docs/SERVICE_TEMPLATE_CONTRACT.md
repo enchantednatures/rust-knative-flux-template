@@ -5,7 +5,7 @@
 > `docs/SERVICE_TEMPLATE.md`; this file fixes the deploy-side contract that both
 > the first service and every added service must follow.
 
-The template consumes the pinned `ksvc` chart (`ksvc` **2.0.0**, OCI
+The template consumes the pinned `ksvc` chart (`ksvc` **2.1.0**, OCI
 `oci://ghcr.io/enchantednatures/charts`) through `deploy/chart`. Do not edit the
 chart repository and do not downgrade the pin.
 
@@ -18,7 +18,7 @@ deploy/
 ├── base/                       # first-service HelmRelease
 ├── overlays/{dev,staging,prod} # first-service per-env values/patches
 ├── components/                 # shared cluster-wide app infra (postgres, flagger)
-├── chart/                      # local wrapper chart -> ksvc 2.0.0
+├── chart/                      # local wrapper chart -> ksvc 2.1.0
 ├── dev/app-overlay/            # Kind-only adjustments
 └── flux/                       # Flux Kustomizations + image automation
 ```
@@ -74,7 +74,7 @@ Rules:
 ## 3. HelmRelease naming and values
 
 Each service is one HelmRelease rendering the same local `deploy/chart` (ksvc
-2.0.0). The release object and the rendered Knative/Deployment name are tied
+2.1.0). The release object and the rendered Knative/Deployment name are tied
 together:
 
 ```yaml
@@ -110,11 +110,11 @@ Contract points:
 - Per-environment overlays patch only scale/resources/environment-specific
   values on that release (`target.name: <service>`); they do not rename it.
 - Opt-in ServiceAccount/RBAC (`enable_service_account = true`) renders
-  service-scoped `<service>-sa` resources in `base/rbac.yaml`. Because the
-  pinned chart has no per-service `serviceAccountName` value, the HelmRelease
-  uses a `postRenderers` kustomize patch to set
-  `/spec/template/spec/serviceAccountName` on the chart-rendered Knative Service
-  or Deployment. Namespaced Role/RoleBinding is the default;
+  service-scoped `<service>-sa` resources in `base/rbac.yaml`. The HelmRelease
+  sets the native `services.app.serviceAccountName` chart value (or the
+  explicit `service_account` value when provided), which `ksvc` 2.1.0 renders as
+  `spec.template.spec.serviceAccountName` on both Knative Service and Deployment
+  pod templates without a post-renderer. Namespaced Role/RoleBinding is the default;
   `service_account_cluster_wide = true` is an explicit opt-in to
   ClusterRole/ClusterRoleBinding. Per-environment overlays patch explicit
   `metadata.namespace` values onto namespaced RBAC objects (ServiceAccount,
@@ -123,7 +123,7 @@ Contract points:
   transformer. Direct `cargo generate` callers must enforce the same
   least-privilege input validation as `scripts/add-service.sh` (no wildcard
   resources/verbs or malformed names). With the option off, no RBAC manifest,
-  values, or post-renderer patch is rendered.
+  `serviceAccountName` value, or post-renderer patch is rendered.
 - The first service's HelmRelease name, image, environment, and scaling must not
   change as part of this contract.
 
@@ -200,7 +200,7 @@ Marker contract (in each service HelmRelease):
   Flux track an image that may never exist when the repository name differs
   from the project slug.
 
-## 7. Chart 2.0.0 constraints that shape the contract
+## 7. Chart 2.1.0 constraints that shape the contract
 
 - `workload.type: Knative` renders a Knative Service; `workload.type: Deployment`
   renders `apps/v1 Deployment` + core `v1 Service` + optional
@@ -208,14 +208,12 @@ Marker contract (in each service HelmRelease):
   HPA. Single-replica environments disable the PDB; `workload_strategy_type:
   Recreate` is applied through a HelmRelease `postRenderers` patch because the
   pinned chart always renders RollingUpdate.
-- The platform wrapper chart supports `services.<key>.serviceAccountName` for
-  both workload types, setting `spec.template.spec.serviceAccountName` on the
-  workload pod template. It defaults to empty (no field rendered, so the default
-  ServiceAccount is used) and the chart does not create ServiceAccount/RBAC
-  objects. Use this value instead of a HelmRelease `postRenderers` patch when a
-  generated ServiceAccount is attached to an added service. This is a local
-  wrapper-chart extension; the pinned ksvc 2.0.0 values schema has no
-  service-level field and Helm does not enforce library-dependency schemas.
+- `services.<key>.serviceAccountName` is a native `ksvc` 2.1.0 value supported
+  for both workload types. The chart validates it as a Kubernetes DNS-1123
+  subdomain, renders `spec.template.spec.serviceAccountName` on the workload pod
+  template when non-empty, and leaves the field unset for empty/unset values
+  (the default ServiceAccount). It does not create ServiceAccount/RBAC objects.
+  An invalid or non-string value fails the chart render.
 - `flagger.enabled` is Knative-only; the chart fails closed for a Deployment.
   Added-service canaries use the chart's `metrics.successRateThreshold` and
   `metrics.latencyP99ThresholdMs` fields (never the removed
@@ -248,7 +246,7 @@ kubectl kustomize deploy/overlays/prod
 # First-service chart resolves the pin. Run this in the generated project:
 # in the template source, deploy/chart/Chart.yaml is still Liquid and cannot
 # be parsed by Helm before generation.
-helm dependency build deploy/chart          # resolves ksvc 2.0.0
+helm dependency build deploy/chart          # resolves ksvc 2.1.0
 
 # Kind overlay keeps working with a service that has no objectBuckets.
 {% if env_local %}

@@ -35,7 +35,7 @@ services:
     workload:
       type: Deployment
       replicas: 2
-      # ksvc 2.0.0 renders RollingUpdate from these fields. Selecting the
+      # ksvc 2.1.0 renders RollingUpdate from these fields. Selecting the
       # Recreate strategy adds a HelmRelease postRenderer that replaces the
       # rendered strategy block with `type: Recreate`.
       strategy:
@@ -72,7 +72,7 @@ Generation prompts:
 - **RollingUpdate** (default): `strategy.maxUnavailable: 0` and `maxSurge: 1`
   start a new pod before removing an old one.
 - **Recreate**: supported through a Flux HelmRelease `postRenderers` patch
-  because the pinned `ksvc` 2.0.0 chart hardcodes `strategy.type: RollingUpdate`.
+  because the pinned `ksvc` 2.1.0 chart hardcodes `strategy.type: RollingUpdate`.
 {% if env_local %}
   Flux and `scripts/dev/build-and-deploy.sh` apply the patch; a plain
 {% endif %}
@@ -122,10 +122,11 @@ services:
     serviceAccountName: "{{ project_name | replace: "_", "-" }}-sa"
 ```
 
-The wrapper chart injects it as `spec.template.spec.serviceAccountName` on the
-Deployment (and on the Knative Service in Knative mode). Leaving it unset
-preserves the default namespace ServiceAccount. The chart does not create the
-ServiceAccount or its RBAC; create those manifests separately.
+`ksvc` 2.1.0 renders it natively as `spec.template.spec.serviceAccountName` on
+the Deployment (and on the Knative Service in Knative mode) and validates the
+value as a Kubernetes DNS-1123 subdomain. Leaving it unset preserves the default
+namespace ServiceAccount. The chart does not create the ServiceAccount or its
+RBAC; create those manifests separately.
 
 ## Exposing the service
 

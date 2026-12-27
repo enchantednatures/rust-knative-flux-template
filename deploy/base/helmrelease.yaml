@@ -81,7 +81,7 @@ spec:
           {% endif %}
     {% endif %}
     {% if workload_type == "Deployment" and workload_strategy_type == "Recreate" %}
-    # ksvc 2.0.0 renders `strategy.type: RollingUpdate` unconditionally. For a
+    # ksvc 2.1.0 renders `strategy.type: RollingUpdate` unconditionally. For a
     # single-replica Recreate rollout (old pod stops before the new one starts),
     # patch the rendered Deployment strategy after Helm renders it. Flux applies
     # HelmRelease postRenderers{% if env_local %} and the local
@@ -262,7 +262,7 @@ spec:
         workload:
           type: Deployment
           replicas: {{ workload_replicas }}
-          # ksvc 2.0.0 renders `type: RollingUpdate` from these fields. When
+          # ksvc 2.1.0 renders `type: RollingUpdate` from these fields. When
           # workload_strategy_type is Recreate, the HelmRelease postRenderer
           # above replaces the whole strategy block with `type: Recreate`;
           # maxUnavailable/maxSurge are then ignored (the chart schema still

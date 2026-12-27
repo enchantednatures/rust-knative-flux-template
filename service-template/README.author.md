@@ -95,10 +95,10 @@ package. `db_name` must be a PostgreSQL-safe identifier (<= 63 bytes) and must n
   for `service_account_resources` / `service_account_verbs` in
   `service_account_api_group`. The default is a namespaced `Role`/`RoleBinding`;
   `service_account_cluster_wide = true` explicitly opts into a
-  `ClusterRole`/`ClusterRoleBinding`. The HelmRelease attaches the
-  ServiceAccount to the chart-rendered workload via a post-renderer because the
-  pinned chart has no per-service `serviceAccountName` value. When the option
-  is off, `rbac.yaml` is pruned and the HelmRelease is unchanged. Direct
+  `ClusterRole`/`ClusterRoleBinding`. The HelmRelease sets the native
+  `services.app.serviceAccountName` value to `<service>-sa`, which `ksvc` 2.1.0
+  renders on both Knative Service and Deployment pod templates. When the option
+  is off, `rbac.yaml` is pruned and the HelmRelease value is omitted. Direct
   `cargo generate` callers bypass `scripts/add-service.sh` validation, so they
   must enforce the same least-privilege rules (non-empty comma-separated
   lowercase resources/verbs, no `*`, empty or valid lowercase API group, and a
@@ -110,9 +110,9 @@ package. `db_name` must be a PostgreSQL-safe identifier (<= 63 bytes) and must n
   prod 3); a positive integer overrides all environments. `pdb_enabled` toggles
   the PodDisruptionBudget; `replicas = "1"` automatically disables it because a
   single replica cannot satisfy `minAvailable: 1`. `service_account` renders a
-  `ServiceAccount` manifest and adds a HelmRelease post-renderer patch that sets
-  `serviceAccountName` on the Knative Service or Deployment pod template (the
-  pinned chart has no per-service serviceAccountName value).
+  `ServiceAccount` manifest and sets `services.app.serviceAccountName` in the
+  HelmRelease values (an explicit `service_account` takes precedence over
+  `enable_service_account` when both are present).
 - `kafka_source_topic` selects the topic consumed by a Knative `KafkaSource`
   separately from the publisher's `kafka_topic`; empty falls back to
   `kafka_topic`. The sanitised source topic keys `kafka.sources`; the DLQ
@@ -144,7 +144,7 @@ resources such as `flux-system` RBAC keep their own namespace). The platform's
 `deploy/flux/config/<env>/kustomization.yaml` registers this directory when
 image updates are enabled. No per-service `ImageUpdateAutomation` is rendered.
 
-## Limitations of the pinned chart (ksvc 2.0.0)
+## Limitations of the pinned chart (ksvc 2.1.0)
 
 - No HPA for Deployment workloads.
 - No Flagger/Deployment canary support (canaries are Knative-only).
@@ -152,7 +152,7 @@ image updates are enabled. No per-service `ImageUpdateAutomation` is rendered.
   cannot consume through a KafkaSource.
 - Deployment exposure follows the chart's `service.type` (ClusterIP by default;
   LoadBalancer/NodePort supported by the chart). No Knative URL/ingress is synthesized.
-- `services.app.serviceAccountName` is supported by the local wrapper chart for
+- `services.app.serviceAccountName` is rendered natively by `ksvc` 2.1.0 for
   both workload types; unset means the default ServiceAccount, and the chart
   does not create ServiceAccount/RBAC resources.
 

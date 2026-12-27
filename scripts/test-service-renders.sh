@@ -1022,11 +1022,28 @@ def main():
             check(f"{prefix} no kafka.sources values", not sources)
         else:
             check(f"{prefix} no kafka.sources values", not sources)
-            if not args.enable_service_account:
-                check(f"{prefix} no postRenderers", not post_renderers)
+            check(f"{prefix} no postRenderers", not post_renderers)
 
         # ── ServiceAccount / RBAC ─────────────────────────────────────────
         sa_name = f"{args.svc}-sa"
+        expected_sa = args.service_account or (sa_name if args.enable_service_account else "")
+        check(
+            f"{prefix} HelmRelease serviceAccountName value",
+            app.get("serviceAccountName") == expected_sa if expected_sa else "serviceAccountName" not in app,
+            app.get("serviceAccountName"),
+        )
+        check(
+            f"{prefix} workload serviceAccountName",
+            pod_spec.get("serviceAccountName") == expected_sa if expected_sa else "serviceAccountName" not in pod_spec,
+            pod_spec.get("serviceAccountName"),
+        )
+        sa_post_patches = [
+            patch
+            for renderer in release.get("spec", {}).get("postRenderers") or []
+            for patch in (renderer.get("kustomize") or {}).get("patches") or []
+            if "serviceAccountName" in (patch.get("patch") or "")
+        ]
+        check(f"{prefix} no ServiceAccount postRenderer", not sa_post_patches, sa_post_patches)
         if args.enable_service_account:
             sas = [doc for doc in overlay if kind_of(doc) == "ServiceAccount"]
             check(
@@ -1112,7 +1129,7 @@ def main():
                 )
             check(
                 f"{prefix} workload uses ServiceAccount",
-                pod_spec.get("serviceAccountName") == sa_name,
+                pod_spec.get("serviceAccountName") == expected_sa,
                 pod_spec.get("serviceAccountName"),
             )
             rbac_file = os.path.join(args.svc_dir, "deploy/base/rbac.yaml")
@@ -1143,18 +1160,11 @@ def main():
         ]
         if args.service_account:
             check(f"{prefix} ServiceAccount present", len(service_accounts) == 1, args.service_account)
-            workload_docs = [
-                doc for doc in postrendered
-                if name_of(doc) == args.svc and kind_of(doc) in ("Service", "Deployment")
-                and (api_of(doc).startswith("serving.knative.dev/") or api_of(doc) == "apps/v1")
-            ]
-            if workload_docs:
-                rendered_pod = ((workload_docs[0].get("spec") or {}).get("template") or {}).get("spec") or {}
-                check(
-                    f"{prefix} ServiceAccount bound by postRenderer",
-                    rendered_pod.get("serviceAccountName") == args.service_account,
-                    rendered_pod.get("serviceAccountName"),
-                )
+            check(
+                f"{prefix} ServiceAccount bound by chart value",
+                pod_spec.get("serviceAccountName") == args.service_account,
+                pod_spec.get("serviceAccountName"),
+            )
         else:
             check(f"{prefix} no ServiceAccount", not service_accounts)
 
@@ -1754,11 +1764,16 @@ PY
 	else
 		fail "add-service option flags: DLQ target matches source topic"
 	fi
-	if yq -r '.spec.postRenderers[].kustomize.patches[] | select(.target.name == "svc-added-knative") | .patch' "$K_HR" 2>/dev/null |
-		grep -q 'serviceAccountName'; then
-		pass "add-service option flags: Knative ServiceAccount postRenderer"
+	if [[ "$(yq -r '.spec.values.services.app.serviceAccountName // ""' "$K_HR")" == "orders-runner" ]]; then
+		pass "add-service option flags: native Knative ServiceAccount value"
 	else
-		fail "add-service option flags: Knative ServiceAccount postRenderer"
+		fail "add-service option flags: native Knative ServiceAccount value"
+	fi
+	if ! yq -r '.spec.postRenderers // [] | .[].kustomize.patches[]?.patch // ""' "$K_HR" 2>/dev/null |
+		grep -q 'serviceAccountName'; then
+		pass "add-service option flags: no Knative ServiceAccount postRenderer"
+	else
+		fail "add-service option flags: no Knative ServiceAccount postRenderer"
 	fi
 	if [[ -f "$K_ADD/deploy/base/serviceaccount.yaml" ]] &&
 		[[ "$(yq -r '.metadata.name' "$K_ADD/deploy/base/serviceaccount.yaml")" == "orders-runner" ]]; then
@@ -1805,11 +1820,15 @@ PY
 	else
 		fail "add-service option flags: base replicas/PDB values"
 	fi
-	if yq -r '.spec.postRenderers[].kustomize.patches[] | select(.target.kind == "Deployment") | .patch' "$D_HR" 2>/dev/null |
-		grep -q 'serviceAccountName'; then
-		pass "add-service option flags: Deployment ServiceAccount postRenderer"
+	if [[ "$(yq -r '.spec.values.services.app.serviceAccountName // ""' "$D_HR")" == "worker-runner" ]]; then
+		pass "add-service option flags: native Deployment ServiceAccount value"
 	else
-		fail "add-service option flags: Deployment ServiceAccount postRenderer"
+		fail "add-service option flags: native Deployment ServiceAccount value"
+	fi
+	if [[ "$(yq -r '.spec.postRenderers // [] | length' "$D_HR")" == "0" ]]; then
+		pass "add-service option flags: Deployment ServiceAccount needs no postRenderer"
+	else
+		fail "add-service option flags: Deployment ServiceAccount needs no postRenderer"
 	fi
 fi
 

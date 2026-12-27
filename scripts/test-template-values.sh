@@ -443,8 +443,12 @@ if command -v yq >/dev/null 2>&1; then
 		fail "add-service did not generate the opt-in RBAC manifest"
 	grep -q "kind: ServiceAccount" "$SERVICE/deploy/base/rbac.yaml" ||
 		fail "generated RBAC manifest lacks ServiceAccount"
-	grep -q 'serviceAccountName' "$SERVICE/deploy/base/helmrelease.yaml" ||
-		fail "generated HelmRelease does not attach the ServiceAccount"
+	[[ "$(yq -r '.spec.values.services.app.serviceAccountName // ""' "$SERVICE/deploy/base/helmrelease.yaml")" == "payments-runner" ]] ||
+		fail "generated HelmRelease does not set the native serviceAccountName value"
+	if yq -r '.spec.postRenderers // [] | .[].kustomize.patches[]?.patch // ""' "$SERVICE/deploy/base/helmrelease.yaml" 2>/dev/null |
+		grep -q 'serviceAccountName'; then
+		fail "generated HelmRelease still patches serviceAccountName via postRenderer"
+	fi
 
 	SERVICE_ROUNDTRIP="$WORKDIR/service-roundtrip"
 	mkdir -p "$SERVICE_ROUNDTRIP"

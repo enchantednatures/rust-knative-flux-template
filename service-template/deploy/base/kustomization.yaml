@@ -4,7 +4,7 @@ kind: Kustomization
 resources:
   - helmrelease.yaml
   {% if service_account != "" %}
-  # Optional workload ServiceAccount (postRenderer binds the pod spec to it).
+  # Optional workload ServiceAccount (HelmRelease values bind the pod spec to it).
   - serviceaccount.yaml
   {% endif %}
   {% if include_postgres %}
