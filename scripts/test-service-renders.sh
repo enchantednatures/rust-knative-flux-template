@@ -764,6 +764,13 @@ def main():
                 strategy_values.get("type") == args.strategy,
                 strategy_values,
             )
+            if args.strategy == "Recreate":
+                check(
+                    f"{prefix} Recreate values omit rolling fields",
+                    "maxUnavailable" not in strategy_values
+                    and "maxSurge" not in strategy_values,
+                    strategy_values,
+                )
             check(
                 f"{prefix} no Deployment strategy postRenderer",
                 strategy_patch is None,
