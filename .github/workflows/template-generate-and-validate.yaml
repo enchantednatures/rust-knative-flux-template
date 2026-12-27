@@ -1421,6 +1421,15 @@ jobs:
           assert_sa_rejected "overlong serviceAccountName (>253 chars)" '"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"'
           assert_sa_rejected "falsy non-string serviceAccountName (false)" 'false'
           assert_sa_rejected "falsy non-string serviceAccountName (empty list)" '[]'
+          LONG_SA="$(printf 'a%.0s' {1..63}).$(printf 'a%.0s' {1..63}).$(printf 'a%.0s' {1..63}).$(printf 'a%.0s' {1..61})"
+          for SA_VALID in "custom-sa" "a.b" "$LONG_SA"; do
+            yq eval -i ".spec.values.services.app.serviceAccountName = \"${SA_VALID}\"" deploy/base/helmrelease.yaml
+            yq eval '.spec.values' deploy/base/helmrelease.yaml > "$VALUES_FILE"
+            helm template "$PROJECT_NAME" deploy/chart -f "$VALUES_FILE" -n default > "$RENDERED"
+            assert_eq "valid serviceAccountName renders" "$SA_VALID" \
+              "$(yq 'select(.kind == "Deployment") | .spec.template.spec.serviceAccountName' "$RENDERED" | head -1)"
+            yq eval -i 'del(.spec.values.services.app.serviceAccountName)' deploy/base/helmrelease.yaml
+          done
           yq eval '.spec.values' deploy/base/helmrelease.yaml > "$VALUES_FILE"
           helm template "$PROJECT_NAME" deploy/chart -f "$VALUES_FILE" -n default > "$RENDERED"
           if yq eval '.spec.postRenderers // [] | .[].kustomize.patches[]?.patch // ""' deploy/base/helmrelease.yaml \
@@ -2853,6 +2862,15 @@ jobs:
           assert_sa_rejected "overlong serviceAccountName (>253 chars)" '"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"'
           assert_sa_rejected "falsy non-string serviceAccountName (false)" 'false'
           assert_sa_rejected "falsy non-string serviceAccountName (empty list)" '[]'
+          LONG_SA="$(printf 'a%.0s' {1..63}).$(printf 'a%.0s' {1..63}).$(printf 'a%.0s' {1..63}).$(printf 'a%.0s' {1..61})"
+          for SA_VALID in "custom-sa" "a.b" "$LONG_SA"; do
+            yq eval -i ".spec.values.services.app.serviceAccountName = \"${SA_VALID}\"" deploy/base/helmrelease.yaml
+            yq eval '.spec.values' deploy/base/helmrelease.yaml > "$VALUES_FILE"
+            helm template test-app-full deploy/chart -f "$VALUES_FILE" -n default > "$RENDERED"
+            assert_eq "valid serviceAccountName renders" "$SA_VALID" \
+              "$(yq 'select(.kind == "Service" and .apiVersion == "serving.knative.dev/v1" and .metadata.name == "test-app-full") | .spec.template.spec.serviceAccountName' "$RENDERED" | head -1)"
+            yq eval -i 'del(.spec.values.services.app.serviceAccountName)' deploy/base/helmrelease.yaml
+          done
           yq eval '.spec.values' deploy/base/helmrelease.yaml > "$VALUES_FILE"
           helm template test-app-full deploy/chart -f "$VALUES_FILE" -n default > "$RENDERED"
           if yq eval '.spec.postRenderers // [] | .[].kustomize.patches[]?.patch // ""' deploy/base/helmrelease.yaml \

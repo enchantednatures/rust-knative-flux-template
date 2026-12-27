@@ -1045,11 +1045,15 @@ def main():
         ]
         check(f"{prefix} no ServiceAccount postRenderer", not sa_post_patches, sa_post_patches)
         if args.enable_service_account:
-            sas = [doc for doc in overlay if kind_of(doc) == "ServiceAccount"]
+            sas = [
+                doc
+                for doc in overlay
+                if kind_of(doc) == "ServiceAccount" and name_of(doc) == sa_name
+            ]
             check(
                 f"{prefix} ServiceAccount present",
-                len(sas) == 1 and name_of(sas[0]) == sa_name,
-                [name_of(doc) for doc in sas],
+                len(sas) == 1,
+                [name_of(doc) for doc in overlay if kind_of(doc) == "ServiceAccount"],
             )
             if sas:
                 check(
@@ -1449,6 +1453,7 @@ v knative-flagger "$FULL_PLATFORM" svc-knative-canary svc-knative-canary test-ap
 v knative-service-account "$FULL_PLATFORM" svc-knative-sa svc-knative-sa test-app-full svc_knative_sa 0 0 0 0 0 0 0 off 1 RollingUpdate 1 0 "" "configmaps,pods" "get,list,watch"
 v knative-service-account-cluster "$FULL_PLATFORM" svc-knative-sa-cluster svc-knative-sa-cluster test-app-full svc_knative_sa_cluster 0 0 0 0 0 0 0 off 1 RollingUpdate 1 1 "" "pods" "get"
 v knative-kafka-source-sa "$FULL_PLATFORM" svc-knative-src-sa svc-knative-src-sa test-app-full svc_knative_src_sa 0 0 1 1 0 0 0 off 1 RollingUpdate 1 0 "" "configmaps" "get,list"
+v knative-service-account-explicit "$FULL_PLATFORM" svc-knative-sa-explicit svc-knative-sa-explicit test-app-full svc_knative_sa_explicit 0 0 0 0 0 0 0 off 1 RollingUpdate 1 0 "" "configmaps" "get,list,watch" "" "explicit-sa"
 
 # Deployment x optional infrastructure, including PDB on/off and Recreate.
 v deploy-pdb-on "$FULL_PLATFORM" svc-deploy-pdb svc-deploy-pdb test-app-full svc_deploy_pdb 0 0 0 0 1 0 0 on
