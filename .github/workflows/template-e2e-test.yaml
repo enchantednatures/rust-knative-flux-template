@@ -741,7 +741,11 @@ jobs:
           ' "${GENERATED_DIR}/deploy/base/helmrelease.yaml"
 
           VALUES_FILE=$(mktemp)
-          yq eval '.spec.values' "${GENERATED_DIR}/deploy/base/helmrelease.yaml" > "${VALUES_FILE}"
+          # Use the Kind app-overlay values (not raw base values): the overlay
+          # clears chart-claimed ObjectBuckets, wires the local RustFS envFrom,
+          # and applies the other local fallbacks that make local-up work.
+          kubectl kustomize "${GENERATED_DIR}/deploy/dev/app-overlay" \
+            | yq eval 'select(.kind == "HelmRelease") | .spec.values' - > "${VALUES_FILE}"
 
           mkdir -p "${GENERATED_DIR}/manifests-built"
 
