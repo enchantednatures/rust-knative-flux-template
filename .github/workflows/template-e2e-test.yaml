@@ -1196,8 +1196,8 @@ jobs:
             echo "Checking KEDA + Knative Kafka autoscaler..."
             kubectl wait --for=condition=available \
               deployment/keda-operator \
-              deployment/keda-operator-metrics-apiserver \
-              deployment/keda-admission-webhooks \
+              deployment/keda-metrics-apiserver \
+              deployment/keda-admission \
               -n keda --timeout=120s \
               || { echo "❌ KEDA not ready"; kubectl -n keda get pods; exit 1; }
             FLAG=$(kubectl -n knative-eventing get configmap config-kafka-features \

@@ -28,9 +28,9 @@ spec:
       namespace: keda
     - apiVersion: apps/v1
       kind: Deployment
-      name: keda-operator-metrics-apiserver
+      name: keda-metrics-apiserver
       namespace: keda
     - apiVersion: apps/v1
       kind: Deployment
-      name: keda-admission-webhooks
+      name: keda-admission
       namespace: keda

@@ -56,7 +56,7 @@ for crd in scaledobjects.keda.sh scaledjobs.keda.sh triggerauthentications.keda.
 done
 
 echo -e "${YELLOW}→${NC} Waiting for the KEDA deployments..."
-for deployment in keda-operator keda-operator-metrics-apiserver keda-admission-webhooks; do
+for deployment in keda-operator keda-metrics-apiserver keda-admission; do
   if ! kubectl wait --for=condition=Available \
     "deployment/${deployment}" -n keda --timeout=5m; then
     echo -e "${RED}✗ Error: ${deployment} failed to become available${NC}"

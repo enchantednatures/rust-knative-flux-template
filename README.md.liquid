@@ -97,7 +97,7 @@ A production-ready Rust microservice for {% if workload_type == "Deployment" %}l
 | PostgreSQL or MySQL (external) | 14+/8+ | Gravitino metastore and Iceberg JDBC catalog databases |
 | Rook/Ceph bucket provisioner or S3 bucket | - | Gravitino Iceberg warehouse (`objectBuckets`) |
 {%- if feature_keda and event_source_kafka and workload_type == "Knative" %}
-| KEDA | 2.21.2 (Flux installs it) | Kafka consumer autoscaling |
+| KEDA | 2.21.2 (Flux-managed) | Kafka consumer autoscaling |
 {%- endif %}
 | kustomize | 5.4+ | overlay rendering |
 | Flux CLI | 2.3+ | {% if env_dev or env_local or env_staging or env_prod %}`make bootstrap` / `make deploy` (real clusters){% else %}Flux bootstrapping on a real cluster (see `docs/ENVIRONMENTS.md`){% endif %} |
