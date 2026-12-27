@@ -1330,8 +1330,8 @@ GitHub event (workflow_dispatch / pull_request / /oc comment)
   `--service-account-verbs`). The generated `deploy/base/rbac.yaml` uses
   `<service>-sa` names; namespaced Role/RoleBinding by default, ClusterRole only
   when explicitly requested. The HelmRelease attaches the ServiceAccount to the
-  chart-rendered workload with a Flux post-renderer because ksvc chart 2.0.0
-  has no per-service `serviceAccountName` value. Per-environment overlays patch
+  chart-rendered workload with a Flux post-renderer (ksvc 2.2.0 also exposes a
+  native `services.<key>.serviceAccountName` value). Per-environment overlays patch
   explicit `metadata.namespace` on namespaced RBAC objects so they keep their
   namespace without a global overlay transformer, and direct `cargo generate`
   invocation must enforce the same documented least-privilege validation as the
@@ -1362,6 +1362,12 @@ GitHub event (workflow_dispatch / pull_request / /oc comment)
   `docs/KYVERNO_GUARDRAILS.md` covers the policies and the Audit vs Deny
   trade-off; the template render scenario `kyverno-guardrails` asserts the
   HelmRelease values and their absence when the feature is off.
+- ksvc-recreate-native: Bumped the pinned `ksvc` chart to 2.2.0 and removed the
+  Recreate Deployment strategy HelmRelease post-renderer from both the root and
+  service templates. `workload_strategy_type = "Recreate"` now renders natively
+  with `workload.strategy.type: Recreate`; Knative + Recreate and Recreate +
+  non-default `maxUnavailable`/`maxSurge` fail chart validation. Docs and CI
+  render assertions cover the native strategy.
 - chart-service-account-name: Added the `services.<key>.serviceAccountName`
   value to the local wrapper chart (`deploy/chart/templates/common.yaml`). It
   injects `spec.template.spec.serviceAccountName` into the rendered Knative

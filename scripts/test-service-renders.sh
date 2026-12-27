@@ -758,26 +758,17 @@ def main():
                     body = patch.get("patch")
                     if target.get("kind") == "Deployment" and isinstance(body, str) and "/spec/strategy" in body:
                         strategy_patch = patch
-            if args.strategy == "Recreate":
-                check(
-                    f"{prefix} Recreate postRenderer target",
-                    bool(strategy_patch) and (strategy_patch.get("target") or {}).get("name") == args.svc,
-                    strategy_patch,
-                )
-                body = (strategy_patch or {}).get("patch")
-                check(
-                    f"{prefix} Recreate postRenderer replaces strategy",
-                    isinstance(body, str)
-                    and "/spec/strategy" in body
-                    and "type: Recreate" in body,
-                    body,
-                )
-            else:
-                check(
-                    f"{prefix} no Deployment strategy postRenderer",
-                    strategy_patch is None,
-                    strategy_patch,
-                )
+            strategy_values = ((app.get("workload") or {}).get("strategy") or {})
+            check(
+                f"{prefix} values strategy type",
+                strategy_values.get("type") == args.strategy,
+                strategy_values,
+            )
+            check(
+                f"{prefix} no Deployment strategy postRenderer",
+                strategy_patch is None,
+                strategy_patch,
+            )
 
             if deployments:
                 workload = deployments[0]
@@ -1018,8 +1009,6 @@ def main():
                     not any((entry.get("valueFrom") or {}).get("fieldRef") for entry in post_dlq_env.values()),
                     post_dlq_env,
                 )
-        elif args.kind == "deployment" and args.strategy == "Recreate":
-            check(f"{prefix} no kafka.sources values", not sources)
         else:
             check(f"{prefix} no kafka.sources values", not sources)
             check(f"{prefix} no postRenderers", not post_renderers)
