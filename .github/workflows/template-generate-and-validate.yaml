@@ -2313,7 +2313,7 @@ jobs:
           require_value "split KafkaSource topic" "incoming-events" \
             "$(yq 'select(.kind == "KafkaSource" and .metadata.name == "marrakesh-incoming-events-kafka-source") | .spec.topics[0]' /tmp/strimzi-base.yaml | head -1)"
           require_value "split KafkaSource does not consume publish topic" "" \
-            "$(yq 'select(.kind == "KafkaSource") | select((.spec.topics // []) | index("outgoing-events")) | .metadata.name' /tmp/strimzi-base.yaml | head -1)"
+            "$(yq 'select(.kind == "KafkaSource") | select(.spec.topics | contains(["outgoing-events"])) | .metadata.name' /tmp/strimzi-base.yaml | head -1)"
           require_value "split Trigger consumes source topic" "marrakesh-incoming-events-trigger" \
             "$(yq 'select(.kind == "Trigger" and .metadata.name == "marrakesh-incoming-events-trigger") | .metadata.name' /tmp/strimzi-base.yaml | head -1)"
           require_value "split no Trigger for publish topic" "" \

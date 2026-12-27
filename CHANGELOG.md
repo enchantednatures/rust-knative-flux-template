@@ -8,6 +8,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Separate Kafka source and publish topics (#265): `kafka_source_topic` controls
+  the Knative `KafkaSource` consumer path and `kafka_publish_topic` controls the
+  event publisher; both fall back to the existing `kafka_topic` value so
+  existing generated projects and snapshots keep working. Prompts, config
+  templates, overlays, and generated docs call out which value controls each
+  path, and the service sub-template plus `scripts/add-service.sh`
+  (`--kafka-publish-topic` / `KAFKA_PUBLISH_TOPIC`) support the split for added
+  services. Managed Kafka projects now emit `kafka.topics` for the publisher
+  through the pinned `ksvc` 2.3.0 chart (managed-user Write/Describe ACLs and
+  topic CRs), while `kafka.sources` remains consumer-only. Distinct topics keep
+  a service from consuming its own published events. Render tests cover both
+  the legacy shared-topic fallback and a split-topic managed cluster, and the
+  service render matrix covers split source/publish topics for added services.
+
 ### Changed
 
 - Adopted native `ksvc` 2.1.0 `services.<key>.serviceAccountName` rendering.
