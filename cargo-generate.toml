@@ -322,7 +322,8 @@ ignore = [
 ]
 
 [conditional.'event_source_kafka'.placeholders]
-kafka_topic = { prompt = "Kafka topic name", type = "string", default = "events" }
+kafka_topic = { prompt = "Shared Kafka topic name (fallback when source/publish overrides are empty)", type = "string", default = "events" }
+kafka_source_topic = { prompt = "Kafka topic consumed by the Knative KafkaSource (empty = kafka_topic)", type = "string", default = "" }
 kafka_consumer_group = { prompt = "Kafka consumer group", type = "string", default = "events-consumers" }
 kafka_managed_cluster = { prompt = "Self-deploy a chart-managed Kafka cluster and Kafka Broker (requires the operator for the chosen provider; Kind local-up falls back to the local broker)?", type = "bool", default = false }
 kafka_managed_provider = { prompt = "Managed Kafka provider (redpanda or strimzi)", type = "string", default = "redpanda" }
@@ -503,7 +504,8 @@ ignore = [
 
 [conditional.'feature_kafka'.placeholders]
 kafka_broker_url = { prompt = "Kafka broker URL (e.g., kafka.kafka.svc.cluster.local:9092)", type = "string", default = "kafka.kafka.svc.cluster.local:9092" }
-kafka_topic = { prompt = "Kafka topic name for event publishing", type = "string", default = "events" }
+kafka_topic = { prompt = "Shared Kafka topic name (fallback when kafka_publish_topic is empty)", type = "string", default = "events" }
+kafka_publish_topic = { prompt = "Kafka topic used by the event publisher (empty = kafka_topic)", type = "string", default = "" }
 kafka_event_name = { prompt = "CloudEvents event name (e.g., com.example.service.event.published)", type = "string", default = "com.example.service.event.published" }
 
 [conditional.'!feature_kafka']

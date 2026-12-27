@@ -1969,6 +1969,10 @@ jobs:
             "$(yq 'select(.kind == "Redpanda") | .metadata.name' /tmp/managed-render.yaml | head -1)"
           require_value "managed Topic CR" "events" \
             "$(yq 'select(.kind == "Topic") | .metadata.name' /tmp/managed-render.yaml | head -1)"
+          require_value "managed fallback publish topic" "events" \
+            "$(yq 'select(.kind == "HelmRelease") | .spec.values.kafka.topics.events.topic' /tmp/managed-dev.yaml)"
+          require_value "managed shared topic count" "1" \
+            "$(yq eval-all 'select(.kind == "Topic") | .metadata.name' /tmp/managed-render.yaml | grep -vc '^---$')"
           require_value "Kafka Broker CR" "marrakesh-kafka-broker" \
             "$(yq 'select(.kind == "Broker") | .metadata.name' /tmp/managed-render.yaml | head -1)"
           require_value "Kafka Trigger CR" "marrakesh-events-trigger" \
@@ -2212,6 +2216,8 @@ jobs:
           image_registry = "ghcr.io"
           use_default_scaling = true
           kafka_topic = "events"
+          kafka_source_topic = "incoming-events"
+          kafka_publish_topic = "outgoing-events"
           kafka_consumer_group = "marrakesh-consumers"
           kafka_bootstrap_servers_staging = "kafka.staging.svc.cluster.local:9092"
           kafka_bootstrap_servers_prod = "kafka.prod.svc.cluster.local:9092"
@@ -2283,6 +2289,49 @@ jobs:
             "$(yq 'select(.kind == "Kafka") | .spec.kafka.config["auto.create.topics.enable"]' /tmp/strimzi-base.yaml | head -1)"
           require_value "Strimzi notify topic kind" "marrakesh-notify-put" \
             "$(yq 'select(.kind == "KafkaTopic") | .metadata.name' /tmp/strimzi-base.yaml | grep -m1 '^marrakesh-notify-put$')"
+
+          # Separate source/publish topics: the publisher config uses the
+          # publish topic, kafka.sources consumes only the source topic, and
+          # kafka.topics declares the publish topic for chart-managed creation
+          # and managed-user Write ACLs.
+          require_value "split publisher config topic" 'topic = "outgoing-events"' \
+            "$(grep -m1 '^topic = ' config/default.toml)"
+          require_value "split HelmRelease source topic" "incoming-events" \
+            "$(yq '.spec.values.kafka.sources."incoming-events".topic' deploy/base/helmrelease.yaml)"
+          require_value "split HelmRelease publish topic" "outgoing-events" \
+            "$(yq '.spec.values.kafka.topics."outgoing-events".topic' deploy/base/helmrelease.yaml)"
+          if [[ -n "$(yq '.spec.values.kafka.sources."outgoing-events" // ""' deploy/base/helmrelease.yaml)" ]]; then
+            echo "FAIL: publish topic was also declared as a KafkaSource"
+            exit 1
+          fi
+          require_value "split source KafkaTopic" "incoming-events" \
+            "$(yq 'select(.kind == "KafkaTopic" and .metadata.name == "incoming-events") | .metadata.name' /tmp/strimzi-base.yaml | head -1)"
+          require_value "split publish KafkaTopic" "outgoing-events" \
+            "$(yq 'select(.kind == "KafkaTopic" and .metadata.name == "outgoing-events") | .metadata.name' /tmp/strimzi-base.yaml | head -1)"
+          require_value "split KafkaSource name" "marrakesh-incoming-events-kafka-source" \
+            "$(yq 'select(.kind == "KafkaSource" and .metadata.name == "marrakesh-incoming-events-kafka-source") | .metadata.name' /tmp/strimzi-base.yaml | head -1)"
+          require_value "split KafkaSource topic" "incoming-events" \
+            "$(yq 'select(.kind == "KafkaSource" and .metadata.name == "marrakesh-incoming-events-kafka-source") | .spec.topics[0]' /tmp/strimzi-base.yaml | head -1)"
+          require_value "split KafkaSource does not consume publish topic" "" \
+            "$(yq 'select(.kind == "KafkaSource") | select((.spec.topics // []) | index("outgoing-events")) | .metadata.name' /tmp/strimzi-base.yaml | head -1)"
+          require_value "split Trigger consumes source topic" "marrakesh-incoming-events-trigger" \
+            "$(yq 'select(.kind == "Trigger" and .metadata.name == "marrakesh-incoming-events-trigger") | .metadata.name' /tmp/strimzi-base.yaml | head -1)"
+          require_value "split no Trigger for publish topic" "" \
+            "$(yq 'select(.kind == "Trigger" and .metadata.name == "marrakesh-outgoing-events-trigger") | .metadata.name' /tmp/strimzi-base.yaml | head -1)"
+          # Publish topics are declared in kafka.topics; the chart renders the
+          # Topic/KafkaTopic CRs and grants Write/Describe ACLs to the managed
+          # SCRAM user when auth.type=scram (the generated cluster is auth:none).
+          grep -q -- '--topic incoming-events' deploy/dev/infrastructure/kafka.yaml \
+            || { echo "FAIL: local dev Kafka init missing source topic"; exit 1; }
+          grep -q -- '--topic outgoing-events' deploy/dev/infrastructure/kafka.yaml \
+            || { echo "FAIL: local dev Kafka init missing publish topic"; exit 1; }
+          kubectl kustomize deploy/dev/app-overlay > /tmp/strimzi-app-overlay.yaml
+          require_value "split Kind fallback drops kafka.topics" "false" \
+            "$(yq 'select(.kind == "HelmRelease") | .spec.values.kafka | has("topics")' /tmp/strimzi-app-overlay.yaml)"
+          require_value "split Kind fallback source bootstrap" "kafka.kafka.svc.cluster.local:9092" \
+            "$(yq 'select(.kind == "HelmRelease") | .spec.values.kafka.sources."incoming-events".bootstrapServers[0]' /tmp/strimzi-app-overlay.yaml)"
+          require_value "split Kind fallback source sink" "app" \
+            "$(yq 'select(.kind == "HelmRelease") | .spec.values.kafka.sources."incoming-events".sink' /tmp/strimzi-app-overlay.yaml)"
 
           # Simulate Flux's postRenderer so the partition patches are asserted
           # against the rendered KafkaTopic CRs, not just the values.

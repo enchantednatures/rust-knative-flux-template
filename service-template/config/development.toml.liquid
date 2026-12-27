@@ -1,4 +1,6 @@
 # Development environment configuration.
+{% assign kafka_publish_topic_effective = kafka_publish_topic | default: "" %}
+{% if kafka_publish_topic_effective == "" %}{% assign kafka_publish_topic_effective = kafka_topic %}{% endif %}
 
 [telemetry]
 service_name = "{{ service_slug }}-dev"
@@ -16,7 +18,7 @@ region = "us-east-1"
 {% if kafka_publish %}
 [kafka]
 broker_url = "{{ kafka_bootstrap_servers }}"
-topic = "{{ kafka_topic }}"
+topic = "{{ kafka_publish_topic_effective }}"
 timeout_ms = 5000
 {% endif %}
 

@@ -1,3 +1,6 @@
+{% assign kafka_source_topic_effective = kafka_source_topic | default: "" %}
+{% if kafka_source_topic_effective == "" %}{% assign kafka_source_topic_effective = kafka_topic %}{% endif %}
+{% assign kafka_source_key = kafka_source_topic_effective | downcase | replace: ".", "-" | replace: "_", "-" %}
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 
@@ -137,21 +140,21 @@ patches:
       # External Kafka only: managed mode derives the bootstrap from the
       # chart-managed cluster and rejects an explicit value.
       - op: replace
-        path: /spec/values/kafka/sources/{{ kafka_topic }}/bootstrapServers
+        path: /spec/values/kafka/sources/{{ kafka_source_key }}/bootstrapServers
         value:
           - "{{ kafka_bootstrap_servers_prod }}"
       {% endif %}
       - op: replace
-        path: /spec/values/kafka/sources/{{ kafka_topic }}/consumers
+        path: /spec/values/kafka/sources/{{ kafka_source_key }}/consumers
         value: 10
       - op: replace
-        path: /spec/values/kafka/sources/{{ kafka_topic }}/initialOffset
+        path: /spec/values/kafka/sources/{{ kafka_source_key }}/initialOffset
         value: latest
       - op: replace
-        path: /spec/values/kafka/sources/{{ kafka_topic }}/delivery/retry
+        path: /spec/values/kafka/sources/{{ kafka_source_key }}/delivery/retry
         value: 10
       - op: replace
-        path: /spec/values/kafka/sources/{{ kafka_topic }}/delivery/backoffDelay
+        path: /spec/values/kafka/sources/{{ kafka_source_key }}/delivery/backoffDelay
         value: "PT2S"
       {% endif %}
 

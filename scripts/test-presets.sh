@@ -408,6 +408,8 @@ values.update({
     "flagger_load_test_path": "/health/live",
     "flagger_load_test_smoke_timeout": "1m",
     "flagger_load_test_timeout": "5m",
+    "kafka_source_topic": "",
+    "kafka_publish_topic": "",
     "kafka_consumer_group": "example-app-consumers",
     "kafka_bootstrap_servers_staging": "kafka.staging.svc.cluster.local:9092",
     "kafka_bootstrap_servers_prod": "kafka.prod.svc.cluster.local:9092",

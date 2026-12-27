@@ -90,6 +90,9 @@ endif
 ifneq ($(strip $(KAFKA_TOPIC)),)
 ADD_SERVICE_ARGS += --kafka-topic '$(strip $(KAFKA_TOPIC))'
 endif
+ifneq ($(strip $(KAFKA_PUBLISH_TOPIC)),)
+ADD_SERVICE_ARGS += --kafka-publish-topic '$(strip $(KAFKA_PUBLISH_TOPIC))'
+endif
 ADD_SERVICE_CONSUMER_GROUP := $(CONSUMER_GROUP)
 ifeq ($(strip $(ADD_SERVICE_CONSUMER_GROUP)),)
 ifneq ($(filter command line environment,$(origin KAFKA_CONSUMER_GROUP)),)
@@ -341,7 +344,7 @@ dev-send-event: ## Send a test CloudEvent to the service
 add-service: ## Add a service (usage: make add-service NAME=<slug> [WORKLOAD=knative|deployment] ...)
 	@if [ -z '$(NAME)' ]; then \
 		echo "${RED}Error: NAME is required${NC}"; \
-		echo "Usage: make add-service NAME=<slug> [WORKLOAD=knative|deployment] [WORKLOAD_STRATEGY=RollingUpdate|Recreate] [PDB=1|0] [REPLICAS=n] [DISABLE_PDB=1] [REDIS=1|0] [POSTGRES=1|0] [S3=1|0] [KAFKA_PUBLISH=1|0] [KAFKA_SOURCE=1|0] [ENABLE_FLAGGER=1|0] [ENABLE_SERVICE_ACCOUNT=1|0] [SERVICE_ACCOUNT=name] [SERVICE_ACCOUNT_CLUSTER_WIDE=1|0] [SERVICE_ACCOUNT_API_GROUP=group] [SERVICE_ACCOUNT_RESOURCES=csv] [SERVICE_ACCOUNT_VERBS=csv] [KAFKA_BROKER_URL=host:port] [KAFKA_TOPIC=name] [CONSUMER_GROUP=name] [KAFKA_SOURCE_TOPIC=name] [DRY_RUN=1] [FORCE=1] [ARGS='...']"; \
+		echo "Usage: make add-service NAME=<slug> [WORKLOAD=knative|deployment] [WORKLOAD_STRATEGY=RollingUpdate|Recreate] [PDB=1|0] [REPLICAS=n] [DISABLE_PDB=1] [REDIS=1|0] [POSTGRES=1|0] [S3=1|0] [KAFKA_PUBLISH=1|0] [KAFKA_SOURCE=1|0] [ENABLE_FLAGGER=1|0] [ENABLE_SERVICE_ACCOUNT=1|0] [SERVICE_ACCOUNT=name] [SERVICE_ACCOUNT_CLUSTER_WIDE=1|0] [SERVICE_ACCOUNT_API_GROUP=group] [SERVICE_ACCOUNT_RESOURCES=csv] [SERVICE_ACCOUNT_VERBS=csv] [KAFKA_BROKER_URL=host:port] [KAFKA_TOPIC=name] [KAFKA_PUBLISH_TOPIC=name] [CONSUMER_GROUP=name] [KAFKA_SOURCE_TOPIC=name] [DRY_RUN=1] [FORCE=1] [ARGS='...']"; \
 		exit 2; \
 	fi
 	@if [ ! -f scripts/add-service.sh ]; then \

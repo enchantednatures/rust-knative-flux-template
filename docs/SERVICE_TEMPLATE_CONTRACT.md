@@ -5,7 +5,7 @@
 > `docs/SERVICE_TEMPLATE.md`; this file fixes the deploy-side contract that both
 > the first service and every added service must follow.
 
-The template consumes the pinned `ksvc` chart (`ksvc` **2.2.0**, OCI
+The template consumes the pinned `ksvc` chart (`ksvc` **2.3.0**, OCI
 `oci://ghcr.io/enchantednatures/charts`) through `deploy/chart`. Do not edit the
 chart repository and do not downgrade the pin.
 
@@ -18,7 +18,7 @@ deploy/
 ├── base/                       # first-service HelmRelease
 ├── overlays/{dev,staging,prod} # first-service per-env values/patches
 ├── components/                 # shared cluster-wide app infra (postgres, flagger)
-├── chart/                      # local wrapper chart -> ksvc 2.2.0
+├── chart/                      # local wrapper chart -> ksvc 2.3.0
 ├── dev/app-overlay/            # Kind-only adjustments
 └── flux/                       # Flux Kustomizations + image automation
 ```
@@ -74,7 +74,7 @@ Rules:
 ## 3. HelmRelease naming and values
 
 Each service is one HelmRelease rendering the same local `deploy/chart` (ksvc
-2.2.0). The release object and the rendered Knative/Deployment name are tied
+2.3.0). The release object and the rendered Knative/Deployment name are tied
 together:
 
 ```yaml
@@ -200,7 +200,7 @@ Marker contract (in each service HelmRelease):
   Flux track an image that may never exist when the repository name differs
   from the project slug.
 
-## 7. Chart 2.2.0 constraints that shape the contract
+## 7. Chart 2.3.0 constraints that shape the contract
 
 - `workload.type: Knative` renders a Knative Service; `workload.type: Deployment`
   renders `apps/v1 Deployment` + core `v1 Service` + optional
@@ -209,7 +209,7 @@ Marker contract (in each service HelmRelease):
   Recreate` renders natively via `workload.strategy.type: Recreate`, and is
   Deployment-only (the chart rejects Knative + Recreate and Recreate combined
   with non-default `maxUnavailable`/`maxSurge` values).
-- `services.<key>.serviceAccountName` is a native `ksvc` 2.2.0 value supported
+- `services.<key>.serviceAccountName` is a native `ksvc` 2.3.0 value supported
   for both workload types. The chart validates it as a Kubernetes DNS-1123
   subdomain, renders `spec.template.spec.serviceAccountName` on the workload pod
   template when non-empty, and leaves the field unset for empty/unset values
@@ -226,6 +226,13 @@ Marker contract (in each service HelmRelease):
   `MetricTemplate`).
 - `kafka.sources.*.sink` must reference a Knative service; the chart fails
   closed for a Deployment sink.
+- Kafka source and publish paths are independent: `kafka_source_topic` keys
+  `kafka.sources` / the `KafkaSource` and `kafka_publish_topic` feeds the
+  publisher configuration; both fall back to `kafka_topic`. The root managed
+  cluster emits `kafka.topics` for the publish topic (ksvc >= 2.3.0), while an
+  added service reuses the project broker through `kafka.sources` and does not
+  provision its own cluster. Distinct topics keep a service from consuming its
+  own published events.
 - The template uses the `pingsources` addition when `feature_cron` is enabled.
 
 ## 8. Verification for a composed project
@@ -247,7 +254,7 @@ kubectl kustomize deploy/overlays/prod
 # First-service chart resolves the pin. Run this in the generated project:
 # in the template source, deploy/chart/Chart.yaml is still Liquid and cannot
 # be parsed by Helm before generation.
-helm dependency build deploy/chart          # resolves ksvc 2.2.0
+helm dependency build deploy/chart          # resolves ksvc 2.3.0
 
 # Kind overlay keeps working with a service that has no objectBuckets.
 {% if env_local %}
@@ -268,8 +275,9 @@ since Flux/Kustomize pruning can delete or overwrite a colliding resource:
 
 - Resolve the planned resource names from the effective options, applying the
   pinned chart's 63-character truncation: `<slug>` (and chart-rendered
-  resources), the Kafka topic and KafkaSource/DLQ/Trigger names when Kafka is
-  enabled, and `<project>-<slug>` / `<project>-<slug>-release` Flux image
+  resources), the effective Kafka publish/source topics and
+  KafkaSource/DLQ/Trigger names when Kafka is enabled, and `<project>-<slug>` /
+  `<project>-<slug>-release` Flux image
   resources when image updates are enabled.
 - Scan existing manifests under `deploy/` and `services/*/deploy/` (excluding
   Helm chart sources/templates, `*.example` files, and `*.sops.yaml` encrypted

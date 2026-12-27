@@ -1,3 +1,12 @@
+{% assign kafka_source_topic_effective = kafka_source_topic | default: "" %}
+{% if kafka_source_topic_effective == "" %}{% assign kafka_source_topic_effective = kafka_topic %}{% endif %}
+{% assign kafka_source_key = kafka_source_topic_effective | downcase | replace: ".", "-" | replace: "_", "-" %}
+{% assign kafka_publish_topic_effective = kafka_publish_topic | default: "" %}
+{% if kafka_publish_topic_effective == "" %}{% assign kafka_publish_topic_effective = kafka_topic %}{% endif %}
+{% assign kafka_publish_key = kafka_publish_topic_effective | downcase | replace: ".", "-" | replace: "_", "-" %}
+{% assign kafka_dlq_name = project_name | replace: "_", "-" | append: "-" | append: kafka_source_key | append: "-dlq" | slice: 0, 63 %}
+{% assign kafka_dlq_last = kafka_dlq_name | slice: -1, 1 %}
+{% if kafka_dlq_last == "-" %}{% assign kafka_dlq_name = kafka_dlq_name | slice: 0, 62 %}{% endif %}
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
 metadata:
@@ -42,7 +51,7 @@ spec:
         patches:
           - target:
               kind: Service
-              name: "{{ project_name | replace: '_', '-' }}-{{ kafka_topic }}-dlq"
+              name: "{{ kafka_dlq_name }}"
             patch: |-
               - op: replace
                 path: /spec/template/spec/containers/0/env
@@ -578,7 +587,7 @@ spec:
           backoffPolicy: exponential
           backoffDelay: "PT1S"
       triggers:
-        {{ kafka_topic }}:
+        {{ kafka_source_key }}:
           subscriber: "app"
           delivery:
             retry: 5
@@ -611,10 +620,19 @@ spec:
         {% endif %}
         {% endfor %}
         {% endif %}
+      {% if feature_kafka %}
+      # Chart-managed publish topic(s). The managed user gets Write/Describe
+      # ACLs on this topic; the consumer source remains under sources.<key>.
+      # When publish and source topics match, the chart unions the ACLs on
+      # one topic; when they differ, the publisher never feeds the consumer.
+      topics:
+        {{ kafka_publish_key }}:
+          topic: "{{ kafka_publish_topic_effective }}"
+      {% endif %}
       {% endif %}
       sources:
-        {{ kafka_topic }}:
-          topic: "{{ kafka_topic }}"
+        {{ kafka_source_key }}:
+          topic: "{{ kafka_source_topic_effective }}"
           consumerGroup: "{{ kafka_consumer_group }}"
           {% if kafka_managed_cluster == false %}
           bootstrapServers:

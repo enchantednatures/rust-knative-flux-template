@@ -49,7 +49,9 @@
 #                                 (default: get,list,watch)
 #   --kafka-broker <host:port>    Override the detected broker for all envs
 #                                 (alias: --kafka-broker-url)
-#   --kafka-topic <name>          Kafka topic override (default: <slug>-events)
+#   --kafka-topic <name>          Shared Kafka topic fallback (default: <slug>-events)
+#   --kafka-publish-topic <name>  Topic used by the event publisher
+#                                 (default: the --kafka-topic value)
 #   --kafka-consumer-group <name> Kafka consumer group (default: <slug>-consumers)
 #   --kafka-source-topic <name>   Topic consumed by the Knative KafkaSource
 #                                 (default: the --kafka-topic value)
@@ -105,6 +107,7 @@ SERVICE_ACCOUNT_RESOURCES="configmaps"
 SERVICE_ACCOUNT_VERBS="get,list,watch"
 KAFKA_BROKER_OVERRIDE="${KAFKA_BROKER_URL:-}"
 KAFKA_TOPIC_OVERRIDE=""
+KAFKA_PUBLISH_TOPIC_OVERRIDE=""
 KAFKA_CONSUMER_GROUP_OVERRIDE=""
 KAFKA_SOURCE_TOPIC_OVERRIDE=""
 REPLICAS_OVERRIDE=""
@@ -290,6 +293,10 @@ while [[ $# -gt 0 ]]; do
 			need_value "$1" "${2:-}"; KAFKA_TOPIC_OVERRIDE="$REPLY"; shift 2 ;;
 		--kafka-topic=*)
 			KAFKA_TOPIC_OVERRIDE="${1#*=}"; shift ;;
+		--kafka-publish-topic)
+			need_value "$1" "${2:-}"; KAFKA_PUBLISH_TOPIC_OVERRIDE="$REPLY"; shift 2 ;;
+		--kafka-publish-topic=*)
+			KAFKA_PUBLISH_TOPIC_OVERRIDE="${1#*=}"; shift ;;
 		--kafka-consumer-group)
 			need_value "$1" "${2:-}"; KAFKA_CONSUMER_GROUP_OVERRIDE="$REPLY"; shift 2 ;;
 		--kafka-consumer-group=*)
@@ -1239,6 +1246,9 @@ validate_kafka_name() {
 if [[ -n "$KAFKA_TOPIC_OVERRIDE" ]]; then
 	validate_kafka_name "--kafka-topic" "$KAFKA_TOPIC_OVERRIDE" '^[A-Za-z0-9][A-Za-z0-9._-]*$'
 fi
+if [[ -n "$KAFKA_PUBLISH_TOPIC_OVERRIDE" ]]; then
+	validate_kafka_name "--kafka-publish-topic" "$KAFKA_PUBLISH_TOPIC_OVERRIDE" '^[A-Za-z0-9][A-Za-z0-9._-]*$'
+fi
 if [[ -n "$KAFKA_SOURCE_TOPIC_OVERRIDE" ]]; then
 	validate_kafka_name "--kafka-source-topic" "$KAFKA_SOURCE_TOPIC_OVERRIDE" '^[A-Za-z0-9][A-Za-z0-9._-]*$'
 fi
@@ -1551,6 +1561,7 @@ fi
 PDB_ENABLED=true
 [[ "$DISABLE_PDB" == 1 ]] && PDB_ENABLED=false
 KAFKA_TOPIC="${KAFKA_TOPIC_OVERRIDE:-${SLUG}-events}"
+KAFKA_PUBLISH_TOPIC="${KAFKA_PUBLISH_TOPIC_OVERRIDE:-$KAFKA_TOPIC}"
 KAFKA_CONSUMER_GROUP="${KAFKA_CONSUMER_GROUP_OVERRIDE:-${SLUG}-consumers}"
 KAFKA_SOURCE_TOPIC="${KAFKA_SOURCE_TOPIC_OVERRIDE:-$KAFKA_TOPIC}"
 
@@ -1563,14 +1574,20 @@ sanitize_kafka_key() {
 }
 
 kafka_topic_exists() {
-	local topic="$1" key
+	local topic="$1" key found=""
 	key="$(sanitize_kafka_key "$topic")"
-	[[ -n "$(yq_get "select(.kind == \"HelmRelease\") | .spec.values.kafka.sources.\"$key\"" "$BASE_HR")" ]]
+	found="$(yq_get "select(.kind == \"HelmRelease\") | .spec.values.kafka.sources.\"$key\"" "$BASE_HR")"
+	if [[ -z "$found" ]]; then
+		found="$(yq_get "select(.kind == \"HelmRelease\") | .spec.values.kafka.topics.\"$key\"" "$BASE_HR")"
+	fi
+	[[ -n "$found" ]]
 }
 
 EFFECTIVE_TOPICS=()
-if [[ "$KAFKA_PUBLISH" == true || "$DATAFLOW_MODE" == true ]]; then
+if [[ "$DATAFLOW_MODE" == true ]]; then
 	EFFECTIVE_TOPICS+=("$KAFKA_TOPIC")
+elif [[ "$KAFKA_PUBLISH" == true ]]; then
+	EFFECTIVE_TOPICS+=("$KAFKA_PUBLISH_TOPIC")
 fi
 if [[ "$KAFKA_SOURCE" == true ]]; then
 	_source_topic_seen=false
@@ -1640,14 +1657,23 @@ if [[ "$IMAGE_UPDATES" == true ]]; then
 	planned_add "${PROJECT_SLUG}-${SLUG}" "Flux ImageRepository/ImagePolicy" flux
 	planned_add "${PROJECT_SLUG}-${SLUG}-release" "Flux release ImagePolicy" flux
 fi
-if [[ "$KAFKA_PUBLISH" == true || "$KAFKA_SOURCE" == true ]]; then
+if [[ "$DATAFLOW_MODE" == true ]]; then
 	planned_add "$(chart_topic_name "$KAFKA_TOPIC")" "Kafka topic" app
+else
+	if [[ "$KAFKA_PUBLISH" == true ]]; then
+		planned_add "$(chart_topic_name "$KAFKA_PUBLISH_TOPIC")" "Kafka topic" app
+	fi
+	if [[ "$KAFKA_SOURCE" == true ]]; then
+		planned_add "$(chart_topic_name "$KAFKA_SOURCE_TOPIC")" "Kafka topic" app
+	fi
 fi
 if [[ "$KAFKA_SOURCE" == true && "$WORKLOAD_DEPLOYMENT" != true ]]; then
-	planned_add "$(chart_truncate "${SLUG}-${KAFKA_TOPIC}-kafka-source")" "KafkaSource" app
-	planned_add "$(chart_truncate "${SLUG}-${KAFKA_TOPIC}-dlq")" "KafkaSource DLQ Service" app
-	planned_add "$(chart_truncate "${SLUG}-${KAFKA_TOPIC}-trigger")" "Kafka Trigger" app
-	planned_add "$(chart_truncate "${SLUG}-${KAFKA_TOPIC}-trigger-dlq")" "Kafka Trigger DLQ Service" app
+	_kafka_source_key="$(sanitize_kafka_key "$KAFKA_SOURCE_TOPIC")"
+	planned_add "$(chart_truncate "${SLUG}-${_kafka_source_key}-kafka-source")" "KafkaSource" app
+	planned_add "$(chart_truncate "${SLUG}-${_kafka_source_key}-dlq")" "KafkaSource DLQ Service" app
+	planned_add "$(chart_truncate "${SLUG}-${_kafka_source_key}-trigger")" "Kafka Trigger" app
+	planned_add "$(chart_truncate "${SLUG}-${_kafka_source_key}-trigger-dlq")" "Kafka Trigger DLQ Service" app
+	unset _kafka_source_key
 fi
 
 planned_scope_matches() {
@@ -1849,6 +1875,7 @@ else
 	emit service_account_verbs "$SERVICE_ACCOUNT_VERBS" "config"
 	emit enable_image_updates "$IMAGE_UPDATES" "repo"
 	emit kafka_topic "$KAFKA_TOPIC" "$([[ -n "$KAFKA_TOPIC_OVERRIDE" ]] && echo cli || echo derived)"
+	emit kafka_publish_topic "$KAFKA_PUBLISH_TOPIC" "$([[ -n "$KAFKA_PUBLISH_TOPIC_OVERRIDE" ]] && echo cli || echo derived)"
 	emit kafka_consumer_group "$KAFKA_CONSUMER_GROUP" "$([[ -n "$KAFKA_CONSUMER_GROUP_OVERRIDE" ]] && echo cli || echo derived)"
 	emit kafka_source_topic "$KAFKA_SOURCE_TOPIC" "$([[ -n "$KAFKA_SOURCE_TOPIC_OVERRIDE" ]] && echo cli || echo derived)"
 	emit replicas "${REPLICAS_OVERRIDE:-<per-env defaults>}" "$([[ -n "$REPLICAS_OVERRIDE" ]] && echo cli || echo default)"
@@ -2083,6 +2110,7 @@ generate_and_register() {
 				toml_str kafka_bootstrap_servers_prod "${KAFKA_PROD:-kafka.prod.svc.cluster.local:9092}"
 			fi
 			toml_str kafka_topic "$KAFKA_TOPIC"
+			toml_str kafka_publish_topic "$KAFKA_PUBLISH_TOPIC"
 			toml_str kafka_consumer_group "$KAFKA_CONSUMER_GROUP"
 			toml_str kafka_source_topic "$KAFKA_SOURCE_TOPIC"
 			toml_str replicas "$REPLICAS_OVERRIDE"

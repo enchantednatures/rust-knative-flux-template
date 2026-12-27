@@ -1,6 +1,8 @@
 {% assign service_name = service_slug | replace: "_", "-" %}
-{% assign kafka_source_topic_effective = kafka_source_topic %}
+{% assign kafka_source_topic_effective = kafka_source_topic | default: "" %}
 {% if kafka_source_topic_effective == "" %}{% assign kafka_source_topic_effective = kafka_topic %}{% endif %}
+{% assign kafka_publish_topic_effective = kafka_publish_topic | default: "" %}
+{% if kafka_publish_topic_effective == "" %}{% assign kafka_publish_topic_effective = kafka_topic %}{% endif %}
 {% assign kafka_source_key = kafka_source_topic_effective | downcase | replace: ".", "-" | replace: "_", "-" %}
 {% assign kafka_dlq_name = service_name | append: "-" | append: kafka_source_key | append: "-dlq" | slice: 0, 63 %}
 {% assign kafka_dlq_last = kafka_dlq_name | slice: -1, 1 %}
@@ -60,12 +62,18 @@ cluster. Its migrations run at startup against that database.
 {%- endif %}
 {%- if kafka_publish %}
 
-Kafka publishing is enabled; events use the `{{ kafka_topic }}` topic.
+Kafka publishing is enabled; events use the `{{ kafka_publish_topic_effective }}` topic.
 {%- endif %}
 {%- if kafka_source %}
 
 Kafka consumption uses the `{{ kafka_source_topic_effective }}` topic in consumer
 group `{{ kafka_consumer_group }}`.
+{%- endif %}
+{%- if kafka_publish and kafka_source and kafka_publish_topic_effective != kafka_source_topic_effective %}
+
+Publishing (`{{ kafka_publish_topic_effective }}`) and consumption
+(`{{ kafka_source_topic_effective }}`) use separate topics, so this service does
+not consume its own published events.
 {%- endif %}
 
 ## Deploy unit
@@ -74,7 +82,7 @@ This service owns its complete deploy subtree under
 `services/{{ service_slug }}/deploy/`:
 
 - `base/` - one Flux `HelmRelease` for `{{ service_slug }}`, rendering the
-  project's local `deploy/chart` (pinned `ksvc` chart 2.2.0). The sourceRef is
+  project's local `deploy/chart` (pinned `ksvc` chart 2.3.0). The sourceRef is
   the platform `GitRepository` (`{{ project_slug }}` in `flux-system`).
 {%- if include_postgres %}
 - `base/database.yaml` - a CloudNativePG `Database` CR for `{{ db_name }}` on
@@ -142,7 +150,7 @@ Set `services.app.serviceAccountName` in the HelmRelease values to run under an
 existing Kubernetes ServiceAccount (both workload modes); omitting it keeps the
 default ServiceAccount. The chart does not create the ServiceAccount or RBAC.
 
-### Chart 2.2.0 limitations
+### Chart 2.3.0 limitations
 
 - No HorizontalPodAutoscaler is rendered for Deployment workloads.
 - Flagger canaries target Knative Services only; the chart fails closed for a

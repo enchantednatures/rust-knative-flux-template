@@ -1,3 +1,8 @@
+{% assign kafka_source_topic_effective = kafka_source_topic | default: "" %}
+{% if kafka_source_topic_effective == "" %}{% assign kafka_source_topic_effective = kafka_topic %}{% endif %}
+{% assign kafka_source_key = kafka_source_topic_effective | downcase | replace: ".", "-" | replace: "_", "-" %}
+{% assign kafka_publish_topic_effective = kafka_publish_topic | default: "" %}
+{% if kafka_publish_topic_effective == "" %}{% assign kafka_publish_topic_effective = kafka_topic %}{% endif %}
 # Kafka Event Source Integration
 
 This guide explains how to use Apache Kafka event sources with your Knative service.
@@ -26,8 +31,16 @@ This guide explains how to use Apache Kafka event sources with your Knative serv
 
 ## Configuration
 
-- **Topic**: `{{ kafka_topic }}`
+- **Source Topic (KafkaSource)**: `{{ kafka_source_topic_effective }}`
+{% if feature_kafka %}
+- **Publish Topic (event publisher)**: `{{ kafka_publish_topic_effective }}`
+{% endif %}
 - **Consumer Group**: `{{ kafka_consumer_group }}`
+- **Topic controls**: `kafka_source_topic` controls the consumer path (the
+  Knative `KafkaSource`), while `kafka_publish_topic` controls the publisher.
+  Both fall back to the shared `kafka_topic` when empty. Use distinct values to
+  keep the service from consuming its own published events; if they are the
+  same, route or filter consumed CloudEvents by `type`.
 {% if kafka_managed_cluster %}
 - **Managed Bootstrap Servers (derived)**: `{{ project_name | replace: '_', '-' }}-kafka.<namespace>.svc.cluster.local:9093`
 - **App publisher URL**: `{{ project_name | replace: '_', '-' }}-kafka:9093`
@@ -92,14 +105,17 @@ application namespace.
 
 - **{{ kafka_managed_provider }}** cluster `<project>-kafka` (1 replica, 10Gi on
   the `{{ kafka_storage_class }}` StorageClass, no TLS/SASL) plus the source
-  **Topic** (`{{ kafka_topic }}`). Set `kafka_storage_class` at generation time;
-  leave it empty to use the cluster's default StorageClass.
+  **Topic** (`{{ kafka_source_topic_effective }}`){% if feature_kafka %} and the
+  publish **Topic** (`{{ kafka_publish_topic_effective }}`, declared under
+  `kafka.topics` so the managed user gets `Write`/`Describe` ACLs){% endif %}.
+  Set `kafka_storage_class` at generation time; leave it empty to use the
+  cluster's default StorageClass.
 - **Knative Kafka Broker** `<project>-kafka-broker` with its ConfigMap
   `<project>-kafka-broker-config`.
-- **Trigger** `<project>-{{ kafka_topic }}-trigger` that routes Broker events to
+- **Trigger** `<project>-{{ kafka_source_key }}-trigger` that routes Broker events to
   the `app` Knative Service.
-- **KafkaSource** `<project>-{{ kafka_topic }}-kafka-source` that consumes the
-  topic and sinks to the Broker.
+- **KafkaSource** `<project>-{{ kafka_source_key }}-kafka-source` that consumes the
+  source topic and sinks to the Broker.
 
 The chart derives the bootstrap automatically. The KafkaSource and Broker
 config do not set `bootstrapServers`, and the KafkaSource does not set `sink` —
@@ -223,15 +239,15 @@ S3 event -> CephBucketNotification -> <topic>
 The chart renders the `CephBucketTopic`, `CephBucketNotification`, and
 `Topic`/`KafkaTopic` CR for every selected event. Notification topics are
 chart-owned and broker autocreation is disabled; the main
-`{{ kafka_topic }}` topic is chart-owned too. With the pinned `ksvc` 1.2.1,
-per-event partition counts are applied to those topic CRs by the HelmRelease
+`{{ kafka_source_topic_effective }}` topic is chart-owned too. Per-event
+partition counts are applied to those topic CRs by the HelmRelease
 postRenderer, and per-event `filter.keyFilters` restrict the S3 keys that
 notify.
 
 The HelmRelease adds one KafkaSource and one Trigger per event. Each Trigger
 filters on its KafkaSource's CloudEvent `source`, which Knative sets to
 `/apis/v1/namespaces/{{ target_namespace }}/kafkasources/<source>#<topic>`.
-Without the filter, the broker would deliver the main `{{ kafka_topic }}`
+Without the filter, the broker would deliver the main `{{ kafka_source_topic_effective }}`
 events to the app twice. Each source DLQ sets `env: []` because Knative >= 1.23
 rejects the chart's default `POD_NAME`/`POD_NAMESPACE` `fieldRef` entries; a
 disabled DLQ renders `dlq.enabled: false`.
@@ -259,11 +275,11 @@ and every `s3-events-<event>` source.
 ### Chart support
 
 Managed Kafka requires the ksvc chart that ships the `kafka.cluster`,
-`kafka.broker`, and `kafka.triggers` values (`ksvc >= 0.10.0`; the template
-pins `1.2.1`). The notification wiring requires `ksvc >= 1.2.1`. Per-event
-partition counts are applied to the chart-rendered `Topic`/`KafkaTopic` CRs by
-the HelmRelease postRenderer; a future `ksvc` release adds
-native per-topic partition values for the next release.
+`kafka.broker`, and `kafka.triggers` values (the template pins `ksvc` 2.3.0).
+The notification wiring requires `ksvc >= 1.2.1`, and chart-managed publish
+topics (`kafka.topics`) require `ksvc >= 2.3.0`. Per-event partition counts are
+applied to the chart-rendered `Topic`/`KafkaTopic` CRs by the HelmRelease
+postRenderer.
 {% endif %}
 
 ---
@@ -311,7 +327,7 @@ kubectl apply -f https://github.com/knative-extensions/eventing-kafka-broker/rel
 - **Namespace**: `kafka`
 - **Bootstrap servers**: `kafka.kafka.svc.cluster.local:9092`
 {% if event_source_kafka %}
-- **Topic**: `{{ kafka_topic }}`
+- **Topic**: `{{ kafka_source_topic_effective }}`
 {% endif %}
 - **Partitions**: 3
 - **Replication**: 1 (single node)
