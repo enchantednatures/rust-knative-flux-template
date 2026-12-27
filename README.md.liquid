@@ -309,7 +309,7 @@ Prerequisites are external PostgreSQL/MySQL schemas for Gravitino's metastore
 their credentials, and the `objectBuckets` entry `{{ gravitino_warehouse_bucket_ref }}`
 for the S3 warehouse. `cert-manager` is not required, and Knative is not
 required for Gravitino itself. `lakehouse.gravitino.iceberg.auth` / REST client
-auth is unsupported by the pinned Gravitino 2.0.0 chart wiring and is not
+auth is unsupported by the Gravitino 2.0.0 chart wiring and is not
 exposed.{% if env_local %} Local Kind disables Gravitino because it has no
 external JDBC stores; see `deploy/dev/app-overlay`.{% endif %}
 

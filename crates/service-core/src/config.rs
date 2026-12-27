@@ -235,11 +235,10 @@ impl Config {
     /// - APP__KAFKA__TOPIC=events
     /// - APP__KAFKA__EVENT_NAME=com.example.service.event.published
     /// - APP__POSTGRES__URL=postgres://user:password@host:5432/dbname
-    /// - APP__POSTGRES__DATABASE=my_service
-    {% if feature_gravitino %}/// - APP__LAKEHOUSE__REST_URI=http://<project>-gravitino.<ns>.svc.cluster.local:9001/iceberg
+    /// - APP__POSTGRES__DATABASE=my_service{% if feature_gravitino %}
+    /// - APP__LAKEHOUSE__REST_URI=http://<project>-gravitino.<ns>.svc.cluster.local:9001/iceberg
     /// - APP__LAKEHOUSE__CATALOG=lakehouse
-    /// - APP__LAKEHOUSE__WAREHOUSE=s3://<bucket>/<path>
-    {% endif %}
+    /// - APP__LAKEHOUSE__WAREHOUSE=s3://<bucket>/<path>{% endif %}
     #[allow(clippy::result_large_err)]
     pub fn load() -> Result<Self, figment::Error> {
         let env = std::env::var("APP_ENV").unwrap_or_else(|_| "development".into());
@@ -407,6 +406,32 @@ mod tests {
         let config = Config::default();
         assert_eq!(config.lakehouse.catalog, "{{ gravitino_catalog_name }}");
         assert!(config.lakehouse.rest_uri.ends_with("/iceberg"));
+    }
+
+    #[test]
+    #[allow(clippy::result_large_err)]
+    fn test_lakehouse_config_env_mapping() {
+        figment::Jail::expect_with(|jail| {
+            jail.set_env(
+                "APP__LAKEHOUSE__REST_URI",
+                "http://gravitino.default.svc:9001/iceberg",
+            );
+            jail.set_env("APP__LAKEHOUSE__CATALOG", "other_catalog");
+            jail.set_env("APP__LAKEHOUSE__WAREHOUSE", "s3://bucket/prefix");
+
+            let config: Config = Figment::new()
+                .merge(Serialized::defaults(Config::default()))
+                .merge(Env::prefixed("APP__").split("__"))
+                .extract()?;
+
+            assert_eq!(
+                config.lakehouse.rest_uri,
+                "http://gravitino.default.svc:9001/iceberg"
+            );
+            assert_eq!(config.lakehouse.catalog, "other_catalog");
+            assert_eq!(config.lakehouse.warehouse, "s3://bucket/prefix");
+            Ok(())
+        });
     }
 
     {% endif %}
