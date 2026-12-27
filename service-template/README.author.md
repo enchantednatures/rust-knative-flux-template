@@ -61,7 +61,7 @@ package. `db_name` must be a PostgreSQL-safe identifier (<= 63 bytes) and must n
 - `workload_deployment = false` (default) renders a Knative Service; `true` renders a
   plain Kubernetes Deployment.
 - `workload_strategy_type` selects `RollingUpdate` (default) or `Recreate` for a
-  Deployment; `ksvc` 2.2.0 renders `workload.strategy.type: Recreate` natively
+  Deployment; `ksvc` 2.3.0 renders `workload.strategy.type: Recreate` natively
   (Deployment-only, with no HelmRelease post-renderer). `scripts/add-service.sh`
   exposes it as `--workload-strategy` (or
   `make add-service NAME=<slug> WORKLOAD_STRATEGY=Recreate`).
@@ -97,7 +97,7 @@ package. `db_name` must be a PostgreSQL-safe identifier (<= 63 bytes) and must n
   `service_account_api_group`. The default is a namespaced `Role`/`RoleBinding`;
   `service_account_cluster_wide = true` explicitly opts into a
   `ClusterRole`/`ClusterRoleBinding`. The HelmRelease sets the native
-  `services.app.serviceAccountName` value to `<service>-sa`, which `ksvc` 2.2.0
+  `services.app.serviceAccountName` value to `<service>-sa`, which `ksvc` 2.3.0
   renders on both Knative Service and Deployment pod templates. When the option
   is off, `rbac.yaml` is pruned and the HelmRelease value is omitted. Direct
   `cargo generate` callers bypass `scripts/add-service.sh` validation, so they
@@ -156,7 +156,7 @@ image updates are enabled. No per-service `ImageUpdateAutomation` is rendered.
   cannot consume through a KafkaSource.
 - Deployment exposure follows the chart's `service.type` (ClusterIP by default;
   LoadBalancer/NodePort supported by the chart). No Knative URL/ingress is synthesized.
-- `services.app.serviceAccountName` is rendered natively by `ksvc` 2.2.0 for
+- `services.app.serviceAccountName` is rendered natively by `ksvc` 2.3.0 for
   both workload types; unset means the default ServiceAccount, and the chart
   does not create ServiceAccount/RBAC resources.
 

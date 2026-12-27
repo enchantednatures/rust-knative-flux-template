@@ -1386,7 +1386,7 @@ jobs:
           assert_eq "default Deployment ServiceAccount unset" "" \
             "$(yq 'select(.kind == "Deployment") | .spec.template.spec.serviceAccountName // ""' "$RENDERED" | head -1)"
 
-          # services.app.serviceAccountName is rendered natively by ksvc 2.2.0
+          # services.app.serviceAccountName is rendered natively by ksvc 2.3.0
           # into the Deployment pod spec (no HelmRelease postRenderer).
           yq eval -i '.spec.values.services.app.serviceAccountName = "custom-sa"' \
             deploy/base/helmrelease.yaml
@@ -1473,7 +1473,7 @@ jobs:
             "$(yq 'select(.kind == "HelmRelease") | .spec.values.services.app.podDisruptionBudget.enabled' /tmp/deployment-prod.yaml)"
 
           # Singleton Recreate + explicit PDB off, rendered natively from the
-          # ksvc 2.2.0 values (no HelmRelease postRenderer). Copy the Template
+          # ksvc 2.3.0 values (no HelmRelease postRenderer). Copy the Template
           # source because cargo-generate reads --path from the git index, not
           # the working tree.
           SINGLETON_TEMPLATE_SRC=$(mktemp -d)
@@ -1945,9 +1945,9 @@ jobs:
           helm lint deploy/chart -n marrakesh -f /tmp/managed-dev-values.yaml >/dev/null
           helm template marrakesh deploy/chart -n marrakesh -f /tmp/managed-dev-values.yaml > /tmp/managed-dev-render.yaml
 
-          # ksvc 1.2.1 uses a global partition count; the HelmRelease applies
-          # per-event values through its postRenderer. Simulate Flux's
-          # post-render step so the topic CRs are asserted as deployed.
+          # ksvc 2.3.0 renders kafka.topics and notification topics natively. Keep
+          # simulating Flux's post-render step so the topic CRs are asserted as
+          # deployed.
           mkdir -p /tmp/managed-postrender
           cp /tmp/managed-dev-render.yaml /tmp/managed-postrender/render.yaml
           yq '{"resources": ["render.yaml"], "patches": .spec.postRenderers[0].kustomize.patches}' \
@@ -1971,8 +1971,8 @@ jobs:
             "$(yq 'select(.kind == "Topic") | .metadata.name' /tmp/managed-render.yaml | head -1)"
           require_value "managed fallback publish topic" "events" \
             "$(yq 'select(.kind == "HelmRelease") | .spec.values.kafka.topics.events.topic' /tmp/managed-dev.yaml)"
-          require_value "managed shared topic count" "1" \
-            "$(yq eval-all 'select(.kind == "Topic") | .metadata.name' /tmp/managed-render.yaml | grep -vc '^---$')"
+          require_value "managed shared main topic count" "1" \
+            "$(yq eval-all 'select(.kind == "Topic" and .metadata.name == "events") | .metadata.name' /tmp/managed-render.yaml | grep -vc '^---$')"
           require_value "Kafka Broker CR" "marrakesh-kafka-broker" \
             "$(yq 'select(.kind == "Broker") | .metadata.name' /tmp/managed-render.yaml | head -1)"
           require_value "Kafka Trigger CR" "marrakesh-events-trigger" \
@@ -2001,7 +2001,7 @@ jobs:
             "$(yq 'select(.kind == "Redpanda") | .spec.clusterSpec.statefulset.podTemplate.spec.containers[] | select(.name == "sidecar") | .resources.limits.memory' /tmp/managed-render.yaml | head -1)"
           require_value "managed broker StorageClass" "ceph-block" \
             "$(yq 'select(.kind == "Redpanda") | .spec.clusterSpec.storage.persistentVolume.storageClass' /tmp/managed-render.yaml | head -1)"
-          # ksvc 2.2.0 rejects provider auto-create while chart-managed topics
+          # ksvc 2.3.0 rejects provider auto-create while chart-managed topics
           # are enabled, so no generated values may set this override.
           require_value "provider auto-create disabled" "false" \
             "$(yq 'select(.kind == "Redpanda") | .spec.clusterSpec.config.cluster.auto_create_topics_enabled // false' /tmp/managed-render.yaml | head -1)"
@@ -2903,7 +2903,7 @@ jobs:
           [ -z "$DEFAULT_SA" ] \
             || { echo "FAIL: default Knative Service ServiceAccount is '$DEFAULT_SA', expected unset"; exit 1; }
 
-          # services.app.serviceAccountName is rendered natively by ksvc 2.2.0
+          # services.app.serviceAccountName is rendered natively by ksvc 2.3.0
           # into the Knative Service pod template; the chart-generated DLQ
           # service is left unchanged.
           yq eval -i '.spec.values.services.app.serviceAccountName = "custom-sa"' \
