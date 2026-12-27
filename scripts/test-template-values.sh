@@ -247,6 +247,7 @@ project_author = "Template Values Test <test@example.com>"
 generation_profile = "default"
 workload_type = "Knative"
 feature_s3 = true
+feature_gravitino = false
 feature_postgres = false
 feature_kafka = true
 event_source_kafka = true

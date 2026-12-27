@@ -163,6 +163,16 @@ jobs:
             event_source_kafka: "false"
             feature_cron: "false"
             enable_image_updates: "false"
+          # Apache Gravitino lakehouse component (Experimental).
+          - scenario: gravitino-only
+            feature_s3: "false"
+            feature_kafka: "false"
+            feature_postgres: "false"
+            feature_flagger: "false"
+            feature_gravitino: "true"
+            event_source_kafka: "false"
+            feature_cron: "false"
+            enable_image_updates: "false"
           # Long-running Deployment workload. Knative-only features are set to
           # true on purpose to prove the generated output suppresses them.
           - scenario: long-running
@@ -304,6 +314,7 @@ jobs:
           cat >> "$TEMP_DIR/template-values.toml" <<TOML_FEATURES
           feature_redis = ${{ matrix.feature_redis || 'true' }}
           feature_s3 = ${{ matrix.feature_s3 }}
+          feature_gravitino = ${{ matrix.feature_gravitino || 'false' }}
           feature_kafka = ${{ matrix.feature_kafka }}
           feature_postgres = ${{ matrix.feature_postgres }}
           feature_flagger = ${{ matrix.feature_flagger }}
@@ -382,10 +393,54 @@ jobs:
           TOML_POSTGRES
           fi
 
-          # Ceph bucket StorageClass (prompted when feature_s3 OR
-          # feature_postgres is true). Emitted exactly once so the assembled
-          # values file never repeats the key when both features are on.
-          if [[ "${{ matrix.feature_s3 }}" == "true" || "${{ matrix.feature_postgres }}" == "true" ]]; then
+          # Gravitino values (prompted when feature_gravitino = true). The
+          # warehouse reuses the app-data objectBuckets entry; external JDBC
+          # stores are wired through Secret refs only.
+          if [[ "${{ matrix.feature_gravitino || 'false' }}" == "true" ]]; then
+            cat >> "$TEMP_DIR/template-values.toml" <<'TOML_GRAVITINO'
+          gravitino_image_repository = "apache/gravitino"
+          gravitino_image_tag = "2.0.0"
+          gravitino_image_pull_policy = "IfNotPresent"
+          gravitino_replicas = "1"
+          gravitino_port = "8090"
+          gravitino_iceberg_port = "9001"
+          gravitino_service_type = "ClusterIP"
+          gravitino_service_port = "8090"
+          gravitino_catalog_name = "lakehouse"
+          gravitino_pdb_enabled = false
+          gravitino_cpu_request = "250m"
+          gravitino_cpu_limit = "1"
+          gravitino_memory_request = "512Mi"
+          gravitino_memory_limit = "1Gi"
+          gravitino_metastore_jdbc_url = "jdbc:postgresql://postgresql.default.svc.cluster.local:5432/gravitino"
+          gravitino_metastore_user_secret_name = "gravitino-metastore"
+          gravitino_metastore_user_secret_key = "username"
+          gravitino_metastore_password_secret_name = "gravitino-metastore"
+          gravitino_metastore_password_secret_key = "password"
+          gravitino_iceberg_jdbc_url = "jdbc:postgresql://postgresql.default.svc.cluster.local:5432/gravitino_iceberg"
+          gravitino_iceberg_user_secret_name = "gravitino-iceberg"
+          gravitino_iceberg_user_secret_key = "username"
+          gravitino_iceberg_password_secret_name = "gravitino-iceberg"
+          gravitino_iceberg_password_secret_key = "password"
+          gravitino_warehouse_bucket_ref = "app-data"
+          gravitino_warehouse_path = "warehouse"
+          gravitino_warehouse_region = ""
+          gravitino_warehouse_endpoint_url = ""
+          gravitino_warehouse_path_style_access = true
+          TOML_GRAVITINO
+            if [[ "${{ matrix.feature_postgres }}" != "true" ]]; then
+              cat >> "$TEMP_DIR/template-values.toml" <<'TOML_GRAVITINO_CEPH'
+          ceph_rgw_endpoint_dev = "http://rook-ceph-rgw-ceph-objectstore.rook-ceph.svc:80"
+          ceph_rgw_endpoint_staging = "https://rook-ceph-rgw-ceph-objectstore.rook-ceph.svc:443"
+          ceph_rgw_endpoint_prod = "https://rook-ceph-rgw-ceph-objectstore.rook-ceph.svc:443"
+          TOML_GRAVITINO_CEPH
+            fi
+          fi
+
+          # Ceph bucket StorageClass (prompted when feature_s3, feature_postgres,
+          # or feature_gravitino is true). Emitted exactly once so the assembled
+          # values file never repeats the key.
+          if [[ "${{ matrix.feature_s3 }}" == "true" || "${{ matrix.feature_postgres }}" == "true" || "${{ matrix.feature_gravitino || 'false' }}" == "true" ]]; then
             cat >> "$TEMP_DIR/template-values.toml" <<'TOML_CEPH_SC'
           ceph_bucket_storage_class = "ceph-bucket"
           TOML_CEPH_SC
@@ -819,6 +874,76 @@ jobs:
           ! grep -q 'tls-rustls-ring' Cargo.toml || { echo "FAIL: runtime sqlx present"; exit 1; }
 
           echo "✓ no postgres residue"
+        shell: bash
+
+      - name: Validate Apache Gravitino lakehouse render
+        if: matrix.feature_gravitino == 'true'
+        run: |
+          set -euo pipefail
+          cd "$GENERATED_DIR"
+          PROJECT_NAME="${GENERATED_DIR##*/}"
+
+          grep -q '^    lakehouse:$' deploy/base/helmrelease.yaml \
+            || { echo "FAIL: lakehouse values missing from base HelmRelease"; exit 1; }
+          grep -q '^        enabled: true$' deploy/base/helmrelease.yaml \
+            || { echo "FAIL: Gravitino is not enabled in the HelmRelease"; exit 1; }
+          ! grep -q '^          auth:$' deploy/base/helmrelease.yaml \
+            || { echo "FAIL: unsupported iceberg.auth block rendered"; exit 1; }
+          grep -q 'bucketRef: "app-data"' deploy/base/helmrelease.yaml \
+            || { echo "FAIL: Gravitino warehouse does not reference the app-data bucket"; exit 1; }
+          grep -q 'APP__LAKEHOUSE__REST_URI' deploy/base/helmrelease.yaml \
+            || { echo "FAIL: app does not consume the Gravitino connection ConfigMap"; exit 1; }
+          [ -f docs/GRAVITINO.md ] \
+            || { echo "FAIL: docs/GRAVITINO.md missing"; exit 1; }
+
+          if ! command -v helm >/dev/null 2>&1; then
+            curl -fsSL https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash
+          fi
+          sudo curl -sSLo /usr/local/bin/yq \
+            https://github.com/mikefarah/yq/releases/download/v4.44.3/yq_linux_amd64
+          sudo chmod +x /usr/local/bin/yq
+          helm version --short
+
+          helm dependency build deploy/chart
+          VALUES_FILE=$(mktemp)
+          yq eval '.spec.values' deploy/base/helmrelease.yaml > "$VALUES_FILE"
+          RENDERED=$(mktemp)
+          helm lint deploy/chart -n default -f "$VALUES_FILE"
+          helm template "$PROJECT_NAME" deploy/chart -f "$VALUES_FILE" -n default > "$RENDERED"
+
+          grep -q "^kind: Deployment$" "$RENDERED" \
+            || { echo "FAIL: Gravitino Deployment not rendered"; exit 1; }
+          [ "$(yq 'select(.kind == "Deployment" and .metadata.name == "'"${PROJECT_NAME}"'-gravitino") | .metadata.name' "$RENDERED")" = "${PROJECT_NAME}-gravitino" ] \
+            || { echo "FAIL: Gravitino Deployment name mismatch"; exit 1; }
+          [ "$(yq 'select(.kind == "Service" and .metadata.name == "'"${PROJECT_NAME}"'-gravitino") | .spec.ports[] | select(.name == "iceberg") | .port' "$RENDERED")" = "9001" ] \
+            || { echo "FAIL: Gravitino Iceberg Service port missing"; exit 1; }
+          [ "$(yq 'select(.kind == "ConfigMap" and .metadata.name == "'"${PROJECT_NAME}"'-gravitino-config") | .metadata.name' "$RENDERED")" = "${PROJECT_NAME}-gravitino-config" ] \
+            || { echo "FAIL: Gravitino config ConfigMap missing"; exit 1; }
+          [ "$(yq 'select(.kind == "ConfigMap" and .metadata.name == "'"${PROJECT_NAME}"'-gravitino-connection") | .data.uri' "$RENDERED")" = "http://${PROJECT_NAME}-gravitino.default.svc.cluster.local:9001/iceberg" ] \
+            || { echo "FAIL: Gravitino connection ConfigMap uri mismatch"; exit 1; }
+          [ "$(yq 'select(.kind == "ConfigMap" and .metadata.name == "'"${PROJECT_NAME}"'-gravitino-connection") | .data.catalog' "$RENDERED")" = "lakehouse" ] \
+            || { echo "FAIL: Gravitino connection ConfigMap catalog mismatch"; exit 1; }
+          [ "$(yq 'select(.kind == "ConfigMap" and .metadata.name == "'"${PROJECT_NAME}"'-gravitino-connection") | .data.warehouse' "$RENDERED")" = "s3://${PROJECT_NAME}-app-data/warehouse" ] \
+            || { echo "FAIL: Gravitino connection ConfigMap warehouse mismatch"; exit 1; }
+          # Credentials must be Secret refs, never inline values.
+          [ "$(yq 'select(.kind == "Deployment" and .metadata.name == "'"${PROJECT_NAME}"'-gravitino") | .spec.template.spec.containers[0].env[] | select(.name == "GRAVITINO_ENTITY_STORE_RELATIONAL_JDBC_USER") | .valueFrom.secretKeyRef.name' "$RENDERED")" = "gravitino-metastore" ] \
+            || { echo "FAIL: Gravitino metastore user is not a Secret ref"; exit 1; }
+
+          echo "✓ Gravitino Deployment/Service/ConfigMaps render with Secret refs and connection metadata"
+        shell: bash
+
+      - name: Assert no Gravitino residue when disabled
+        if: matrix.feature_gravitino != 'true'
+        run: |
+          set -euo pipefail
+          cd "$GENERATED_DIR"
+          ! grep -q 'lakehouse:' deploy/base/helmrelease.yaml \
+            || { echo "FAIL: Gravitino values present when feature_gravitino=false"; exit 1; }
+          ! grep -q 'APP__LAKEHOUSE__' deploy/base/helmrelease.yaml \
+            || { echo "FAIL: lakehouse env present when feature_gravitino=false"; exit 1; }
+          [ ! -f docs/GRAVITINO.md ] \
+            || { echo "FAIL: docs/GRAVITINO.md present when feature_gravitino=false"; exit 1; }
+          echo "✓ no Gravitino residue (feature_gravitino=false)"
         shell: bash
 
       - name: Assert no Redis residue when disabled
@@ -1473,7 +1598,7 @@ jobs:
             "$(yq 'select(.kind == "HelmRelease") | .spec.values.services.app.podDisruptionBudget.enabled' /tmp/deployment-prod.yaml)"
 
           # Singleton Recreate + explicit PDB off, rendered natively from the
-          # ksvc 2.3.0 values (no HelmRelease postRenderer). Copy the Template
+          # ksvc 2.4.0 values (no HelmRelease postRenderer). Copy the Template
           # source because cargo-generate reads --path from the git index, not
           # the working tree.
           SINGLETON_TEMPLATE_SRC=$(mktemp -d)
@@ -2001,7 +2126,7 @@ jobs:
             "$(yq 'select(.kind == "Redpanda") | .spec.clusterSpec.statefulset.podTemplate.spec.containers[] | select(.name == "sidecar") | .resources.limits.memory' /tmp/managed-render.yaml | head -1)"
           require_value "managed broker StorageClass" "ceph-block" \
             "$(yq 'select(.kind == "Redpanda") | .spec.clusterSpec.storage.persistentVolume.storageClass' /tmp/managed-render.yaml | head -1)"
-          # ksvc 2.3.0 rejects provider auto-create while chart-managed topics
+          # ksvc 2.4.0 rejects provider auto-create while chart-managed topics
           # are enabled, so no generated values may set this override.
           require_value "provider auto-create disabled" "false" \
             "$(yq 'select(.kind == "Redpanda") | .spec.clusterSpec.config.cluster.auto_create_topics_enabled // false' /tmp/managed-render.yaml | head -1)"

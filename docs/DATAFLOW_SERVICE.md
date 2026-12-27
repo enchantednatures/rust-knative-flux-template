@@ -98,7 +98,10 @@ Gravitino/Iceberg and object storage are external infrastructure, not
 provisioned by this generator. Enable `feature_s3` in the platform project so
 the service can reuse the `<project>-app-data` Secret/ConfigMap, then configure
 `APP__LAKEHOUSE__REST_URI`, `APP__LAKEHOUSE__WAREHOUSE`, and optionally
-`APP__LAKEHOUSE__QUERY_TOKEN`. The lakehouse dependencies are pinned only in the
+`APP__LAKEHOUSE__QUERY_TOKEN`. Platform projects can also enable
+`feature_gravitino` to deploy the chart-managed Gravitino server and discover
+the endpoint from the `<project>-gravitino-connection` ConfigMap (see
+`docs/GRAVITINO.md`). The lakehouse dependencies are pinned only in the
 generated service's `Cargo.toml` (DataFusion 54.2.0, Arrow JSON 58.3.0,
 Iceberg 0.11.0 suite, OpenDAL 0.58.2) and require Rust 1.95 for that variant.
 

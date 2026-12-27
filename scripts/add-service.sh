@@ -810,7 +810,7 @@ if [[ -f "$ROOT/deploy/flux/cnpg-operator-kustomization.yaml" ]] ||
 	CNPG_OPERATOR=true
 fi
 
-# ksvc 2.3.0 chart canary thresholds (per-service builtin metric gates). They
+# ksvc 2.4.0 chart canary thresholds (per-service builtin metric gates). They
 # inherit the platform HelmRelease values when present; per-env Prometheus URLs
 # only apply to the platform's custom MetricTemplate, which added services do
 # not render.

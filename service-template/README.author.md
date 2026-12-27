@@ -148,7 +148,7 @@ resources such as `flux-system` RBAC keep their own namespace). The platform's
 `deploy/flux/config/<env>/kustomization.yaml` registers this directory when
 image updates are enabled. No per-service `ImageUpdateAutomation` is rendered.
 
-## Limitations of the pinned chart (ksvc 2.3.0)
+## Limitations of the pinned chart (ksvc 2.4.0)
 
 - No HPA for Deployment workloads.
 - No Flagger/Deployment canary support (canaries are Knative-only).

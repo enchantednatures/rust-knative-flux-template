@@ -45,3 +45,10 @@ ssl_root_cert_path = "/etc/secrets/pg-ca/ca.crt"
 run_migrations = true
 max_connections = 5
 {% endif %}
+
+{% if feature_gravitino %}
+[lakehouse]
+rest_uri = "http://localhost:9001/iceberg"
+catalog = "{{ gravitino_catalog_name }}"
+warehouse = "s3://{{ project_name | replace: '_', '-' }}-app-data/{{ gravitino_warehouse_path }}"
+{% endif %}

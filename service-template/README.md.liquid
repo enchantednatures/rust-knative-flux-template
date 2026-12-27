@@ -82,7 +82,7 @@ This service owns its complete deploy subtree under
 `services/{{ service_slug }}/deploy/`:
 
 - `base/` - one Flux `HelmRelease` for `{{ service_slug }}`, rendering the
-  project's local `deploy/chart` (pinned `ksvc` chart 2.3.0). The sourceRef is
+  project's local `deploy/chart` (pinned `ksvc` chart 2.4.0). The sourceRef is
   the platform `GitRepository` (`{{ project_slug }}` in `flux-system`).
 {%- if include_postgres %}
 - `base/database.yaml` - a CloudNativePG `Database` CR for `{{ db_name }}` on
@@ -150,7 +150,7 @@ Set `services.app.serviceAccountName` in the HelmRelease values to run under an
 existing Kubernetes ServiceAccount (both workload modes); omitting it keeps the
 default ServiceAccount. The chart does not create the ServiceAccount or RBAC.
 
-### Chart 2.3.0 limitations
+### Chart 2.4.0 limitations
 
 - No HorizontalPodAutoscaler is rendered for Deployment workloads.
 - Flagger canaries target Knative Services only; the chart fails closed for a

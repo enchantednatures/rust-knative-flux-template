@@ -5,7 +5,7 @@
 > `docs/SERVICE_TEMPLATE.md`; this file fixes the deploy-side contract that both
 > the first service and every added service must follow.
 
-The template consumes the pinned `ksvc` chart (`ksvc` **2.3.0**, OCI
+The template consumes the pinned `ksvc` chart (`ksvc` **2.4.0**, OCI
 `oci://ghcr.io/enchantednatures/charts`) through `deploy/chart`. Do not edit the
 chart repository and do not downgrade the pin.
 
@@ -18,7 +18,7 @@ deploy/
 ├── base/                       # first-service HelmRelease
 ├── overlays/{dev,staging,prod} # first-service per-env values/patches
 ├── components/                 # shared cluster-wide app infra (postgres, flagger)
-├── chart/                      # local wrapper chart -> ksvc 2.3.0
+├── chart/                      # local wrapper chart -> ksvc 2.4.0
 ├── dev/app-overlay/            # Kind-only adjustments
 └── flux/                       # Flux Kustomizations + image automation
 ```
@@ -74,7 +74,7 @@ Rules:
 ## 3. HelmRelease naming and values
 
 Each service is one HelmRelease rendering the same local `deploy/chart` (ksvc
-2.3.0). The release object and the rendered Knative/Deployment name are tied
+2.4.0). The release object and the rendered Knative/Deployment name are tied
 together:
 
 ```yaml
@@ -200,7 +200,7 @@ Marker contract (in each service HelmRelease):
   Flux track an image that may never exist when the repository name differs
   from the project slug.
 
-## 7. Chart 2.3.0 constraints that shape the contract
+## 7. Chart 2.4.0 constraints that shape the contract
 
 - `workload.type: Knative` renders a Knative Service; `workload.type: Deployment`
   renders `apps/v1 Deployment` + core `v1 Service` + optional
@@ -209,7 +209,7 @@ Marker contract (in each service HelmRelease):
   Recreate` renders natively via `workload.strategy.type: Recreate`, and is
   Deployment-only (the chart rejects Knative + Recreate and Recreate combined
   with non-default `maxUnavailable`/`maxSurge` values).
-- `services.<key>.serviceAccountName` is a native `ksvc` 2.3.0 value supported
+- `services.<key>.serviceAccountName` is a native `ksvc` 2.4.0 value supported
   for both workload types. The chart validates it as a Kubernetes DNS-1123
   subdomain, renders `spec.template.spec.serviceAccountName` on the workload pod
   template when non-empty, and leaves the field unset for empty/unset values
@@ -254,7 +254,7 @@ kubectl kustomize deploy/overlays/prod
 # First-service chart resolves the pin. Run this in the generated project:
 # in the template source, deploy/chart/Chart.yaml is still Liquid and cannot
 # be parsed by Helm before generation.
-helm dependency build deploy/chart          # resolves ksvc 2.3.0
+helm dependency build deploy/chart          # resolves ksvc 2.4.0
 
 # Kind overlay keeps working with a service that has no objectBuckets.
 {% if env_local %}

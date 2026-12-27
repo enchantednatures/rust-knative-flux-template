@@ -86,6 +86,7 @@ template_repo_url = "https://example.com/example/service-template.git"
 template_ref = "main"
 feature_redis = true
 feature_s3 = true
+feature_gravitino = false
 feature_postgres = true
 feature_kafka = $kafka
 feature_flagger = $flagger

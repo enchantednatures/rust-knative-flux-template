@@ -80,14 +80,14 @@ patches:
         value: earliest
       {% endif %}
 
-  {% if feature_postgres or feature_s3 %}
+  {% if feature_postgres or feature_s3 or feature_gravitino %}
   # Object buckets provisioned per environment by the chart (ObjectBucketClaim).
   # Names are immutable once a claim first binds; keep them environment-unique.
   - target:
       kind: HelmRelease
       name: {{ project_name | replace: "_", "-" }}
     patch: |-
-      - op: add
+      - op: {% if feature_gravitino %}replace{% else %}add{% endif %}
         path: /spec/values/objectBuckets
         value:
           {% if feature_postgres %}
@@ -96,10 +96,13 @@ patches:
             endpointURL: "{{ ceph_rgw_endpoint_staging }}"
             bucketName: "{{ project_name | replace: '_', '-' }}-postgres-backups-staging"
           {% endif %}
-          {% if feature_s3 %}
+          {% if feature_s3 or feature_gravitino %}
           app-data:
             storageClassName: "{{ ceph_bucket_storage_class }}"
             bucketName: "{{ project_name | replace: '_', '-' }}-app-data-staging"
+            {% if feature_gravitino %}
+            endpointURL: "{{ ceph_rgw_endpoint_staging }}"
+            {% endif %}
             {% if feature_bucket_notifications and workload_type == "Knative" %}
             objectStore:
               name: "{{ ceph_object_store_name }}"

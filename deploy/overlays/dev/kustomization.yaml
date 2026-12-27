@@ -1,6 +1,8 @@
 {% assign kafka_source_topic_effective = kafka_source_topic | default: "" %}
 {% if kafka_source_topic_effective == "" %}{% assign kafka_source_topic_effective = kafka_topic %}{% endif %}
 {% assign kafka_source_key = kafka_source_topic_effective | downcase | replace: ".", "-" | replace: "_", "-" %}
+{%- assign project_kebab = project_name | replace: "_", "-" -%}
+{%- assign gravitino_connection_name = project_kebab | truncate: 42, "" | append: "-gravitino-connection" -%}
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 
@@ -110,6 +112,28 @@ patches:
           - name: APP__S3__REGION
             value: "us-east-1"
           {% endif %}
+          {% if feature_gravitino %}
+          # Gravitino Iceberg REST connection metadata (optional: Kind disables
+          # Gravitino because it requires external JDBC schemas).
+          - name: APP__LAKEHOUSE__REST_URI
+            valueFrom:
+              configMapKeyRef:
+                name: "{{ gravitino_connection_name }}"
+                key: uri
+                optional: true
+          - name: APP__LAKEHOUSE__CATALOG
+            valueFrom:
+              configMapKeyRef:
+                name: "{{ gravitino_connection_name }}"
+                key: catalog
+                optional: true
+          - name: APP__LAKEHOUSE__WAREHOUSE
+            valueFrom:
+              configMapKeyRef:
+                name: "{{ gravitino_connection_name }}"
+                key: warehouse
+                optional: true
+          {% endif %}
           - name: APP__TELEMETRY__OTLP_ENDPOINT
             value: "http://otel-collector.observability.svc.cluster.local:4317"
           - name: APP__TELEMETRY__SERVICE_NAME
@@ -155,14 +179,14 @@ patches:
         value: earliest
       {% endif %}
 
-  {% if feature_s3 or feature_postgres %}
+  {% if feature_s3 or feature_postgres or feature_gravitino %}
   # Chart-created object buckets (ObjectBucketClaims); consumed by the CNPG
   # ObjectStore (postgres-backups) and the app S3 env (app-data).
   - target:
       kind: HelmRelease
       name: {{ project_name | replace: "_", "-" }}
     patch: |-
-      - op: add
+      - op: {% if feature_gravitino %}replace{% else %}add{% endif %}
         path: /spec/values/objectBuckets
         value:
           {%- if feature_postgres %}
@@ -171,10 +195,13 @@ patches:
             endpointURL: "{{ ceph_rgw_endpoint_dev }}"
             bucketName: "{{ project_name | replace: '_', '-' }}-postgres-backups"
           {%- endif %}
-          {%- if feature_s3 %}
+          {%- if feature_s3 or feature_gravitino %}
           app-data:
             storageClassName: "{{ ceph_bucket_storage_class }}"
             bucketName: "{{ project_name | replace: '_', '-' }}-app-data"
+            {% if feature_gravitino %}
+            endpointURL: "{{ ceph_rgw_endpoint_dev }}"
+            {% endif %}
             {% if feature_bucket_notifications and workload_type == "Knative" %}
             objectStore:
               name: "{{ ceph_object_store_name }}"
