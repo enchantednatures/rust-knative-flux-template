@@ -96,37 +96,14 @@ patches:
             value: "redis://redis.redis.svc.cluster.local:6379"
           {% endif %}
           {% if feature_s3 %}
-          # Object storage mirrors the base claim contract: credentials come
-          # from the provisioner Secret "<project>-app-data", bucket identity
-          # from its ConfigMap. BUCKET_HOST/BUCKET_PORT must precede
-          # APP__S3__ENDPOINT for Kubernetes $(VAR) expansion.
-          - name: AWS_ACCESS_KEY_ID
-            valueFrom:
-              secretKeyRef:
-                name: "{{ project_name | replace: '_', '-' }}-app-data"
-                key: AWS_ACCESS_KEY_ID
-          - name: AWS_SECRET_ACCESS_KEY
-            valueFrom:
-              secretKeyRef:
-                name: "{{ project_name | replace: '_', '-' }}-app-data"
-                key: AWS_SECRET_ACCESS_KEY
-          - name: BUCKET_HOST
-            valueFrom:
-              configMapKeyRef:
-                name: "{{ project_name | replace: '_', '-' }}-app-data"
-                key: BUCKET_HOST
-          - name: BUCKET_PORT
-            valueFrom:
-              configMapKeyRef:
-                name: "{{ project_name | replace: '_', '-' }}-app-data"
-                key: BUCKET_PORT
+          # The claim Secret/ConfigMap is injected as envFrom by the base
+          # services.app.objectBuckets.app-data binding. This wholesale env
+          # replacement keeps only the app-specific mappings that expand the
+          # envFrom-injected BUCKET_HOST/BUCKET_PORT/BUCKET_NAME keys.
           - name: APP__S3__ENDPOINT
             value: "http://$(BUCKET_HOST):$(BUCKET_PORT)"
           - name: APP__S3__BUCKET
-            valueFrom:
-              configMapKeyRef:
-                name: "{{ project_name | replace: '_', '-' }}-app-data"
-                key: BUCKET_NAME
+            value: "$(BUCKET_NAME)"
           - name: APP__S3__REGION
             value: "us-east-1"
           {% endif %}

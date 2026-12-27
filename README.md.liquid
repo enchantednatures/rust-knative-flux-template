@@ -267,11 +267,14 @@ namespace; see `docs/POSTGRES.md` and `docs/POSTGRES_BACKUP_RESTORE.md`.
 
 Deployed environments do not take S3 credentials from Git: the HelmRelease
 declares an `ObjectBucketClaim`, the cluster bucket provisioner (Ceph RGW)
-creates the bucket, and the app reads credentials from the
-`{{ project_name | replace: "_", "-" }}-app-data` Secret plus the endpoint and
-bucket name from the same-named ConfigMap.{% if env_local %} Local Kind has no
-provisioner, so `deploy/dev/app-overlay` points the app at the in-cluster RustFS
-instance, whose init Job creates the same Secret/ConfigMap.{% endif %}
+creates the bucket, and the chart injects the claim-named
+`{{ project_name | replace: "_", "-" }}-app-data` Secret and ConfigMap as
+`envFrom` via `services.app.objectBuckets.app-data`. The app-specific
+`APP__S3__*` entries expand the injected `BUCKET_HOST` / `BUCKET_PORT` /
+`BUCKET_NAME` keys.{% if env_local %} Local Kind has no provisioner, so
+`deploy/dev/app-overlay` points the app at the in-cluster RustFS instance,
+whose init Job creates the same Secret/ConfigMap and wires them with a literal
+`envFrom`.{% endif %}
 
 See `docs/STORAGE.md` for the full contract and the external-S3 escape hatch.
 {% endif %}
@@ -542,10 +545,10 @@ The local Kind environment does not deploy Redis.{% endif %} Regenerate with
 
 | Variable | Description |
 |----------|-------------|
-| `APP__S3__ENDPOINT` | Endpoint, e.g. `http://$(BUCKET_HOST):$(BUCKET_PORT)` in-cluster |
-| `APP__S3__BUCKET` | Bucket name |
+| `APP__S3__ENDPOINT` | Endpoint, e.g. `http://$(BUCKET_HOST):$(BUCKET_PORT)` expanded from the claim ConfigMap injected via `envFrom` |
+| `APP__S3__BUCKET` | Bucket name, mapped as `$(BUCKET_NAME)` from the claim ConfigMap |
 | `APP__S3__REGION` | Region (default `us-east-1`) |
-| `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` | Credentials from the provisioner Secret |
+| `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` | Credentials from the provisioner Secret injected via `envFrom` |
 {% endif %}
 
 {% if feature_kafka %}

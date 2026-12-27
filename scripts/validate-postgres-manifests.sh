@@ -282,23 +282,30 @@ grep -q 'postgres-ca' deploy/base/helmrelease.yaml \
   && pass "CA cert volume mounted into the pod" || fail "postgres-ca volume missing"
 
 echo ""
-echo "==> Checking base app-data claim env contract"
+echo "==> Checking base app-data claim binding contract"
 if grep -q 'app-data' deploy/base/helmrelease.yaml 2>/dev/null; then
-  grep -q 'secretKeyRef' deploy/base/helmrelease.yaml \
-    && pass "base env reads app-data credentials via secretKeyRef" \
-    || fail "base env app-data secretKeyRef missing"
-  grep -q 'AWS_ACCESS_KEY_ID' deploy/base/helmrelease.yaml \
-    && pass "base env pulls AWS_ACCESS_KEY_ID from the claim Secret" \
-    || fail "base env AWS_ACCESS_KEY_ID missing"
-  grep -q 'AWS_SECRET_ACCESS_KEY' deploy/base/helmrelease.yaml \
-    && pass "base env pulls AWS_SECRET_ACCESS_KEY from the claim Secret" \
-    || fail "base env AWS_SECRET_ACCESS_KEY missing"
-  grep -qE 'configMapKeyRef' deploy/base/helmrelease.yaml \
-    && pass "base env reads bucket identity via configMapKeyRef" \
-    || fail "base env app-data configMapKeyRef missing"
+  grep -q 'objectBuckets:' deploy/base/helmrelease.yaml \
+    && pass "base HelmRelease binds the app-data object bucket" \
+    || fail "base app-data objectBuckets binding missing"
+  grep -q 'mode: envFrom' deploy/base/helmrelease.yaml \
+    && pass "base objectBuckets binding uses envFrom" \
+    || fail "base objectBuckets binding mode envFrom missing"
+  if grep -qE '^[[:space:]]*- name: (AWS_ACCESS_KEY_ID|AWS_SECRET_ACCESS_KEY)$' deploy/base/helmrelease.yaml; then
+    fail "base env manually duplicates app-data credentials"
+  else
+    pass "base env leaves credentials to the envFrom binding"
+  fi
+  if grep -q 'configMapKeyRef' deploy/base/helmrelease.yaml; then
+    fail "base env manually duplicates app-data ConfigMap refs"
+  else
+    pass "base env leaves bucket identity to the envFrom binding"
+  fi
   grep -qF 'http://$(BUCKET_HOST):$(BUCKET_PORT)' deploy/base/helmrelease.yaml \
-    && pass "base env interpolates APP__S3__ENDPOINT from the claim ConfigMap" \
+    && pass "base env keeps APP__S3__ENDPOINT expansion from envFrom keys" \
     || fail "base env BUCKET_HOST/BUCKET_PORT interpolation missing"
+  grep -qF '$(BUCKET_NAME)' deploy/base/helmrelease.yaml \
+    && pass "base env maps APP__S3__BUCKET from envFrom BUCKET_NAME" \
+    || fail "base env BUCKET_NAME expansion missing"
 else
   pass "base env app-data claim contract not present (feature_s3=false)"
 fi

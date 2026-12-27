@@ -29,6 +29,22 @@ patches:
       - op: add
         path: /spec/values/objectBuckets
         value: {}
+      {% if feature_s3 %}
+      # No provisioner/claim exists in Kind, so drop the chart objectBuckets
+      # binding (it would reference a missing top-level bucket) and pass the
+      # RustFS init Job's claim-named Secret/ConfigMap through envFrom instead.
+      # The app-specific $(BUCKET_*) env entries in the dev overlay expand
+      # against these envFrom keys, matching the chart binding contract.
+      - op: remove
+        path: /spec/values/services/app/objectBuckets
+      - op: add
+        path: /spec/values/services/app/envFrom
+        value:
+          - secretRef:
+              name: "{{ project_name | replace: '_', '-' }}-app-data"
+          - configMapRef:
+              name: "{{ project_name | replace: '_', '-' }}-app-data"
+      {% endif %}
 {% if feature_postgres %}
   # Backups keep using the local RustFS in Kind.
   - target:

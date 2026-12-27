@@ -281,23 +281,26 @@ release namespace:
 - **ConfigMap** `{{ project_name | replace: "_", "-" }}-app-data` with keys
   `BUCKET_HOST`, `BUCKET_PORT` and `BUCKET_NAME`
 
-The base HelmRelease wires the app to those objects, so you don't create S3
-credentials yourself. Env var names are unchanged:
+The base HelmRelease binds the claim to the app with
+`services.app.objectBuckets.app-data` (`mode: envFrom`). The ksvc chart injects
+the claim-named Secret and ConfigMap as `envFrom`, and the HelmRelease keeps
+only the app-specific `APP__S3__*` entries. Kubelet processes `envFrom` entries
+before expanding `$(VAR)` references in container env values, so those entries
+can map the injected ConfigMap keys without duplicating the claim wiring:
 
 | Env var | Source |
 | --- | --- |
-| `AWS_ACCESS_KEY_ID` | Secret `...-app-data`, key `AWS_ACCESS_KEY_ID` |
-| `AWS_SECRET_ACCESS_KEY` | Secret `...-app-data`, key `AWS_SECRET_ACCESS_KEY` |
-| `BUCKET_HOST` | ConfigMap `...-app-data`, key `BUCKET_HOST` |
-| `BUCKET_PORT` | ConfigMap `...-app-data`, key `BUCKET_PORT` |
-| `APP__S3__ENDPOINT` | literal `http://$(BUCKET_HOST):$(BUCKET_PORT)`, expanded from the two entries above |
-| `APP__S3__BUCKET` | ConfigMap `...-app-data`, key `BUCKET_NAME` |
+| `AWS_ACCESS_KEY_ID` | envFrom Secret `...-app-data`, key `AWS_ACCESS_KEY_ID` |
+| `AWS_SECRET_ACCESS_KEY` | envFrom Secret `...-app-data`, key `AWS_SECRET_ACCESS_KEY` |
+| `BUCKET_HOST` | envFrom ConfigMap `...-app-data`, key `BUCKET_HOST` |
+| `BUCKET_PORT` | envFrom ConfigMap `...-app-data`, key `BUCKET_PORT` |
+| `APP__S3__ENDPOINT` | literal `http://$(BUCKET_HOST):$(BUCKET_PORT)`, expanded from the envFrom ConfigMap |
+| `APP__S3__BUCKET` | literal `$(BUCKET_NAME)`, expanded from the envFrom ConfigMap |
 | `APP__S3__REGION` | literal `us-east-1` |
 
-`BUCKET_HOST` and `BUCKET_PORT` are declared as env entries *before*
-`APP__S3__ENDPOINT`, because Kubernetes only expands `$(VAR)` references using
-env entries that appear earlier in the list. Reordering them breaks the
-endpoint.
+Using `envFrom` avoids the manual env-ordering requirement: Kubernetes loads
+the Secret/ConfigMap values into the environment before evaluating the
+`$(BUCKET_HOST)`, `$(BUCKET_PORT)`, and `$(BUCKET_NAME)` references.
 
 {% if feature_redis %}
 The `{{ project_name | replace: "_", "-" }}-secrets` Secret now carries only the
@@ -464,12 +467,10 @@ EOF
 ### Override for external S3 / TLS
 
 To point the app at a store that is not the chart-provisioned claim (plain S3, an
-existing bucket, or a TLS-protected RGW endpoint), patch the app env entries per
-environment. The env list lives under
-`/spec/values/services//env` in the HelmRelease; the environment overlays
-already patch it (see `deploy/overlays/<env>/kustomization.yaml`).
-
-Replace the four claim-sourced entries with literals and a Secret you own:
+existing bucket, or a TLS-protected RGW endpoint), remove the app-data claim
+binding and replace the app-specific env entries per environment. The env list
+lives under `/spec/values/services/app/env` in the HelmRelease; the environment
+overlays already patch it (see `deploy/overlays/<env>/kustomization.yaml`).
 
 ```yaml
 # deploy/overlays/<env>/kustomization.yaml (excerpt)
@@ -478,8 +479,11 @@ patches:
       kind: HelmRelease
       name: {{ project_name | replace: "_", "-" }}
     patch: |-
+      # Drop the chart binding so the claim Secret/ConfigMap is not envFrom'd.
+      - op: remove
+        path: /spec/values/services/app/objectBuckets/app-data
       - op: replace
-        path: /spec/values/services//env
+        path: /spec/values/services/app/env
         value:
           # ... keep the non-S3 base entries (server, telemetry, {% if feature_redis %}redis, {% endif %}...) ...
           - name: AWS_ACCESS_KEY_ID
@@ -500,15 +504,19 @@ patches:
             value: "us-east-1"
 ```
 
+Also drop the `app-data` entry from the overlay's top-level `objectBuckets`
+patch (keep `postgres-backups` if PostgreSQL is enabled). If you delete that
+overlay patch entirely, also remove the base default `objectBuckets.app-data`;
+otherwise the base claim definition is inherited.
+
 Key points:
 
 - Set `APP__S3__ENDPOINT` to a literal endpoint and include `https://` for
   TLS-protected stores. Set `APP__S3__BUCKET` to your bucket name.
 - Point `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` at a Secret you manage,
   not the claim Secret.
-- Drop the `BUCKET_HOST` / `BUCKET_PORT` entries and the `APP__S3__ENDPOINT`
-  interpolation when you override; they only make sense against the claim
-  ConfigMap.
+- When overriding, do not set `APP__S3__BUCKET: "$(BUCKET_NAME)"`: the claim
+  ConfigMap is gone, so write the literal bucket name instead.
 - `<project>-secrets` {% if feature_redis %}keeps only `redis-url` for these overrides{% else %}needs no template keys for these overrides{% endif %}; don't stuff S3
   keys back into it under the old `aws-access-key-id` names.
 
