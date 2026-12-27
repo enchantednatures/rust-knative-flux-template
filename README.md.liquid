@@ -364,36 +364,61 @@ Prerequisites on a real cluster:
 ### Bucket notifications
 
 The `<project>-app-data` bucket publishes selected Ceph RGW object events to the
-managed Kafka cluster. Every event is its own queue: the chart creates a
-`CephBucketTopic`, a `CephBucketNotification`, and a Kafka `Topic` (or
-`KafkaTopic`), and the HelmRelease adds a matching `s3-events-<event>`
-KafkaSource and Trigger. Notification topics and the main events topic are
-chart-owned CRs; broker autocreation is disabled.
+managed Kafka cluster. `ksvc` 2.7.0 renders one queue per event natively:
+`CephBucketTopic`, `CephBucketNotification`, a Kafka `Topic`/`KafkaTopic`, a
+`KafkaSource` named `<project>-s3-app-data-<event>-kafka-source` that sinks
+directly to `services.app`, and an optional DLQ Service
+`<project>-s3-app-data-<event>-dlq`. There is no Broker/Trigger hop for bucket
+notifications.
 
-Each event supports an optional key prefix/suffix filter, a partition-count
-override, and a per-event DLQ (default enabled). Abandoned deliveries land in
-`<project>-s3-events-<event>-dlq` unless disabled. The topic follows
+Generated values put per-event settings under
+`objectBuckets.app-data.notifications.events.<event>` (`enabled`, required
+`sink: app`, `prefix`/`suffix`, `partitions`, `consumers`, `delivery`, `dlq`,
+`topicName`). Shared auth/TLS settings (`mechanism`, `userSecretRef`,
+`passwordSecretRef`, `useSSL`, `disableVerifySSL`) live under `notifications`
+and may be overridden per event. Partitions are applied natively to the topic
+CRs — no notification partition postRenderer is used. The topic follows
 `<prefix>-<event>` when a prefix is configured, otherwise
 `<project>-app-data-<event>`.
 
+**Breaking requirements (`ksvc` 2.0.0 → 2.7.0):** every enabled notification
+requires a `sink`; install Knative Eventing core and the Knative Eventing Kafka
+`KafkaSource` CRD/controller in addition to Rook's notification CRDs; remove any
+manual notification `KafkaSource` or Broker `Trigger` for the same topic to
+avoid duplicate delivery.
+
 Prerequisites:
 
-- Rook's `CephBucketTopic` / `CephBucketNotification` CRDs.
-- A `CephObjectStore` named `{{ ceph_object_store_name }}` in
-  `{{ ceph_object_store_namespace }}`.
-- The managed Kafka cluster (plaintext/no-auth listeners), which this project
-  generates.
+- Rook Ceph >= 1.18 with `CephBucketTopic`/`CephBucketNotification` CRDs and a
+  `CephObjectStore` named `{{ ceph_object_store_name }}` in
+  `{{ ceph_object_store_namespace }}` (Rook >= 1.17 for `mechanism`, >= 1.18
+  for `userSecretRef`/`passwordSecretRef`).
+- Knative Eventing core plus the Knative Eventing Kafka controller/source data
+  plane (`KafkaSource`).
+- A chart-managed Kafka cluster (`kafka.cluster.enabled: true`). Authenticated
+  notifications set `kafka.cluster.auth.type: scram` (mechanism defaults to
+  `SCRAM-SHA-512`; Strimzi only accepts `SCRAM-SHA-512`, custom mechanisms
+  require Redpanda plus custom user/password Secret refs; Redpanda SCRAM also
+  needs `kafka.cluster.redpanda.sasl.secretRef`). TLS `useSSL` defaults to
+  `kafka.cluster.tls.enabled`, and `disableVerifySSL` defaults to `true` with
+  TLS because Rook has no Kafka CA reference. `useSSL: false` with Rook requires
+  `rgw_allow_notification_secrets_in_cleartext=true` on RGW. A SCRAM/TLS
+  managed cluster with the Broker enabled also needs
+  `kafka.broker.config.authSecretName`.
+- `kafka.cluster.topics.create=true` by default; `false` is supported when the
+  topics and ACLs already exist or provider auto-create is allowed.
 
-The chart marks bucket notifications Experimental. Authenticated or TLS Kafka
-notifications are not supported yet. For lag and broker health, use the stock
-Strimzi or Redpanda dashboards backed by the provider's built-in metrics
-exports; the app dashboard only adds consumed events per queue.
+The chart marks authenticated/TLS notifications Experimental. Each DLQ with
+`dlq.enabled: true` sets `dlq.env: []` because Knative >= 1.23 rejects the
+chart default `POD_NAME`/`POD_NAMESPACE` `fieldRef` entries. For lag and broker
+health, use the stock Strimzi or Redpanda dashboards; the app dashboard adds
+consumed events per queue from
+`bucket_notifications_received_total{event_type,topic}`.
 
 {% if env_local %}Kind does not run Rook/RGW or the managed Kafka operator, so
-`make local-up` does not exercise this path; `deploy/dev/app-overlay` removes
-the bucket claims and every `s3-events-<event>` source.{% endif %}
+`make local-up` does not exercise this path; `deploy/dev/app-overlay` clears
+`objectBuckets`, removing the claims and chart-rendered notification sources.{% endif %}
 {% endif %}
-
 {% if env_local %}Kind has no Redpanda operator, so `deploy/dev/app-overlay`
 reverts managed mode to the local Kafka StatefulSet
 (`kafka.kafka.svc.cluster.local:9092`) for `make local-up`.{% endif %}

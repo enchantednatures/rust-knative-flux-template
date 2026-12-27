@@ -1274,6 +1274,18 @@ GitHub event (workflow_dispatch / pull_request / /oc comment)
   absence when the feature is off.
 
 ## Recent Changes
+- bucket-notifications-ksvc-2.7: Bumped the pinned `ksvc` chart to 2.7.0
+  (`deploy/chart/Chart.yaml` + `Chart.lock`). Generated values now use
+  `objectBuckets.<bucket>.notifications.events.<event>` with required
+  `sink: app`, native `prefix`/`suffix`, `partitions`, `consumers`, delivery,
+  and per-event DLQ settings; shared auth/TLS defaults (`mechanism`,
+  `userSecretRef`, `passwordSecretRef`, `useSSL`, `disableVerifySSL`) live under
+  `notifications`. Removed the manual notification KafkaSource/Trigger wiring
+  and the notification topic-partition postRenderer. Added prompts for managed
+  Kafka SCRAM/TLS/topics.create/broker auth Secret/Redpanda superuser Secret and
+  notification auth/TLS overrides. Docs cover the breaking sink/Eventing/Rook
+  prerequisites and generated values checks cover native partitions, SCRAM/TLS,
+  and `topics.create=false`. See issue #295.
 - keda-kafka-autoscaling: Added opt-in `feature_keda` for Knative KafkaSource
   consumers using Knative Eventing's first-class `controller-autoscaler-keda`
   path (not the experimental `eventing-autoscaler-keda` controller). A KEDA

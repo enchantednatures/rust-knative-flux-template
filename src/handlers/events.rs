@@ -246,7 +246,7 @@ mod bucket_notification_tests {
             return;
         };
         let source =
-            format!("/apis/v1/namespaces/default/kafkasources/s3-events-put#{topic}");
+            format!("/apis/v1/namespaces/default/kafkasources/s3-app-data-put#{topic}");
         assert_eq!(bucket_notification_topic(&source), topic);
         assert_eq!(
             bucket_notification_topic(

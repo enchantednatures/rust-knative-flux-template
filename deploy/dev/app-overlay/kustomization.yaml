@@ -99,15 +99,9 @@ patches:
       - op: add
         path: /spec/values/kafka/sources/{{ kafka_source_key }}/sink
         value: app
-      {% if feature_s3 and feature_bucket_notifications %}
-      # Kind has no Rook/RGW and no managed Broker, so the notification sources
-      # cannot deliver. Clearing objectBuckets above also drops the topics.
-      {% for event in bucket_notification_events %}
-      {% assign event_name = event | strip %}
-      - op: remove
-        path: /spec/values/kafka/sources/s3-events-{{ event_name }}
-      {% endfor %}
-      {% endif %}
+      # Clearing objectBuckets above also drops bucket notifications and their
+      # chart-rendered notification KafkaSources (there are no manual
+      # notification sources in the HelmRelease).
 {% endif %}
 {% endif %}
 

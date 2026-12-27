@@ -89,51 +89,110 @@ patches:
               name: "{{ ceph_object_store_name }}"
               namespace: "{{ ceph_object_store_namespace }}"
             notifications:
-              {% assign notification_events = "put,post,copy,multipart,delete,delete-marker" | split: "," %}
-              {% for event in bucket_notification_events %}
-              {% assign event_name = event | strip %}
-              {% if notification_events contains event_name %}
-              {% assign key_prefix = "" %}
-              {% assign key_suffix = "" %}
-              {% case event_name %}
-              {% when "put" %}
-              {% assign key_prefix = bucket_notification_put_key_prefix | default: "" %}
-              {% assign key_suffix = bucket_notification_put_key_suffix | default: "" %}
-              {% when "post" %}
-              {% assign key_prefix = bucket_notification_post_key_prefix | default: "" %}
-              {% assign key_suffix = bucket_notification_post_key_suffix | default: "" %}
-              {% when "copy" %}
-              {% assign key_prefix = bucket_notification_copy_key_prefix | default: "" %}
-              {% assign key_suffix = bucket_notification_copy_key_suffix | default: "" %}
-              {% when "multipart" %}
-              {% assign key_prefix = bucket_notification_multipart_key_prefix | default: "" %}
-              {% assign key_suffix = bucket_notification_multipart_key_suffix | default: "" %}
-              {% when "delete" %}
-              {% assign key_prefix = bucket_notification_delete_key_prefix | default: "" %}
-              {% assign key_suffix = bucket_notification_delete_key_suffix | default: "" %}
-              {% when "delete-marker" %}
-              {% assign key_prefix = bucket_notification_delete_marker_key_prefix | default: "" %}
-              {% assign key_suffix = bucket_notification_delete_marker_key_suffix | default: "" %}
-              {% endcase %}
-              {{ event_name }}:
-                enabled: true
-                {% if bucket_notification_topic_prefix != "" %}
-                topicName: "{{ bucket_notification_topic_prefix }}-{{ event_name }}"
-                {% endif %}
-                {% if key_prefix != "" or key_suffix != "" %}
-                filter:
-                  keyFilters:
-                    {% if key_prefix != "" %}
-                    - name: prefix
-                      value: "{{ key_prefix }}"
-                    {% endif %}
-                    {% if key_suffix != "" %}
-                    - name: suffix
-                      value: "{{ key_suffix }}"
-                    {% endif %}
-                {% endif %}
+              {% if bucket_notification_mechanism != "inherit" %}
+              mechanism: "{{ bucket_notification_mechanism }}"
               {% endif %}
-              {% endfor %}
+              {% if bucket_notification_user_secret_name != "" %}
+              userSecretRef:
+                name: "{{ bucket_notification_user_secret_name }}"
+                key: "{{ bucket_notification_user_secret_key }}"
+              {% endif %}
+              {% if bucket_notification_password_secret_name != "" %}
+              passwordSecretRef:
+                name: "{{ bucket_notification_password_secret_name }}"
+                key: "{{ bucket_notification_password_secret_key }}"
+              {% endif %}
+              {% if bucket_notification_use_ssl == "enabled" %}
+              useSSL: true
+              {% elsif bucket_notification_use_ssl == "disabled" %}
+              useSSL: false
+              {% endif %}
+              {% if bucket_notification_disable_verify_ssl == "true" %}
+              disableVerifySSL: true
+              {% elsif bucket_notification_disable_verify_ssl == "false" %}
+              disableVerifySSL: false
+              {% endif %}
+              events:
+                {% assign notification_events = "put,post,copy,multipart,delete,delete-marker" | split: "," %}
+                {% for event in bucket_notification_events %}
+                {% assign event_name = event | strip %}
+                {% if notification_events contains event_name %}
+                {% assign key_prefix = "" %}
+                {% assign key_suffix = "" %}
+                {% assign event_partitions = "" %}
+                {% assign dlq_enabled = false %}
+                {% case event_name %}
+                {% when "put" %}
+                {% assign key_prefix = bucket_notification_put_key_prefix | default: "" %}
+                {% assign key_suffix = bucket_notification_put_key_suffix | default: "" %}
+                {% assign event_partitions = bucket_notification_put_partitions | default: "" %}
+                {% assign dlq_enabled = bucket_notification_put_dlq %}
+                {% when "post" %}
+                {% assign key_prefix = bucket_notification_post_key_prefix | default: "" %}
+                {% assign key_suffix = bucket_notification_post_key_suffix | default: "" %}
+                {% assign event_partitions = bucket_notification_post_partitions | default: "" %}
+                {% assign dlq_enabled = bucket_notification_post_dlq %}
+                {% when "copy" %}
+                {% assign key_prefix = bucket_notification_copy_key_prefix | default: "" %}
+                {% assign key_suffix = bucket_notification_copy_key_suffix | default: "" %}
+                {% assign event_partitions = bucket_notification_copy_partitions | default: "" %}
+                {% assign dlq_enabled = bucket_notification_copy_dlq %}
+                {% when "multipart" %}
+                {% assign key_prefix = bucket_notification_multipart_key_prefix | default: "" %}
+                {% assign key_suffix = bucket_notification_multipart_key_suffix | default: "" %}
+                {% assign event_partitions = bucket_notification_multipart_partitions | default: "" %}
+                {% assign dlq_enabled = bucket_notification_multipart_dlq %}
+                {% when "delete" %}
+                {% assign key_prefix = bucket_notification_delete_key_prefix | default: "" %}
+                {% assign key_suffix = bucket_notification_delete_key_suffix | default: "" %}
+                {% assign event_partitions = bucket_notification_delete_partitions | default: "" %}
+                {% assign dlq_enabled = bucket_notification_delete_dlq %}
+                {% when "delete-marker" %}
+                {% assign key_prefix = bucket_notification_delete_marker_key_prefix | default: "" %}
+                {% assign key_suffix = bucket_notification_delete_marker_key_suffix | default: "" %}
+                {% assign event_partitions = bucket_notification_delete_marker_partitions | default: "" %}
+                {% assign dlq_enabled = bucket_notification_delete_marker_dlq %}
+                {% endcase %}
+                {{ event_name }}:
+                  enabled: true
+                  sink: "app"
+                  {% if bucket_notification_topic_prefix != "" %}
+                  topicName: "{{ bucket_notification_topic_prefix }}-{{ event_name }}"
+                  {% endif %}
+                  {% if key_prefix != "" %}
+                  prefix: "{{ key_prefix }}"
+                  {% endif %}
+                  {% if key_suffix != "" %}
+                  suffix: "{{ key_suffix }}"
+                  {% endif %}
+                  {% if event_partitions != "" %}
+                  partitions: {{ event_partitions }}
+                  {% endif %}
+                  consumers: 1
+                  delivery:
+                    retry: 5
+                    backoffPolicy: exponential
+                    backoffDelay: "PT1S"
+                  dlq:
+                    enabled: {{ dlq_enabled }}
+                    {% if dlq_enabled %}
+                    env: []
+                    image:
+                      repository: "gcr.io/knative-releases/knative.dev/eventing/cmd/event_display"
+                      tag: "v1.23.0"
+                    scaling:
+                      minScale: 0
+                      maxScale: 2
+                    resources:
+                      requests:
+                        cpu: "50m"
+                        memory: "32Mi"
+                      limits:
+                        cpu: "200m"
+                        memory: "128Mi"
+                    {% endif %}
+                {% endif %}
+                {% endfor %}
             {% endif %}
           {% endif %}
       {% endif %}

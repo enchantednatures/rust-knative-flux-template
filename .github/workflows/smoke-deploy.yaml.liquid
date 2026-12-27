@@ -20,12 +20,14 @@
 #      reviewers if the cluster is shared.
 {% if feature_s3 and feature_bucket_notifications %}
 #
-# Bucket notifications are enabled: the cluster must have Rook Ceph with a
-# CephObjectStore and the bucket StorageClass, plus the chart-managed Kafka
-# operator ({{ kafka_managed_provider }}). When the `put` event is selected
-# without a key filter, the storage check writes an object and polls the app's
-# bucket_notifications_received_total metric to prove the Rook notification
-# reached the s3-events-put KafkaSource/Trigger.
+# Bucket notifications are enabled: the cluster must have Rook Ceph >= 1.18
+# with a CephObjectStore, the bucket StorageClass, and the Rook notification
+# CRDs, plus Knative Eventing core and the Knative Eventing Kafka KafkaSource
+# controller, and the chart-managed Kafka operator ({{ kafka_managed_provider }}).
+# When the `put` event is selected without a key filter, the storage check writes
+# an object and polls the app's bucket_notifications_received_total metric to
+# prove the Rook notification reached the chart-rendered notification
+# KafkaSource (which sinks directly to the app).
 {% endif %}
 #
 # Without SMOKE_KUBECONFIG_B64 the job is a no-op (green), so a project that
@@ -371,8 +373,9 @@ jobs:
           {% if notification_put_selected and bucket_notification_put_key_prefix == "" and bucket_notification_put_key_suffix == "" %}
           echo ""
           # The storage check above writes an object. Rook publishes the put
-          # event, the s3-events-put KafkaSource delivers it, and the app
-          # increments bucket_notifications_received_total. A custom put
+          # event, the chart-rendered notification KafkaSource delivers it
+          # directly to the app, and the app increments
+          # bucket_notifications_received_total. A custom put
           # prefix/suffix would exclude the test/... key, so skip this check.
           BUCKET_NOTIFICATION_OK=0
           for attempt in $(seq 1 30); do

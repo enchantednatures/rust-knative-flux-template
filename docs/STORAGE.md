@@ -342,79 +342,116 @@ template. Because `feature_redis=false`, no Redis secret key is required either.
 ### Bucket notifications
 
 The `{{ project_name | replace: "_", "-" }}-app-data` bucket publishes Ceph RGW
-object events to the managed Kafka cluster. Each selected event gets its own
-`CephBucketTopic`, `CephBucketNotification`, Kafka `Topic`, `KafkaSource`,
-`Trigger`, and optional DLQ:
+object events to the chart-managed Kafka cluster. Each selected event gets its
+own queue rendered natively by `ksvc` 2.7.0: `CephBucketTopic`,
+`CephBucketNotification`, Kafka `Topic`/`KafkaTopic`, a per-event `KafkaSource`
+that sinks directly to `services.app`, and an optional DLQ Service. There is no
+Broker hop or filtered `Trigger` for notification events:
 
 {% for event in bucket_notification_events %}
 {% assign event_name = event | strip %}
-- `{{ event_name }}` -> topic
-  `{% if bucket_notification_topic_prefix != "" %}{{ bucket_notification_topic_prefix }}-{{ event_name }}{% else %}{{ project_name | replace: "_", "-" }}-app-data-{{ event_name }}{% endif %}`
-  -> `{{ project_name | replace: "_", "-" }}-s3-events-{{ event_name }}-kafka-source`
-  -> `{{ project_name | replace: "_", "-" }}-s3-events-{{ event_name }}-trigger`
+- `{{ event_name }}`: topic
+  `{% if bucket_notification_topic_prefix != "" %}{{ bucket_notification_topic_prefix }}-{{ event_name }}{% else %}{{ project_name | replace: "_", "-" }}-app-data-{{ event_name }}{% endif %}`,
+  KafkaSource `{{ project_name | replace: "_", "-" }}-s3-app-data-{{ event_name }}-kafka-source`,
+  DLQ `{{ project_name | replace: "_", "-" }}-s3-app-data-{{ event_name }}-dlq` when enabled
 {% endfor %}
 
-The chart adds to the bucket entry:
+Generated values put each event under
+`objectBuckets.<bucket>.notifications.events.<event>`:
 
 ```yaml
-objectStore:
-  name: "{{ ceph_object_store_name }}"
-  namespace: "{{ ceph_object_store_namespace }}"
-notifications:
-  put:
-    enabled: true
-    # Optional: only notify for matching object keys.
-    filter:
-      keyFilters:
-        - name: suffix
-          value: ".png"
+objectBuckets:
+  app-data:
+    objectStore:
+      name: "{{ ceph_object_store_name }}"
+      namespace: "{{ ceph_object_store_namespace }}"
+    notifications:
+      # Optional shared auth/TLS defaults (overridable per event):
+      # mechanism: "SCRAM-SHA-512"
+      # userSecretRef: { name: "...", key: "user" }
+      # passwordSecretRef: { name: "...", key: "password" }
+      # useSSL: true
+      # disableVerifySSL: true
+      events:
+        put:
+          enabled: true
+          sink: "app"
+          suffix: ".png"
+          partitions: 6
+          consumers: 1
+          delivery:
+            retry: 5
+            backoffPolicy: exponential
+            backoffDelay: "PT1S"
+          dlq:
+            enabled: true
+            env: []
 ```
 
-Each notification supports `topicName`, `filter.keyFilters` (`prefix`,
-`suffix`, or `regex`), and is individually opt-in. The per-event prompts set
-these values; the generated overlays are the source of truth. Per-event
-partition counts are applied to the chart-rendered topic CRs by the
-HelmRelease postRenderer.
+Supported per-event fields are `enabled`, `sink`, `partitions`, `consumers`,
+`prefix`, `suffix`, `topicName`/`topicNameTemplate`, `delivery`, and `dlq`;
+auth/TLS (`mechanism`, `userSecretRef`, `passwordSecretRef`, `useSSL`,
+`disableVerifySSL`) can be set under `notifications` and overridden per event.
+The chart merges shared defaults into every event and applies each event's
+`partitions` directly to its chart-managed topic CR — no notification
+partition postRenderer is generated. `prefix`/`suffix` (or
+`filter.keyFilters`) restrict the S3 keys that notify.
 
-Topics are chart-owned CRs (`Topic` for Redpanda, `KafkaTopic` for Strimzi) and
-broker autocreation is disabled. The main `{{ kafka_source_topic_effective }}`
-source topic, chart-managed publish topic, and every notification topic must be
-created by the chart; do not set `kafka.cluster.topics.create=false` for this
-path. Per-event `partitions` values are applied to those chart-rendered CRs by
-the HelmRelease postRenderer.
+**Breaking migration notes (`ksvc` 2.0.0 → 2.7.0):**
 
-Each `KafkaSource` sinks to the Broker and each `Trigger` filters on that
-source's CloudEvent `source`
-(`/apis/v1/namespaces/{{ target_namespace }}/kafkasources/<source>#<topic>`),
-so the main `{{ kafka_source_topic_effective }}` events are not delivered twice. The per-event
-DLQ defaults to enabled; disabling it renders `dlq.enabled: false` and omits the
-DLQ Service. Sources that keep the DLQ set `dlq.env: []` because Knative >= 1.23
-rejects the chart's default `POD_NAME`/`POD_NAMESPACE` `fieldRef` entries.
+- Every enabled notification **requires** `sink` (the generated values set
+  `sink: "app"` on every event; `notifications.sink` is inherited when used).
+- Install Knative Eventing core **and** the Knative Eventing Kafka
+  `KafkaSource` CRD/controller in addition to the Rook notification CRDs.
+- Remove any manual notification `KafkaSource` or Broker `Trigger` for the same
+  topic. The chart renders one `KafkaSource` per enabled event (sinking
+  directly to the app), so a leftover manual source/trigger would deliver
+  every event twice.
 
 Prerequisites:
 
-- Rook's `CephBucketTopic` and `CephBucketNotification` CRDs.
-- A `CephObjectStore` named `{{ ceph_object_store_name }}` in
-  `{{ ceph_object_store_namespace }}`.
-- The managed Kafka cluster (plaintext, no auth). The chart rejects bucket
-  notifications against external, authenticated, or TLS Kafka.
-- `kafka.cluster.topics.create=true` (the generated managed cluster).
-- For lag/broker dashboards: the provider's built-in metrics exports. Strimzi
-  uses the generated JMX metrics ConfigMap and Kafka Exporter; Redpanda uses
-  `monitoring.enabled` plus `enable_consumer_group_metrics`. Use the stock
-  Strimzi/Redpanda Grafana dashboards for consumer-group lag.
+- Rook Ceph with a `CephObjectStore` named `{{ ceph_object_store_name }}` in
+  namespace `{{ ceph_object_store_namespace }}`, plus the Rook
+  `CephBucketTopic`/`CephBucketNotification` CRDs. **Rook >= 1.18** is required
+  for `userSecretRef`/`passwordSecretRef` (Rook >= 1.17 for `mechanism`).
+- Knative Eventing core plus the Knative Eventing Kafka controller/source data
+  plane (`KafkaSource`); the local `scripts/dev/install-knative-kafka.sh`
+  installs all of these for Kind.
+- A chart-managed Kafka cluster (`kafka.cluster.enabled: true`); bucket
+  notifications are not supported against external Kafka. Set
+  `kafka.cluster.auth.type: scram` for authenticated notifications. Redpanda
+  with SCRAM also requires `kafka.cluster.redpanda.sasl.secretRef` pointing at
+  a superuser Secret (`users.txt` format); Strimzi creates the managed
+  `KafkaUser`. When the Knative Kafka Broker is enabled together with SCRAM or
+  TLS, set `kafka.broker.config.authSecretName` to an existing broker auth
+  Secret (the chart rejects the combination without it).
+- The managed SCRAM user defaults to mechanism `SCRAM-SHA-512`. Strimzi
+  listeners accept only `SCRAM-SHA-512`; `PLAIN`/`SCRAM-SHA-256` require
+  Redpanda plus custom `userSecretRef` and `passwordSecretRef` Secrets.
+- `useSSL` defaults to `kafka.cluster.tls.enabled`. When TLS is enabled,
+  `disableVerifySSL` defaults to `true` because Rook's `CephBucketTopic` has no
+  Kafka CA reference; set it to `false` only when the RGW pods already trust
+  the Kafka CA. `useSSL: false` against a Rook/Ceph RGW requires
+  `rgw_allow_notification_secrets_in_cleartext=true` on RGW.
+- `kafka.cluster.topics.create` defaults to `true` (topics and ACLs are
+  chart-managed and broker autocreation is disabled). Setting
+  `kafka.cluster.topics.create=false` is supported when the notification topics
+  and ACLs already exist or provider auto-create is allowed.
 
-The app handler accepts the S3 notification JSON (`Records[]`) in addition to
-the normal ping payload and labels
-`bucket_notifications_received_total{event_type,topic}`. The chart marks the
-feature Experimental; authenticated or TLS Kafka notifications are not supported
-yet. Kind does not run Rook/RGW or the managed Kafka operator, so
+Sources that keep their DLQ set `dlq.env: []` because Knative >= 1.23 rejects
+the chart default `POD_NAME`/`POD_NAMESPACE` `fieldRef` entries; disabling the
+DLQ renders no DLQ Service. The app handler accepts
+the S3 notification JSON (`Records[]`) and label
+`bucket_notifications_received_total{event_type,topic}`. The authenticated/TLS
+notification path is marked **Experimental** by the chart. Kind does not run
+Rook/RGW or the managed Kafka operator, so
 {% if env_local %}
-`deploy/dev/app-overlay` removes the bucket claims and every
+`deploy/dev/app-overlay` clears `objectBuckets`, which also removes every
+chart-rendered notification source.
 {% endif %}
-`s3-events-<event>` source.
 
 {% endif %}
+
 ### RustFS in Kubernetes
 
 Deploy RustFS on Kubernetes for production:
