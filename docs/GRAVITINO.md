@@ -156,5 +156,5 @@ kubectl port-forward svc/{{ project_name | replace: "_", "-" }}-gravitino {{ gra
 curl -fsS http://localhost:{{ gravitino_iceberg_port }}/iceberg/v1/config?warehouse=s3://{{ project_name | replace: "_", "-" }}-app-data/{{ gravitino_warehouse_path }}
 ```
 
-See the chart's `values.yaml` (ksvc 2.6.0, `lakehouse.gravitino`) for the full
+See the chart's `values.yaml` (ksvc 2.7.0, `lakehouse.gravitino`) for the full
 value reference.
