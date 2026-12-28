@@ -802,6 +802,20 @@ jobs:
                 .spec.template.spec.imagePullSecrets) = [{"name": "ghcr-auth"}]
             ' - > "${GENERATED_DIR}/manifests-built/all.yaml"
 
+          # Mirror Flux's HelmRelease postRenderers: the rendered chart alone
+          # still carries the chart's DLQ fieldRef env, which Knative rejects.
+          POST_COUNT=$(yq '.spec.postRenderers // [] | length' \
+            "${GENERATED_DIR}/deploy/base/helmrelease.yaml")
+          if [[ "${POST_COUNT}" != "0" && "${POST_COUNT}" != "null" ]]; then
+            POST_DIR=$(mktemp -d)
+            cp "${GENERATED_DIR}/manifests-built/all.yaml" "${POST_DIR}/manifest.yaml"
+            yq eval '{"apiVersion": "kustomize.config.k8s.io/v1beta1", "kind": "Kustomization", "resources": ["manifest.yaml"], "patches": [.spec.postRenderers[].kustomize.patches[]]}' \
+              "${GENERATED_DIR}/deploy/base/helmrelease.yaml" > "${POST_DIR}/kustomization.yaml"
+            kubectl kustomize "${POST_DIR}" > "${GENERATED_DIR}/manifests-built/all.yaml.patched"
+            mv "${GENERATED_DIR}/manifests-built/all.yaml.patched" "${GENERATED_DIR}/manifests-built/all.yaml"
+            rm -rf "${POST_DIR}"
+          fi
+
           rm -f "${VALUES_FILE}"
 
           echo "::group::Built manifests"
