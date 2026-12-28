@@ -746,6 +746,12 @@ jobs:
           # and applies the other local fallbacks that make local-up work.
           kubectl kustomize "${GENERATED_DIR}/deploy/dev/app-overlay" \
             | yq eval 'select(.kind == "HelmRelease") | .spec.values' - > "${VALUES_FILE}"
+          # The dev overlay replaces the app image with the local registry;
+          # restore the CI-built image after selecting the overlay values.
+          yq eval -i '
+            .services.app.image.repository = "'"${NEW_IMAGE}"'" |
+            .services.app.image.tag = "'"${NEW_TAG}"'"
+          ' "${VALUES_FILE}"
 
           mkdir -p "${GENERATED_DIR}/manifests-built"
 
