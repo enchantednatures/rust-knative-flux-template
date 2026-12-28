@@ -200,18 +200,17 @@ s3Credentials:
     key: AWS_SECRET_ACCESS_KEY
 ```
 
-The app consumes the same shape from `<project>-app-data`: the Secret for `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY`, and the ConfigMap for the bucket identity. Its endpoint is built from the ConfigMap:
+The app consumes the same shape from `<project>-app-data`: `services.app.objectBuckets.app-data` (`mode: envFrom`) injects the claim-named Secret and ConfigMap into the container, and the app-specific env entries map the injected ConfigMap keys:
 
 ```yaml
-# BUCKET_HOST/BUCKET_PORT must be declared before APP__S3__ENDPOINT so that
-# Kubernetes $(VAR) expansion can see them.
+# envFrom is processed before container env expansion, so these $(VAR)
+# references resolve against the bound claim ConfigMap.
 - name: APP__S3__ENDPOINT
   value: "http://$(BUCKET_HOST):$(BUCKET_PORT)"
 - name: APP__S3__BUCKET
-  valueFrom:
-    configMapKeyRef:
-      name: "{{ project_name | replace: '_', '-' }}-app-data"
-      key: BUCKET_NAME
+  value: "$(BUCKET_NAME)"
+- name: APP__S3__REGION
+  value: "us-east-1"
 ```
 
 Because the names are delivered by the cluster, do not create them in Git. A Git-managed Secret that reused either claim name would be reconciled over the generated credentials and break backups and uploads.
@@ -223,10 +222,11 @@ The local Kind cluster has no Rook/Ceph and no bucket provisioner, so the Kind l
 {% endif %}
 
 - clears the `objectBuckets` HelmRelease values to an empty map (no `ObjectBucketClaim` is rendered)
+- drops the `services.app.objectBuckets.app-data` binding when `feature_s3` is enabled and instead sets `services.app.envFrom` to the claim-named RustFS Secret/ConfigMap
 - points the CNPG `ObjectStore` back at the in-cluster RustFS (`http://rustfs.rustfs.svc.cluster.local:9000`)
 
 {% if env_local %}
-`scripts/dev/build-and-deploy.sh`, `make local-up`, and `make dev-postgres` render that layer. The RustFS init job stands in for the provisioner: it writes the same claim-named Secret and ConfigMap keys, so the backup `ObjectStore` and the app read the same contract locally. For projects without `feature_s3`/`feature_postgres` the layer is a passthrough.
+`scripts/dev/build-and-deploy.sh`, `make local-up`, and `make dev-postgres` render that layer. The RustFS init job stands in for the provisioner: it writes the same claim-named Secret and ConfigMap keys, so the backup `ObjectStore` and the app read the same contract locally. The app's `APP__S3__*` entries still expand `$(BUCKET_HOST)`/`$(BUCKET_PORT)`/`$(BUCKET_NAME)` from that manual `envFrom`. For projects without `feature_s3`/`feature_postgres` the layer is a passthrough.
 {% endif %}
 
 {% if env_dev or env_local %}A real cluster (including a Flux-managed dev cluster) uses `deploy/overlays/dev` directly and gets the Ceph bucket from `ceph_rgw_endpoint_dev`.{% endif %}{% if env_local %} Only the Kind loop uses `deploy/dev/app-overlay`.{% endif %}
@@ -255,7 +255,7 @@ Bootstrap the matching config ({% if env_dev or env_local %}`make bootstrap dev`
 
 Use these when you are not on Ceph, or when the RGW needs TLS.
 
-- **External S3 (AWS or any S3-compatible store).** Point the per-env overlays at your own storage instead of the chart-provisioned bucket. Two places change: replace or drop the `objectBuckets` entries in `deploy/overlays/{env}/kustomization.yaml` (drop them if the bucket and credentials already exist), and replace the `ObjectStore /spec/configuration/endpointURL` and `destinationPath` per-env patches. For plain AWS S3, remove `endpointURL` entirely and set `s3Credentials.region` instead; AWS then resolves the endpoint.
+- **External S3 (AWS or any S3-compatible store).** Point the per-env overlays at your own storage instead of the chart-provisioned bucket. Replace or drop the `objectBuckets` entries in `deploy/overlays/{env}/kustomization.yaml` (drop them if the bucket and credentials already exist), remove the `services.app.objectBuckets.app-data` binding (and the base default `objectBuckets.app-data` when editing the base), and replace the `ObjectStore /spec/configuration/endpointURL` and `destinationPath` per-env patches. Write literal `APP__S3__ENDPOINT` / `APP__S3__BUCKET` values with external credentials instead of the `$(BUCKET_*)` references. For plain AWS S3, remove `endpointURL` entirely and set `s3Credentials.region` instead; AWS then resolves the endpoint.
 - **TLS to the RGW.** The staging and prod endpoints default to `https://...:443`, and the backup `ObjectStore` uses them as-is. The app derives its endpoint as `http://$(BUCKET_HOST):$(BUCKET_PORT)` from the claim ConfigMap; for a TLS RGW, override the app's `APP__S3__ENDPOINT` entry in the per-env HelmRelease env list (for example, `https://$(BUCKET_HOST):$(BUCKET_PORT)`).
 - **Bring your own credentials.** The app and the `ObjectStore` read a Secret and a ConfigMap named after the claim. To supply your own S3 credentials, replace those `valueFrom` references (or the `s3Credentials` block) with your own Secret. Do not create a Git-managed Secret under the claim name; use a different name.
 

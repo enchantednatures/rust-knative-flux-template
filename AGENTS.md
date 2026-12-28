@@ -873,18 +873,24 @@ Consumption contracts:
   `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` from the claim Secret
   `<project>-postgres-backups`; per-env overlays patch `endpointURL` and
   `destinationPath` (`s3://<project>-postgres-backups[-env]/`).
-- **App storage**: the base HelmRelease reads S3 credentials from the claim
-  Secret `<project>-app-data` (keys `AWS_ACCESS_KEY_ID` /
-  `AWS_SECRET_ACCESS_KEY`) and the endpoint/bucket from the claim ConfigMap
-  (`BUCKET_HOST` / `BUCKET_PORT` / `BUCKET_NAME`), with
-  `APP__S3__ENDPOINT=http://$(BUCKET_HOST):$(BUCKET_PORT)`. Env var names are
-  unchanged; `BUCKET_HOST`/`BUCKET_PORT` must precede `APP__S3__ENDPOINT` for
-  Kubernetes `$(VAR)` expansion. `<project>-secrets` keeps only `redis-url`.
+- **App storage**: the base HelmRelease binds the claim with
+  `services.app.objectBuckets.app-data` (`mode: envFrom`), so the chart injects
+  the claim Secret `<project>-app-data` (`AWS_ACCESS_KEY_ID` /
+  `AWS_SECRET_ACCESS_KEY`) and ConfigMap (`BUCKET_HOST` / `BUCKET_PORT` /
+  `BUCKET_NAME`) as envFrom. The app-specific env entries stay
+  `APP__S3__ENDPOINT=http://$(BUCKET_HOST):$(BUCKET_PORT)`,
+  `APP__S3__BUCKET=$(BUCKET_NAME)`, and `APP__S3__REGION=us-east-1`; kubelet
+  expands `$(VAR)` against envFrom entries before container env values, so no
+  manual claim refs or ordering are needed. `<project>-secrets` keeps only
+  `redis-url`.
 
 Local Kind has no bucket provisioner: `deploy/dev/app-overlay` drops the chart
-claims and points the `ObjectStore` back at the in-cluster RustFS, whose init Job
-creates the same claim-named Secret/ConfigMap. External-S3 and TLS setups patch
-the app env entries per environment instead (see `docs/STORAGE.md`).
+claims, removes the app objectBuckets binding, and sets `services.app.envFrom`
+to the claim-named RustFS Secret/ConfigMap, whose init Job creates those
+objects; the app-specific env entries still expand the `$(BUCKET_*)` keys. It
+also points the `ObjectStore` back at the in-cluster RustFS. External-S3 and TLS
+setups remove the binding and patch the app env entries per environment instead
+(see `docs/STORAGE.md`).
 
 ## Configuration
 
@@ -1268,6 +1274,14 @@ GitHub event (workflow_dispatch / pull_request / /oc comment)
   absence when the feature is off.
 
 ## Recent Changes
+- objectbuckets-app-binding: Replaced the manual S3 claim Secret/ConfigMap env
+  block with `services.app.objectBuckets.app-data` (`mode: envFrom`). The chart
+  injects the claim Secret/ConfigMap as envFrom and the app keeps only
+  `APP__S3__ENDPOINT=http://$(BUCKET_HOST):$(BUCKET_PORT)`,
+  `APP__S3__BUCKET=$(BUCKET_NAME)`, and `APP__S3__REGION`. The dev overlay no
+  longer duplicates the claim wiring; the Kind app-overlay drops the binding
+  and supplies the RustFS claim-named objects through an explicit envFrom. CI
+  renders assert the Secret/ConfigMap references and endpoint/key expansion.
 - route-latency-histograms: Shared `service_core::middleware::metrics_middleware`
   records `http_requests_total` and `http_request_duration_seconds` (explicit
   1ms–10s buckets) with a bounded `route` label from axum `MatchedPath`

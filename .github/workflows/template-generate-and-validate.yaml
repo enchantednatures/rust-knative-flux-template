@@ -2743,6 +2743,54 @@ jobs:
           RENDERED=$(mktemp)
           helm template test-app-full deploy/chart -f "$VALUES_FILE" -n default > "$RENDERED"
 
+          # services.app.objectBuckets.app-data injects the claim Secret and
+          # ConfigMap as envFrom; the app env maps the injected bucket keys to
+          # APP__S3__* instead of manually referencing the claim names.
+          python3 - "$RENDERED" <<'PY'
+          import sys
+          import yaml
+
+          with open(sys.argv[1], encoding="utf-8") as handle:
+              docs = [doc for doc in yaml.safe_load_all(handle) if doc]
+
+          services = [
+              doc for doc in docs
+              if doc.get("kind") == "Service"
+              and doc.get("apiVersion") == "serving.knative.dev/v1"
+              and doc.get("metadata", {}).get("name") == "test-app-full"
+          ]
+          assert len(services) == 1, f"expected one app Knative Service, got {len(services)}"
+          container = services[0]["spec"]["template"]["spec"]["containers"][0]
+          env = {entry["name"]: entry for entry in container.get("env") or []}
+          env_from = container.get("envFrom") or []
+
+          expected_env_from = [
+              {"secretRef": {"name": "test-app-full-app-data"}},
+              {"configMapRef": {"name": "test-app-full-app-data"}},
+          ]
+          assert env_from == expected_env_from, f"envFrom mismatch: {env_from}"
+
+          for injected in (
+              "AWS_ACCESS_KEY_ID",
+              "AWS_SECRET_ACCESS_KEY",
+              "BUCKET_HOST",
+              "BUCKET_PORT",
+              "BUCKET_NAME",
+          ):
+              assert injected not in env, f"{injected} still declared in env: {env.get(injected)}"
+
+          assert env["APP__S3__ENDPOINT"]["value"] == "http://$(BUCKET_HOST):$(BUCKET_PORT)", env.get("APP__S3__ENDPOINT")
+          assert env["APP__S3__BUCKET"]["value"] == "$(BUCKET_NAME)", env.get("APP__S3__BUCKET")
+          assert env["APP__S3__REGION"]["value"] == "us-east-1", env.get("APP__S3__REGION")
+          # envFrom is populated before kubelet expands container env values, so
+          # APP__S3__ENDPOINT/BUCKET resolve the ConfigMap keys with no manual
+          # env ordering dependency.
+          assert "$(BUCKET_HOST)" in env["APP__S3__ENDPOINT"]["value"]
+          assert "$(BUCKET_PORT)" in env["APP__S3__ENDPOINT"]["value"]
+          assert "$(BUCKET_NAME)" in env["APP__S3__BUCKET"]["value"]
+          print("✓ objectBuckets envFrom references and endpoint expansion asserted")
+          PY
+
           # Unset serviceAccountName preserves the default ServiceAccount behavior.
           DEFAULT_SA=$(yq eval 'select(.kind == "Service" and .apiVersion == "serving.knative.dev/v1" and .metadata.name == "test-app-full") | .spec.template.spec.serviceAccountName // ""' "$RENDERED")
           [ -z "$DEFAULT_SA" ] \
@@ -2867,6 +2915,73 @@ jobs:
             || { echo "FAIL: dev overlay dropped kafka sink"; exit 1; }
           grep -q 'test-app-full-events-dlq' /tmp/overlay-dev.yaml \
             || { echo "FAIL: dev overlay dropped the DLQ postRenderer target"; exit 1; }
+
+          kubectl kustomize deploy/dev/app-overlay > /tmp/overlay-kind.yaml
+          yq eval 'select(.kind == "HelmRelease") | .spec.values' /tmp/overlay-kind.yaml > /tmp/kind-values.yaml
+          helm template test-app-full deploy/chart -f /tmp/kind-values.yaml -n default > /tmp/kind-render.yaml
+
+          python3 - <<'PY'
+          import yaml
+
+          def helmrelease_values(path):
+              with open(path, encoding="utf-8") as handle:
+                  docs = [doc for doc in yaml.safe_load_all(handle) if doc]
+              releases = [doc for doc in docs if doc.get("kind") == "HelmRelease"]
+              assert len(releases) == 1, f"{path}: expected one HelmRelease, got {len(releases)}"
+              return releases[0]["spec"]["values"]
+
+          def env_map(values):
+              return {
+                  entry["name"]: entry
+                  for entry in values["services"]["app"].get("env") or []
+              }
+
+          for env_name in ("dev", "staging", "prod"):
+              values = helmrelease_values(f"/tmp/overlay-{env_name}.yaml")
+              binding = values["services"]["app"]["objectBuckets"]["app-data"]
+              assert binding.get("mode") == "envFrom", (env_name, binding)
+              env = env_map(values)
+              assert env["APP__S3__ENDPOINT"]["value"] == "http://$(BUCKET_HOST):$(BUCKET_PORT)", (env_name, env.get("APP__S3__ENDPOINT"))
+              assert env["APP__S3__BUCKET"]["value"] == "$(BUCKET_NAME)", (env_name, env.get("APP__S3__BUCKET"))
+              assert env["APP__S3__REGION"]["value"] == "us-east-1", (env_name, env.get("APP__S3__REGION"))
+              for injected in (
+                  "AWS_ACCESS_KEY_ID",
+                  "AWS_SECRET_ACCESS_KEY",
+                  "BUCKET_HOST",
+                  "BUCKET_PORT",
+                  "BUCKET_NAME",
+              ):
+                  assert injected not in env, f"{env_name}: {injected} still declared manually"
+
+          kind_values = helmrelease_values("/tmp/overlay-kind.yaml")
+          assert kind_values.get("objectBuckets") == {}, kind_values.get("objectBuckets")
+          assert "objectBuckets" not in kind_values["services"]["app"], kind_values["services"]["app"].get("objectBuckets")
+          kind_env_from = kind_values["services"]["app"].get("envFrom") or []
+          expected_kind_env_from = [
+              {"secretRef": {"name": "test-app-full-app-data"}},
+              {"configMapRef": {"name": "test-app-full-app-data"}},
+          ]
+          assert kind_env_from == expected_kind_env_from, kind_env_from
+          kind_env = env_map(kind_values)
+          assert kind_env["APP__S3__ENDPOINT"]["value"] == "http://$(BUCKET_HOST):$(BUCKET_PORT)"
+          assert kind_env["APP__S3__BUCKET"]["value"] == "$(BUCKET_NAME)"
+
+          with open("/tmp/kind-render.yaml", encoding="utf-8") as handle:
+              rendered = [doc for doc in yaml.safe_load_all(handle) if doc]
+          app_service = next(
+              doc for doc in rendered
+              if doc.get("kind") == "Service"
+              and doc.get("apiVersion") == "serving.knative.dev/v1"
+              and doc.get("metadata", {}).get("name") == "test-app-full"
+          )
+          container = app_service["spec"]["template"]["spec"]["containers"][0]
+          assert (container.get("envFrom") or []) == expected_kind_env_from, container.get("envFrom")
+          rendered_env = {entry["name"]: entry for entry in container.get("env") or []}
+          assert rendered_env["APP__S3__ENDPOINT"]["value"] == "http://$(BUCKET_HOST):$(BUCKET_PORT)"
+          assert rendered_env["APP__S3__BUCKET"]["value"] == "$(BUCKET_NAME)"
+          print("✓ objectBuckets binding, app env mapping, and Kind envFrom fallback asserted")
+          PY
+
           echo "✓ overlay render assertions passed"
         shell: bash
 

@@ -743,6 +743,21 @@ jobs:
           VALUES_FILE=$(mktemp)
           yq eval '.spec.values' "${GENERATED_DIR}/deploy/base/helmrelease.yaml" > "${VALUES_FILE}"
 
+          # Kind has no ObjectBucketClaim provisioner: mirror the app-overlay
+          # fallback by clearing chart claims, replacing the chart bucket
+          # binding with explicit envFrom, and keeping the pre-created local
+          # RustFS Secret/ConfigMap contract.
+          if [ "${{ matrix.feature_s3 }}" = "true" ]; then
+            yq eval -i '
+              .objectBuckets = {} |
+              del(.services.app.objectBuckets) |
+              .services.app.envFrom = [
+                {"secretRef": {"name": "'"${SERVICE_NAME}"'-app-data"}},
+                {"configMapRef": {"name": "'"${SERVICE_NAME}"'-app-data"}}
+              ]
+            ' "${VALUES_FILE}"
+          fi
+
           mkdir -p "${GENERATED_DIR}/manifests-built"
 
           helm template "${SERVICE_NAME}" "${CHART_DIR}" \

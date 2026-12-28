@@ -206,6 +206,17 @@ spec:
     dragonfly:
       enabled: false
 
+    {% if feature_s3 %}
+    # Base claim definition for the app-data binding below. Environment
+    # overlays replace this map with their environment-specific bucket name
+    # (and add postgres-backups when PostgreSQL is enabled), so the base chart
+    # still renders standalone for the local/full-stack checks.
+    objectBuckets:
+      app-data:
+        storageClassName: "{{ ceph_bucket_storage_class }}"
+        bucketName: "{{ project_name | replace: '_', '-' }}-app-data"
+    {% endif %}
+
     {% if feature_flagger and workload_type == "Knative" %}
     # k6 load-tester webhook target. services.app.flagger.loadTest.webhookUrl
     # is derived from these values unless overridden per service. The chart
@@ -235,6 +246,15 @@ spec:
           imagePullSecrets:
             - name: {{ image_pull_secret }}
           {% endif %}
+        {% if feature_s3 %}
+        # Bind the chart-provisioned ObjectBucketClaim to the container as
+        # envFrom (Secret + ConfigMap). Kubelet processes envFrom entries before
+        # expanding $(VAR) references in the container env, so the app-specific
+        # APP__S3__* entries below read the injected BUCKET_* keys.
+        objectBuckets:
+          app-data:
+            mode: envFrom
+        {% endif %}
         {% if workload_type == "Deployment" %}
         # Standard Deployment workload for long-lived connections
         # (websockets/SSE). The Knative `scaling` block below is not rendered:
@@ -322,40 +342,15 @@ spec:
                 key: redis-url
           {% endif %}
           {% if feature_s3 %}
-          # Object storage is backed by the chart-created ObjectBucketClaim
-          # "<project>-app-data". The cluster's bucket provisioner publishes:
-          #   - Secret   "<project>-app-data" -> AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY
-          #   - ConfigMap "<project>-app-data" -> BUCKET_HOST / BUCKET_PORT / BUCKET_NAME
-          # both in the release namespace.
-          - name: AWS_ACCESS_KEY_ID
-            valueFrom:
-              secretKeyRef:
-                name: "{{ project_name | replace: '_', '-' }}-app-data"
-                key: AWS_ACCESS_KEY_ID
-          - name: AWS_SECRET_ACCESS_KEY
-            valueFrom:
-              secretKeyRef:
-                name: "{{ project_name | replace: '_', '-' }}-app-data"
-                key: AWS_SECRET_ACCESS_KEY
-          # BUCKET_HOST/BUCKET_PORT must be declared BEFORE APP__S3__ENDPOINT:
-          # Kubernetes expands $(VAR) references using earlier env entries only.
-          - name: BUCKET_HOST
-            valueFrom:
-              configMapKeyRef:
-                name: "{{ project_name | replace: '_', '-' }}-app-data"
-                key: BUCKET_HOST
-          - name: BUCKET_PORT
-            valueFrom:
-              configMapKeyRef:
-                name: "{{ project_name | replace: '_', '-' }}-app-data"
-                key: BUCKET_PORT
+          # The claim Secret/ConfigMap (AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY,
+          # BUCKET_HOST, BUCKET_PORT, BUCKET_NAME) comes from the envFrom
+          # binding above. These app-specific entries map the injected
+          # BUCKET_* keys to the app's APP__S3__* config; kubelet expands
+          # $(VAR) against envFrom entries before container env values.
           - name: APP__S3__ENDPOINT
             value: "http://$(BUCKET_HOST):$(BUCKET_PORT)"
           - name: APP__S3__BUCKET
-            valueFrom:
-              configMapKeyRef:
-                name: "{{ project_name | replace: '_', '-' }}-app-data"
-                key: BUCKET_NAME
+            value: "$(BUCKET_NAME)"
           - name: APP__S3__REGION
             value: "us-east-1"
           {% endif %}
