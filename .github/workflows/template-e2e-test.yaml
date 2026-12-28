@@ -746,11 +746,13 @@ jobs:
           # and applies the other local fallbacks that make local-up work.
           kubectl kustomize "${GENERATED_DIR}/deploy/dev/app-overlay" \
             | yq eval 'select(.kind == "HelmRelease") | .spec.values' - > "${VALUES_FILE}"
-          # The dev overlay replaces the app image with the local registry;
-          # restore the CI-built image after selecting the overlay values.
+          # The dev overlay replaces the app image with the local registry
+          # and points Redis at the local namespace; restore the CI image and
+          # align Redis with the chart installed by the E2E workflow.
           yq eval -i '
             .services.app.image.repository = "'"${NEW_IMAGE}"'" |
-            .services.app.image.tag = "'"${NEW_TAG}"'"
+            .services.app.image.tag = "'"${NEW_TAG}"'" |
+            (.services.app.env[]? | select(.name == "APP__REDIS__URL") | .value) = "redis://redis-master:6379"
           ' "${VALUES_FILE}"
 
           mkdir -p "${GENERATED_DIR}/manifests-built"
