@@ -53,6 +53,7 @@ jobs:
           feature_opencode_ci = false
           feature_cluster_smoke = false
           feature_grafana_dashboards = false
+          feature_keda = false
           event_source_kafka = true
           feature_cron = false
           enable_image_updates = false

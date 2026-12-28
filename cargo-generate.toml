@@ -126,6 +126,10 @@ feature_cluster_smoke = { prompt = "Verify deployments on a real cluster after C
 # Emits a labeled ConfigMap with a service dashboard plus a dev Grafana that
 # loads it through the k8s-sidecar (the kube-prometheus-stack contract).
 feature_grafana_dashboards = { prompt = "Generate a Grafana dashboard (labeled ConfigMap for a Grafana sidecar)?", type = "bool", default = false }
+# KEDA lag-based autoscaling uses Knative Eventing's first-class
+# controller-autoscaler-keda feature flag for KafkaSource consumers. It requires
+# event_source_kafka on the Knative workload; ignored for Deployment.
+feature_keda = { prompt = "Enable KEDA lag-based autoscaling for Kafka consumers? (Knative + Kafka event source only; ignored otherwise)", type = "bool", default = false }
 event_source_kafka = { prompt = "Enable Kafka event source (consumer)? (Knative workload only; ignored for Deployment)", type = "bool", default = false }
 # Scheduled work uses a Knative PingSource because CronJobSource was removed in
 # Knative Eventing v0.14. The PingSource event type is fixed at
@@ -333,6 +337,14 @@ kafka_consumer_group = { prompt = "Kafka consumer group", type = "string", defau
 kafka_managed_cluster = { prompt = "Self-deploy a chart-managed Kafka cluster and Kafka Broker (requires the operator for the chosen provider; Kind local-up falls back to the local broker)?", type = "bool", default = false }
 kafka_managed_provider = { prompt = "Managed Kafka provider (redpanda or strimzi)", type = "string", default = "redpanda" }
 
+[conditional.'event_source_kafka && workload_type == "Knative" && feature_keda'.placeholders]
+# KEDA autoscaling annotations rendered onto the main KafkaSource. Values are
+# strings in the chart API; validators below keep them numeric for Knative's
+# autoscaler (it parses them as int32).
+keda_min_scale = { prompt = "KafkaSource KEDA min-scale (default 1 keeps one consumer warm to avoid cold-start consumer-group rebalancing; 0 enables scale-to-zero)", type = "string", default = "1", regex = "^[0-9]+$" }
+keda_max_scale = { prompt = "KafkaSource KEDA max-scale (maximum consumer replicas; keep <= the topic partition count)", type = "string", default = "10", regex = "^[1-9][0-9]*$" }
+keda_lag_threshold = { prompt = "KafkaSource KEDA lag-threshold (messages of lag per replica before scaling up)", type = "string", default = "100", regex = "^[1-9][0-9]*$" }
+
 [conditional.'event_source_kafka && env_staging'.placeholders]
 kafka_bootstrap_servers_staging = { prompt = "Kafka bootstrap servers (staging)", type = "string", default = "kafka.staging.svc.cluster.local:9092" }
 
@@ -406,6 +418,17 @@ ignore = [
   # Only a managed Redpanda cluster needs the Kyverno tuning exception.
   "deploy/kyverno",
   "deploy/components/strimzi-metrics",
+]
+
+# KEDA autoscaling is only meaningful for a Knative KafkaSource. Suppress the
+# operator manifests, feature-flag ConfigMap patch, dev script, and guide when
+# the feature is off or the workload cannot render a KafkaSource.
+[conditional.'!feature_keda || workload_type == "Deployment" || !event_source_kafka']
+ignore = [
+  "deploy/infrastructure/keda",
+  "deploy/flux/keda-kustomization.yaml",
+  "scripts/dev/install-keda.sh",
+  "docs/KEDA_AUTOSCALING.md",
 ]
 
 # `kafka_managed_cluster` is only defined when `event_source_kafka` is on, so

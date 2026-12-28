@@ -67,6 +67,7 @@ feature_gha_runner = false
 feature_opencode_ci = false
 feature_cluster_smoke = false
 feature_grafana_dashboards = false
+feature_keda = false
 event_source_kafka = false
 feature_cron = false
 feature_kyverno_guardrails = false
@@ -347,6 +348,7 @@ sed -i 's/^feature_postgres = false$/feature_postgres = true/' "$V"
 sed -i 's/^feature_kafka = false$/feature_kafka = true/' "$V"
 sed -i 's/^event_source_kafka = false$/event_source_kafka = true/' "$V"
 sed -i 's/^feature_flagger = false$/feature_flagger = true/' "$V"
+sed -i 's/^feature_keda = false$/feature_keda = true/' "$V"
 sed -i 's/^feature_grafana_dashboards = false$/feature_grafana_dashboards = true/' "$V"
 sed -i 's/^feature_kyverno_guardrails = false$/feature_kyverno_guardrails = true/' "$V"
 cat >>"$V" <<'EOF'
@@ -366,6 +368,9 @@ kafka_publish_topic = ""
 kafka_consumer_group = "events-consumers"
 kafka_managed_cluster = false
 kafka_managed_provider = "redpanda"
+keda_min_scale = "1"
+keda_max_scale = "10"
+keda_lag_threshold = "100"
 kafka_broker_url = "kafka.kafka.svc.cluster.local:9092"
 kafka_event_name = "com.example.event.published"
 canary_success_rate_threshold = "99"

@@ -178,6 +178,10 @@ failed deliveries and has no delivery or dead letter sink spec.
 See [SCHEDULED_WORK.md](./SCHEDULED_WORK.md) for the schedule and payload
 configuration, delivery limits, idempotency guidance, and operational commands.
 {% endif %}
+{% if feature_keda and event_source_kafka and workload_type == "Knative" %}
+See [KEDA_AUTOSCALING.md](./KEDA_AUTOSCALING.md) for KafkaSource lag-based
+consumer scaling and the cold-start rebalance caveat.
+{% endif %}
 
 ## Advanced: Custom Event Types
 

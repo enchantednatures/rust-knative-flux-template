@@ -83,6 +83,7 @@ feature_gravitino = false
 feature_postgres = false
 feature_kafka = true
 feature_flagger = false
+feature_keda = false
 feature_cron = false
 event_source_kafka = true
 enable_image_updates = true

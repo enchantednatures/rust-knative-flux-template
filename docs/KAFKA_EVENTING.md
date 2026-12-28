@@ -91,6 +91,31 @@ This template uses a **one KafkaSource per topic** pattern:
 
 To subscribe to multiple topics, create additional KafkaSource YAML files (see [Subscribing to Multiple Kafka Topics](#subscribing-to-multiple-kafka-topics)).
 
+{% if feature_keda %}
+### KEDA Consumer Autoscaling
+
+This project enables KEDA lag-based autoscaling for the main KafkaSource using
+Knative Eventing's first-class path (`controller-autoscaler-keda: enabled` in
+`config-kafka-features` and `autoscaling.eventing.knative.dev/*` annotations on
+the KafkaSource). Flux installs KEDA cluster-wide from
+`deploy/infrastructure/keda`{% if env_local %}; `make local-up` installs it with
+`scripts/dev/install-keda.sh` (or `make dev-keda` on an existing local cluster){% endif %}.
+
+The generated KafkaSource carries:
+
+```yaml
+annotations:
+  autoscaling.eventing.knative.dev/min-scale: "{{ keda_min_scale }}"
+  autoscaling.eventing.knative.dev/max-scale: "{{ keda_max_scale }}"
+  autoscaling.eventing.knative.dev/lag-threshold: "{{ keda_lag_threshold }}"
+```
+
+Keep the default `min-scale: "1"` unless you accept cold-start consumer-group
+rebalancing: scaling to zero forces a rebalance when the first event arrives.
+See [KEDA_AUTOSCALING.md](./KEDA_AUTOSCALING.md) for the rebalance caveat,
+tuning, and verification commands.
+{% endif %}
+
 {% if kafka_managed_cluster %}
 ---
 
@@ -275,11 +300,12 @@ and every `s3-events-<event>` source.
 ### Chart support
 
 Managed Kafka requires the ksvc chart that ships the `kafka.cluster`,
-`kafka.broker`, and `kafka.triggers` values (the template pins `ksvc` 2.4.0).
-The notification wiring requires `ksvc >= 1.2.1`, and chart-managed publish
-topics (`kafka.topics`) require `ksvc >= 2.3.0`. Per-event partition counts are
-applied to the chart-rendered `Topic`/`KafkaTopic` CRs by the HelmRelease
-postRenderer.
+`kafka.broker`, and `kafka.triggers` values (`ksvc >= 0.10.0`). The
+notification wiring requires `ksvc >= 1.2.1`, chart-managed publish topics
+(`kafka.topics`) require `ksvc >= 2.3.0`, and per-source KafkaSource
+`annotations` (used by KEDA autoscaling) require `ksvc >= 2.6.0`; the template
+pins `2.6.0`. Per-event partition counts are applied to the chart-rendered
+`Topic`/`KafkaTopic` CRs by the HelmRelease postRenderer.
 {% endif %}
 
 ---
@@ -887,6 +913,15 @@ pub async fn handle_event(event: CloudEvent<Data>) -> Result<Json<Response>, App
 
 ### 2. Consumer Scaling
 
+{% if feature_keda %}
+This project scales consumers on lag with KEDA. Tune the
+`autoscaling.eventing.knative.dev/{min-scale,max-scale,lag-threshold}`
+annotations in the HelmRelease instead of editing `spec.consumers`; Knative
+ignores `consumers` while KEDA autoscaling is active. Keep `min-scale` at 1 to
+avoid cold-start consumer-group rebalancing, and keep `max-scale` at or below
+the topic partition count (3 for the generated topic). See
+[KEDA_AUTOSCALING.md](./KEDA_AUTOSCALING.md).
+{% else %}
 **Match consumers to partitions:**
 - 3 partitions → 3 consumers (optimal)
 - More consumers than partitions = idle consumers
@@ -902,6 +937,7 @@ make kafka-consumer-lag
 spec:
   consumers: 6  # Scale up
 ```
+{% endif %}
 
 ### 3. Error Handling
 

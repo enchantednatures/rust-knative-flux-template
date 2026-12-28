@@ -4,6 +4,7 @@ resources:
   - ../../kustomization-prod.yaml
   {% if feature_flagger and workload_type == "Knative" %}- ../../flagger-kustomization.yaml{% endif %}
   {% if feature_postgres %}- ../../cnpg-operator-kustomization.yaml{% endif %}
+  {% if feature_keda and event_source_kafka and workload_type == "Knative" %}- ../../keda-kustomization.yaml{% endif %}
   {% if feature_gha_runner %}- ../../gha-runner-kustomization.yaml{% endif %}
   {% if enable_image_updates %}- ../../image-policy.yaml{% endif %}
   {% if enable_image_updates %}- ../../image-repository.yaml{% endif %}

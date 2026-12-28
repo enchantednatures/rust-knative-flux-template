@@ -172,6 +172,9 @@ local-up: ## Start full local development environment (Kind + all services)
 	{% if feature_kyverno_guardrails %}
 	{% assign dev_steps = dev_steps | plus: 1 %}
 	{% endif %}
+	{% if feature_keda and event_source_kafka and workload_type == "Knative" %}
+	{% assign dev_steps = dev_steps | plus: 1 %}
+	{% endif %}
 	{% if feature_postgres %}
 	{% assign dev_steps = dev_steps | plus: 1 %}
 	{% endif %}
@@ -183,6 +186,12 @@ local-up: ## Start full local development environment (Kind + all services)
 	{% if workload_type == "Knative" %}
 	@echo "${YELLOW}[{{ dev_step }}/{{ dev_steps }}]${NC} Installing Knative Serving v1.20.0..."
 	@./scripts/dev/install-knative.sh || { echo "${RED}✗ Failed to install Knative${NC}"; exit 1; }
+	@echo ""
+	{% assign dev_step = dev_step | plus: 1 %}
+	{% endif %}
+	{% if feature_keda and event_source_kafka and workload_type == "Knative" %}
+	@echo "${YELLOW}[{{ dev_step }}/{{ dev_steps }}]${NC} Installing KEDA for Kafka consumer autoscaling..."
+	@./scripts/dev/install-keda.sh || { echo "${RED}✗ Failed to install KEDA${NC}"; exit 1; }
 	@echo ""
 	{% assign dev_step = dev_step | plus: 1 %}
 	{% endif %}
@@ -431,6 +440,12 @@ dev-observability: ## Deploy observability stack (Jaeger, Prometheus, OTel{% if 
 .PHONY: dev-kyverno
 dev-kyverno: ## Install Kyverno so the generated scaling guardrails are enforced
 	@./scripts/dev/install-kyverno.sh
+{% endif %}
+
+{% if feature_keda and event_source_kafka and workload_type == "Knative" %}
+.PHONY: dev-keda
+dev-keda: ## Install KEDA and enable Knative Kafka autoscaling on an existing local cluster
+	@./scripts/dev/install-keda.sh
 {% endif %}
 
 .PHONY: dev-deploy

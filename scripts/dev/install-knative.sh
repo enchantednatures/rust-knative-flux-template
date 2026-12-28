@@ -114,7 +114,15 @@ echo ""
 echo -e "${GREEN}✓ Knative Serving v${KNATIVE_VERSION} installed successfully${NC}"
 echo ""
 
-{% if feature_cron %}
+{% if event_source_kafka and workload_type == "Knative" %}
+# Kafka event source needs Knative Eventing core plus the Kafka controller and
+# KafkaSource data plane (install-knative-kafka.sh installs Eventing core too).
+"${SCRIPT_DIR}/install-knative-kafka.sh"
+
+echo -e "${YELLOW}→${NC} Eventing Kafka status:"
+kubectl get deployments -n knative-eventing
+echo ""
+{% elsif feature_cron and workload_type == "Knative" %}
 # Scheduled work uses Knative PingSource, which needs Eventing.
 "${SCRIPT_DIR}/install-knative-eventing.sh"
 

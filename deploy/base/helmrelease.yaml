@@ -345,7 +345,7 @@ spec:
         workload:
           type: Deployment
           replicas: {{ workload_replicas }}
-          # ksvc 2.4.0 renders the Deployment strategy natively from these
+          # ksvc 2.6.0 renders the Deployment strategy natively from these
           # values. `Recreate` stops the old pod before starting the new one;
           # maxUnavailable/maxSurge apply only to RollingUpdate, so they are
           # omitted for Recreate (the chart rejects non-default values there).
@@ -751,6 +751,15 @@ spec:
         {{ kafka_source_key }}:
           topic: "{{ kafka_source_topic_effective }}"
           consumerGroup: "{{ kafka_consumer_group }}"
+          {% if feature_keda %}
+          # Knative Eventing's first-class KEDA autoscaler reads these
+          # annotations from the KafkaSource and copies them to the
+          # ConsumerGroup/ScaledObject. Values are strings on the chart API.
+          annotations:
+            autoscaling.eventing.knative.dev/min-scale: "{{ keda_min_scale }}"
+            autoscaling.eventing.knative.dev/max-scale: "{{ keda_max_scale }}"
+            autoscaling.eventing.knative.dev/lag-threshold: "{{ keda_lag_threshold }}"
+          {% endif %}
           {% if kafka_managed_cluster == false %}
           bootstrapServers:
             - "kafka.kafka.svc.cluster.local:9092"

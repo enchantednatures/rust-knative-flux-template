@@ -27,6 +27,7 @@ scripts/
     ├── install-knative.sh        # Install Knative Serving + Kourier
     ├── install-knative-eventing.sh # Install Eventing core (PingSource)
     ├── install-knative-kafka.sh  # Install Knative Kafka controller
+    ├── install-keda.sh           # Install KEDA + enable Kafka autoscaler
     ├── deploy-infrastructure.sh  # Deploy Redis, RustFS, Kafka
     ├── deploy-observability.sh   # Deploy Jaeger, Prometheus, OTel
     ├── deploy-postgres.sh        # Deploy the CNPG cluster
@@ -142,11 +143,19 @@ Installs Knative Serving v1.20.0 with the Kourier ingress.
 
 #### `dev/install-knative-eventing.sh`
 Installs Knative Eventing core and the PingSource CRD (needed by
-`feature_cron`). Requires cluster-admin.
+`feature_cron`; `event_source_kafka` uses `install-knative-kafka.sh`, which
+installs Eventing core too). Requires cluster-admin.
 
 #### `dev/install-knative-kafka.sh`
-Installs the Knative Kafka controller and broker (needed by
-`event_source_kafka` / `feature_kafka`).
+Installs Knative Eventing core plus the Kafka controller and KafkaSource data
+plane (needed by `event_source_kafka` on Knative workloads). Honors an existing
+`KUBECONFIG`.
+
+#### `dev/install-keda.sh`
+Installs KEDA via its pinned upstream manifest and enables Knative Eventing's
+`controller-autoscaler-keda` feature flag in `config-kafka-features`
+(`feature_keda`). Requires the Knative Eventing Kafka controller to be
+installed first; invoked by `make local-up` and `make dev-keda`.
 
 #### `dev/deploy-infrastructure.sh`
 Deploys Redis, RustFS, and (when enabled) Kafka, then creates the RustFS

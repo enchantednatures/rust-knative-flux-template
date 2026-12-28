@@ -1,0 +1,36 @@
+# FluxCD Kustomization: installs the KEDA operator cluster-wide and enables
+# Knative Eventing's controller-autoscaler-keda feature flag.
+#
+# KEDA is a cluster-wide controller (like Flagger and CloudNativePG) — install
+# it once per cluster via this Kustomization, not per application namespace.
+#
+# The app Kustomizations (kustomization-{env}.yaml) declare dependsOn this
+# resource so KEDA CRDs and the feature flag exist before KafkaSources are
+# applied.
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: keda
+  namespace: flux-system
+spec:
+  interval: 1h
+  path: ./deploy/infrastructure/keda
+  prune: true
+  sourceRef:
+    kind: GitRepository
+    name: {{ project_name | replace: "_", "-" }}
+  wait: true
+  timeout: 10m
+  healthChecks:
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: keda-operator
+      namespace: keda
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: keda-metrics-apiserver
+      namespace: keda
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: keda-admission
+      namespace: keda

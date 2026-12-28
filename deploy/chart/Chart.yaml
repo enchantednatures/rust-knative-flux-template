@@ -4,5 +4,5 @@ version: 0.1.0
 type: application
 dependencies:
   - name: ksvc
-    version: "2.4.0"
+    version: "2.6.0"
     repository: "oci://ghcr.io/enchantednatures/charts"

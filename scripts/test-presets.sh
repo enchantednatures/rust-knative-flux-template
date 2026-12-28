@@ -288,6 +288,15 @@ for rel in (
 ):
     check_path(rel, flagger_active, "feature_flagger gated on Knative workload")
 
+keda_active = flag("feature_keda") and flag("event_source_kafka") and not deployment
+for rel in (
+    "deploy/infrastructure/keda",
+    "deploy/flux/keda-kustomization.yaml",
+    "scripts/dev/install-keda.sh",
+    "docs/KEDA_AUTOSCALING.md",
+):
+    check_path(rel, keda_active, "feature_keda gated on Knative Kafka event source")
+
 cron_active = flag("feature_cron") and not deployment
 check_text(helm, r"^\s+pingsources:\s*$", cron_active, "feature_cron gated on Knative workload")
 for rel in ("docs/SCHEDULED_WORK.md", "scripts/dev/install-knative-eventing.sh"):
@@ -392,8 +401,11 @@ with open(src, "rb") as fh:
 values = data["values"]
 values.update({
     "feature_flagger": True,
+    "feature_keda": True,
     "event_source_kafka": True,
     "feature_cron": True,
+    # feature_keda is ignored for Deployment (workload_type == Deployment), so
+    # its conditional scale prompts stay inactive and are not required here.
     "canary_success_rate_threshold": "99",
     "canary_latency_threshold_ms": "500",
     "flagger_prometheus_url_staging": "http://prometheus.staging.svc.cluster.local:9090",

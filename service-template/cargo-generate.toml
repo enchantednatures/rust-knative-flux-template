@@ -107,7 +107,7 @@ kafka_consumer_group = { prompt = "Kafka consumer group for this service", type 
 kafka_source_topic = { prompt = "Kafka topic consumed by the Knative KafkaSource (empty = kafka_topic)", type = "string", default = "" }
 kafka_publish_topic = { prompt = "Kafka topic used by the event publisher (empty = kafka_topic)", type = "string", default = "" }
 
-# ksvc 2.4.0 chart canary metric gates (per-service). Builtin gates query the
+# ksvc 2.6.0 chart canary metric gates (per-service). Builtin gates query the
 # cluster-wide Flagger operator's metricsServer; per-environment Prometheus
 # addresses are only used by the platform's custom MetricTemplate gate.
 canary_success_rate_threshold = { prompt = "Minimum HTTP success rate % for canary promotion", type = "string", default = "99" }

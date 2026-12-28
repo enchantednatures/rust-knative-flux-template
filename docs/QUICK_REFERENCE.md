@@ -76,7 +76,7 @@
 {% if env_local %}
 ```bash
 {% if env_local %}
-make local-up      # Start Kind{% if workload_type == "Knative" %} + Knative{% endif %}{% if feature_redis %} + Redis{% endif %} + RustFS + Kafka + PostgreSQL
+make local-up      # Start Kind{% if workload_type == "Knative" %} + Knative{% endif %}{% if feature_redis %} + Redis{% endif %} + RustFS + Kafka + PostgreSQL{% if feature_keda and event_source_kafka and workload_type == "Knative" %} + KEDA{% endif %}
 {% endif %}
 {% if env_local %}
 make dev-logs    # Follow service logs
@@ -182,6 +182,9 @@ cargo run
 {% endif %}
 {% if event_source_kafka and workload_type == "Knative" %}
 - **KAFKA_EVENTING.md** - Event-driven architecture guide
+{% endif %}
+{% if feature_keda and event_source_kafka and workload_type == "Knative" %}
+- **KEDA_AUTOSCALING.md** - Kafka consumer lag autoscaling and rebalance caveats
 {% endif %}
 - **POSTGRES.md** - Database operations and backup/recovery
 - **SECURITY.md** - Security hardening guide
