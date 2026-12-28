@@ -462,6 +462,16 @@ jobs:
           kafka_topic = "events"
           TOML_KAFKA_COMMON
           fi
+          if [[ "${{ matrix.feature_kafka }}" == "true" ]]; then
+            cat >> "$TEMP_DIR/template-values.toml" <<'TOML_KAFKA_PUBLISH'
+          kafka_publish_topic = ""
+          TOML_KAFKA_PUBLISH
+          fi
+          if [[ "${{ matrix.event_source_kafka }}" == "true" ]]; then
+            cat >> "$TEMP_DIR/template-values.toml" <<'TOML_KAFKA_SOURCE'
+          kafka_source_topic = ""
+          TOML_KAFKA_SOURCE
+          fi
 
           # Kafka event source values (prompted when event_source_kafka = true)
           if [[ "${{ matrix.event_source_kafka }}" == "true" ]]; then
@@ -2044,6 +2054,7 @@ jobs:
           project_author = "CI Bot <ci@github.com>"
           workload_type = "Knative"
           feature_s3 = true
+          feature_gravitino = false
           feature_kafka = true
           feature_postgres = false
           feature_flagger = false
@@ -2073,6 +2084,8 @@ jobs:
           image_registry = "ghcr.io"
           use_default_scaling = true
           kafka_topic = "events"
+          kafka_source_topic = ""
+          kafka_publish_topic = ""
           kafka_consumer_group = "marrakesh-consumers"
           kafka_bootstrap_servers_staging = "kafka.staging.svc.cluster.local:9092"
           kafka_bootstrap_servers_prod = "kafka.prod.svc.cluster.local:9092"
@@ -2356,6 +2369,7 @@ jobs:
           project_author = "CI Bot <ci@github.com>"
           workload_type = "Knative"
           feature_s3 = true
+          feature_gravitino = false
           feature_kafka = true
           feature_postgres = false
           feature_flagger = false
@@ -2634,6 +2648,7 @@ jobs:
           project_author = "CI Bot <ci@github.com>"
           workload_type = "Knative"
           feature_s3 = true
+          feature_gravitino = false
           feature_kafka = true
           feature_postgres = false
           feature_flagger = false
@@ -2674,6 +2689,8 @@ jobs:
           image_registry = "ghcr.io"
           use_default_scaling = true
           kafka_topic = "events"
+          kafka_source_topic = ""
+          kafka_publish_topic = ""
           kafka_consumer_group = "marrakesh-all-events-consumers"
           kafka_bootstrap_servers_staging = "kafka.staging.svc.cluster.local:9092"
           kafka_bootstrap_servers_prod = "kafka.prod.svc.cluster.local:9092"
@@ -2823,6 +2840,7 @@ jobs:
           env_prod = true
           feature_redis = true
           feature_s3 = false
+          feature_gravitino = false
           feature_postgres = false
           feature_kafka = true
           feature_flagger = false
@@ -2847,6 +2865,8 @@ jobs:
           network_policy_allow_all = false
           use_default_scaling = true
           kafka_topic = "events"
+          kafka_source_topic = ""
+          kafka_publish_topic = ""
           kafka_consumer_group = "keda-app-consumers"
           kafka_managed_cluster = false
           kafka_managed_provider = "redpanda"
@@ -3916,6 +3936,7 @@ jobs:
           project_author = "CI Bot <ci@github.com>"
           workload_type = "Knative"
           feature_s3 = true
+          feature_gravitino = false
           feature_kafka = false
           feature_postgres = false
           feature_flagger = false
@@ -3936,6 +3957,7 @@ jobs:
           image_registry = "ghcr.io"
           use_default_scaling = true
           kafka_topic = "events"
+          kafka_source_topic = ""
           kafka_consumer_group = "test-bucket-events-consumers"
           kafka_bootstrap_servers_staging = "kafka.staging.svc.cluster.local:9092"
           kafka_bootstrap_servers_prod = "kafka.prod.svc.cluster.local:9092"
