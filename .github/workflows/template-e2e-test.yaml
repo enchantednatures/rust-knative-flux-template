@@ -741,19 +741,22 @@ jobs:
           ' "${GENERATED_DIR}/deploy/base/helmrelease.yaml"
 
           VALUES_FILE=$(mktemp)
-          # Use the Kind app-overlay values (not raw base values): the overlay
-          # clears chart-claimed ObjectBuckets, wires the local RustFS envFrom,
-          # and applies the other local fallbacks that make local-up work.
-          kubectl kustomize "${GENERATED_DIR}/deploy/dev/app-overlay" \
-            | yq eval 'select(.kind == "HelmRelease") | .spec.values' - > "${VALUES_FILE}"
-          # The dev overlay replaces the app image with the local registry
-          # and points Redis at the local namespace; restore the CI image and
-          # align Redis with the chart installed by the E2E workflow.
-          yq eval -i '
-            .services.app.image.repository = "'"${NEW_IMAGE}"'" |
-            .services.app.image.tag = "'"${NEW_TAG}"'" |
-            (.services.app.env[]? | select(.name == "APP__REDIS__URL") | .value) = "redis://redis-master:6379"
-          ' "${VALUES_FILE}"
+          yq eval '.spec.values' "${GENERATED_DIR}/deploy/base/helmrelease.yaml" > "${VALUES_FILE}"
+
+          # Kind has no ObjectBucketClaim provisioner: mirror the app-overlay
+          # fallback by clearing chart claims, replacing the chart bucket
+          # binding with explicit envFrom, and keeping the pre-created local
+          # RustFS Secret/ConfigMap contract.
+          if [ "${{ matrix.feature_s3 }}" = "true" ]; then
+            yq eval -i '
+              .objectBuckets = {} |
+              del(.services.app.objectBuckets) |
+              .services.app.envFrom = [
+                {"secretRef": {"name": "'"${SERVICE_NAME}"'-app-data"}},
+                {"configMapRef": {"name": "'"${SERVICE_NAME}"'-app-data"}}
+              ]
+            ' "${VALUES_FILE}"
+          fi
 
           mkdir -p "${GENERATED_DIR}/manifests-built"
 
