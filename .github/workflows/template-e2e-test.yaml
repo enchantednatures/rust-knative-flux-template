@@ -733,6 +733,11 @@ jobs:
           NEW_IMAGE="${{ env.REGISTRY }}/${{ github.repository }}/${SERVICE_NAME}"
           NEW_TAG="${{ steps.image-meta.outputs.image_tag }}"
 
+          if grep -q 'serviceAccountName' "${CHART_DIR}/templates/common.yaml"; then
+            echo "❌ generated chart common.yaml still contains the ServiceAccount workaround shim"
+            exit 1
+          fi
+
           helm dependency build "${CHART_DIR}"
 
           yq eval -i '

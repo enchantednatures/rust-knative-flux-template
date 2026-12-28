@@ -1282,6 +1282,14 @@ GitHub event (workflow_dispatch / pull_request / /oc comment)
   longer duplicates the claim wiring; the Kind app-overlay drops the binding
   and supplies the RustFS claim-named objects through an explicit envFrom. CI
   renders assert the Secret/ConfigMap references and endpoint/key expansion.
+- native-ksvc-service-account-name: Bumped the local chart dependency from
+  `ksvc` 2.0.0 to 2.1.0 and deleted the `deploy/chart/templates/common.yaml`
+  ServiceAccount shim (it now only invokes `ksvc.loader.generate`). HelmRelease
+  values pass `services.<key>.serviceAccountName` directly; the service template
+  sets it from `service_account` or the generated `<service>-sa` (removing the
+  Flux post-renderer patches), and `ksvc` renders/validates it natively for
+  Knative Services and Deployments. Tests/docs cover native values, absent
+  post-renderers, unset defaults, and invalid/non-string rejection.
 - route-latency-histograms: Shared `service_core::middleware::metrics_middleware`
   records `http_requests_total` and `http_request_duration_seconds` (explicit
   1ms–10s buckets) with a bounded `route` label from axum `MatchedPath`

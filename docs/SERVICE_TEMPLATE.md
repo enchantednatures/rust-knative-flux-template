@@ -61,10 +61,11 @@ warning, unless `--disable-pdb` was already passed. `--kafka-topic`,
 an existing topic and consumer group without editing the generated manifests;
 the dry-run next-step guidance checks each effective topic (deduped) using the
 sanitized `kafka.sources` key. `--service-account` renders
-`deploy/base/serviceaccount.yaml` and uses a HelmRelease post-renderer patch to
-set `serviceAccountName` on the Knative Service or Deployment pod template. A
-Knative source's generated DLQ name is truncated to the chart's 63-character
-limit so the post-renderer patch still targets the right Service.
+`deploy/base/serviceaccount.yaml` and sets `services.app.serviceAccountName`
+in the HelmRelease values, which the chart renders on the Knative Service or
+Deployment pod template. A Knative source's generated DLQ name is truncated to
+the chart's 63-character limit so the DLQ post-renderer patch still targets the
+right Service.
 
 Example:
 
@@ -218,11 +219,12 @@ Services that call the Kubernetes API can opt in with
   `ClusterRole` and `ClusterRoleBinding` instead of the namespaced pair.
 
 All names are prefixed with the service slug so multiple services can share a
-namespace. The HelmRelease attaches the ServiceAccount to the chart-rendered
-Knative Service or Deployment with a Flux post-renderer (`serviceAccountName`),
-which works with the pinned chart's rendered workload even though the chart
-does not expose a per-service `serviceAccountName` value. Per-environment
-overlays keep binding subjects in the environment's namespace.
+namespace. The HelmRelease sets the native `services.app.serviceAccountName`
+value to the generated ServiceAccount (or to an explicit `service_account` when
+both are provided), and `ksvc` 2.1.0 renders it as
+`spec.template.spec.serviceAccountName` on the Knative Service or Deployment pod
+template. Per-environment overlays keep binding subjects in the environment's
+namespace.
 
 Customize the rule with `--service-account-resources configmaps,pods`,
 `--service-account-verbs get,list,watch`, and `--service-account-api-group apps`
@@ -231,8 +233,8 @@ equivalent wrapper variables are `SERVICE_ACCOUNT_CLUSTER_WIDE`,
 `SERVICE_ACCOUNT_API_GROUP`, `SERVICE_ACCOUNT_RESOURCES`, and
 `SERVICE_ACCOUNT_VERBS`. The option and rule inputs are recorded in
 `services/<service-slug>/.cargo-generate/values.toml`, so template updates
-re-render the same RBAC. When the option is off (the default), no RBAC file or
-workload override is generated.
+re-render the same RBAC. When the option is off (the default), no RBAC file,
+`serviceAccountName` value, or post-renderer patch is generated.
 
 Namespaced RBAC objects (`ServiceAccount`, `Role`, `RoleBinding`) get explicit
 `metadata.namespace` patches in each per-environment overlay (and binding

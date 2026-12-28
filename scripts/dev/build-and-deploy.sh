@@ -272,7 +272,7 @@ if ! helm template "${SERVICE}" "${CHART_DIR}" \
 fi
 
 # Apply HelmRelease postRenderers (for example the Recreate strategy patch,
-# since ksvc 2.0.0 renders RollingUpdate unconditionally). Flux applies these
+# since ksvc 2.1.0 renders RollingUpdate unconditionally). Flux applies these
 # in-cluster; local dev renders the chart directly so mirror them here.
 POST_COUNT=$(printf '%s\n' "${HR_DOC}" | yq eval '.spec.postRenderers // [] | length' -)
 if [[ "${POST_COUNT}" != "0" && "${POST_COUNT}" != "null" ]]; then

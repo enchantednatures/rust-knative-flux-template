@@ -22,7 +22,7 @@ spec:
   chart:
     spec:
       # Resolved from the platform GitRepository root. Every service renders the
-      # same local wrapper chart, which depends on the pinned ksvc chart (2.0.0).
+      # same local wrapper chart, which depends on the pinned ksvc chart (2.1.0).
       chart: ./deploy/chart
       sourceRef:
         # FULL sourceRef: the PLATFORM GitRepository, never this service.
@@ -33,8 +33,6 @@ spec:
   {% assign has_post_renderers = false %}
   {% if kafka_source and workload_deployment == false %}{% assign has_post_renderers = true %}{% endif %}
   {% if workload_deployment and workload_strategy_type == "Recreate" %}{% assign has_post_renderers = true %}{% endif %}
-  {% if enable_service_account %}{% assign has_post_renderers = true %}{% endif %}
-  {% if service_account != "" %}{% assign has_post_renderers = true %}{% endif %}
   {% if has_post_renderers %}
   postRenderers:
     {% if kafka_source and workload_deployment == false %}
@@ -55,7 +53,7 @@ spec:
                 value: []
     {% endif %}
     {% if workload_deployment and workload_strategy_type == "Recreate" %}
-    # ksvc 2.0.0 renders `strategy.type: RollingUpdate` unconditionally. Patch
+    # ksvc 2.1.0 renders `strategy.type: RollingUpdate` unconditionally. Patch
     # the rendered Deployment to Recreate so a singleton rollout stops the old
     # pod before starting the new one. Flux and the local deploy script apply
     # HelmRelease postRenderers; plain `helm install` of deploy/chart does not.
@@ -70,47 +68,6 @@ spec:
                 value:
                   type: Recreate
     {% endif %}
-    {% if enable_service_account %}
-    # The pinned ksvc chart has no services.<key>.serviceAccountName value,
-    # so attach the generated ServiceAccount to the chart-rendered workload
-    # via a Flux HelmRelease post-renderer.
-    - kustomize:
-        patches:
-          - target:
-              {% if workload_deployment %}
-              group: apps
-              version: v1
-              kind: Deployment
-              {% else %}
-              group: serving.knative.dev
-              version: v1
-              kind: Service
-              {% endif %}
-              name: "{{ service_name }}"
-            patch: |-
-              - op: add
-                path: /spec/template/spec/serviceAccountName
-                value: "{{ service_name }}-sa"
-    {% endif %}
-    {% if service_account != "" %}
-    - kustomize:
-        patches:
-          - target:
-              {% if workload_deployment %}
-              group: apps
-              version: v1
-              kind: Deployment
-              {% else %}
-              group: serving.knative.dev
-              version: v1
-              kind: Service
-              {% endif %}
-              name: "{{ service_name }}"
-            patch: |-
-              - op: add
-                path: /spec/template/spec/serviceAccountName
-                value: "{{ service_account }}"
-    {% endif %}
   {% endif %}
   values:
     global:
@@ -124,16 +81,21 @@ spec:
       # global.fullnameOverride (the service slug).
       app:
         nameOverride: ""
+        {% if service_account != "" %}
+        serviceAccountName: "{{ service_account }}"
+        {% elsif enable_service_account %}
+        serviceAccountName: "{{ service_name }}-sa"
+        {% endif %}
         image:
           repository: "{{ image_registry }}/{{ github_org }}/{{ project_slug }}-{{ service_name }}"
           tag: "latest"  # {"$imagepolicy": "flux-system:{{ project_slug }}-{{ service_name }}:tag"}
         {% if workload_deployment %}
         # Plain Deployment workload. Knative autoscaling annotations and HPA are
-        # never rendered in this mode (chart 2.0.0 has no HPA support).
+        # never rendered in this mode (chart 2.1.0 has no HPA support).
         workload:
           type: Deployment
           replicas: {% if replicas != "" %}{{ replicas }}{% else %}2{% endif %}
-          # ksvc 2.0.0 renders `type: RollingUpdate` from these fields. When
+          # ksvc 2.1.0 renders `type: RollingUpdate` from these fields. When
           # workload_strategy_type is Recreate, the HelmRelease postRenderer
           # above replaces the strategy block; maxUnavailable/maxSurge are
           # then ignored (the chart schema still requires them).
@@ -295,9 +257,9 @@ spec:
                   path: ca.crt
         {% endif %}
         {% if enable_flagger and workload_deployment == false %}
-        # Canary is Knative-only in chart 2.0.0. The template also prunes this
+        # Canary is Knative-only in chart 2.1.0. The template also prunes this
         # file for Deployment mode; the Liquid guard is defence in depth.
-        # ksvc 2.0.0 exposes these per-service thresholds in place of the
+        # ksvc 2.1.0 exposes these per-service thresholds in place of the
         # removed Prometheus address field; the builtin gates use the platform Flagger
         # operator's cluster-wide metricsServer. The k6 load test and custom
         # metric gate stay disabled for added services (the platform project

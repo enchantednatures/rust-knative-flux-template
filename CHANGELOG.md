@@ -6,6 +6,18 @@ are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- Adopted native `ksvc` 2.1.0 `services.<key>.serviceAccountName` rendering.
+  Bumped the chart dependency and lock, removed the local wrapper-chart
+  ServiceAccount shim (`deploy/chart/templates/common.yaml` now only invokes
+  the ksvc loader), and pass `serviceAccountName` directly from generated
+  HelmRelease values (including added-service ServiceAccounts/RBAC). Removed the
+  service-template HelmRelease post-renderer patches and updated docs/tests to
+  assert native value rendering and invalid-name rejection.
+
 ## [1.4.0] - 2026-12-23
 
 ### Added

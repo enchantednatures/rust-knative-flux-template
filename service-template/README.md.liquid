@@ -74,7 +74,7 @@ This service owns its complete deploy subtree under
 `services/{{ service_slug }}/deploy/`:
 
 - `base/` - one Flux `HelmRelease` for `{{ service_slug }}`, rendering the
-  project's local `deploy/chart` (pinned `ksvc` chart 2.0.0). The sourceRef is
+  project's local `deploy/chart` (pinned `ksvc` chart 2.1.0). The sourceRef is
   the platform `GitRepository` (`{{ project_slug }}` in `flux-system`).
 {%- if include_postgres %}
 - `base/database.yaml` - a CloudNativePG `Database` CR for `{{ db_name }}` on
@@ -90,7 +90,7 @@ This service owns its complete deploy subtree under
   and {% if service_account_cluster_wide %}a minimal `ClusterRole`/`ClusterRoleBinding`{% else %}a minimal namespaced `Role`/`RoleBinding`{% endif %}
   allowing `{{ service_account_verbs }}` on `{{ service_account_resources }}` in
   the `{% if service_account_api_group == "" %}core{% else %}{{ service_account_api_group }}{% endif %}` API group. The
-  HelmRelease attaches the ServiceAccount to the chart-rendered workload.
+  HelmRelease sets `services.app.serviceAccountName` to this account.
 {%- endif %}
 - Enabled environment overlays - per-environment namespace, scaling/replicas,
   resources, and environment values (`env_local`/`env_dev`/`env_staging`/`env_prod`
@@ -133,22 +133,22 @@ service FQDN).
 {%- if service_account != "" %}
 
 The workload runs as the `{{ service_account }}` ServiceAccount rendered in
-`deploy/base/serviceaccount.yaml`; a HelmRelease post-renderer binds
-`serviceAccountName` on the pod template.
+`deploy/base/serviceaccount.yaml`; the HelmRelease sets
+`services.app.serviceAccountName` to it.
 {%- endif %}
 
 Set `services.app.serviceAccountName` in the HelmRelease values to run under an
 existing Kubernetes ServiceAccount (both workload modes); omitting it keeps the
 default ServiceAccount. The chart does not create the ServiceAccount or RBAC.
 
-### Chart 2.0.0 limitations
+### Chart 2.1.0 limitations
 
 - No HorizontalPodAutoscaler is rendered for Deployment workloads.
 - Flagger canaries target Knative Services only; the chart fails closed for a
   Deployment.
 - KafkaSource sinks must reference a Knative Service, so Deployment services can
   publish to Kafka but cannot consume through a KafkaSource.
-- The 2.0.0 `pingsources` feature is not used by this template.
+- The `pingsources` feature is not used by this template.
 
 ## Run locally
 

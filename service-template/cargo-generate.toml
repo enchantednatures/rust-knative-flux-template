@@ -72,8 +72,8 @@ enable_flagger = { prompt = "Enable Flagger canary promotion (Knative only)?", t
 enable_image_updates = { prompt = "Add Flux image-update resources for this service?", type = "bool", default = false }
 # Opt-in Kubernetes API access. Generates a service-scoped ServiceAccount plus
 # a minimal namespaced Role/RoleBinding; ClusterRole/ClusterRoleBinding is used
-# only when explicitly requested. The generated HelmRelease attaches the
-# ServiceAccount to the chart-rendered workload via a post-renderer.
+# only when explicitly requested. The generated HelmRelease sets the native
+# services.app.serviceAccountName value to that generated ServiceAccount.
 enable_service_account = { prompt = "Generate a service-scoped ServiceAccount and minimal RBAC?", type = "bool", default = false }
 service_account_cluster_wide = { prompt = "Use ClusterRole/ClusterRoleBinding instead of Role/RoleBinding (only if cluster-scoped access is required)?", type = "bool", default = false }
 service_account_api_group = { prompt = "RBAC rule API group (empty = core API group)", type = "string", default = "" }
@@ -84,7 +84,7 @@ service_account_verbs = { prompt = "RBAC rule verbs (comma-separated)", type = "
 # defaults in the overlays (dev 1, staging 2, prod 3); a positive integer
 # overrides every environment. `pdb_enabled` controls the chart-owned
 # PodDisruptionBudget; `service_account` renders a ServiceAccount manifest and
-# binds the workload to it when non-empty.
+# sets services.app.serviceAccountName when non-empty.
 replicas = { prompt = "Deployment replica override (empty = per-env defaults)", type = "string", default = "" }
 pdb_enabled = { prompt = "Render a PodDisruptionBudget for Deployment workloads?", type = "bool", default = true }
 service_account = { prompt = "ServiceAccount name for the workload (empty = none)", type = "string", default = "" }
@@ -106,7 +106,7 @@ kafka_topic = { prompt = "Kafka topic for this service (defaults to <slug>-event
 kafka_consumer_group = { prompt = "Kafka consumer group for this service", type = "string", default = "events-consumers" }
 kafka_source_topic = { prompt = "Kafka topic consumed by the Knative KafkaSource (empty = kafka_topic)", type = "string", default = "" }
 
-# ksvc 2.0.0 chart canary metric gates (per-service). Builtin gates query the
+# ksvc 2.1.0 chart canary metric gates (per-service). Builtin gates query the
 # cluster-wide Flagger operator's metricsServer; per-environment Prometheus
 # addresses are only used by the platform's custom MetricTemplate gate.
 canary_success_rate_threshold = { prompt = "Minimum HTTP success rate % for canary promotion", type = "string", default = "99" }

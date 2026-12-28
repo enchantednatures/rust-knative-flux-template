@@ -264,7 +264,13 @@ jobs:
             echo "FAIL: vendored ksvc tarball present; Flux resolves the OCI dependency from Chart.lock"
             exit 1
           fi
-          echo "✓ Chart.lock pins ksvc ${VERSION}; no vendored tarball"
+          if grep -q 'serviceAccountName' deploy/chart/templates/common.yaml; then
+            echo "FAIL: deploy/chart/templates/common.yaml still contains the ServiceAccount workaround shim"
+            exit 1
+          fi
+          grep -q 'ksvc.loader.generate' deploy/chart/templates/common.yaml \
+            || { echo "FAIL: deploy/chart/templates/common.yaml does not invoke the ksvc loader"; exit 1; }
+          echo "✓ Chart.lock pins ksvc ${VERSION}; no vendored tarball; native ServiceAccount rendering"
         shell: bash
 
       - name: Generate template and run build & lint checks
@@ -884,6 +890,10 @@ jobs:
             echo "FAIL: generated project vendors the ksvc tarball; Flux resolves it from Chart.lock"
             exit 1
           fi
+          if grep -q 'serviceAccountName' deploy/chart/templates/common.yaml; then
+            echo "FAIL: generated deploy/chart/templates/common.yaml still contains the ServiceAccount shim"
+            exit 1
+          fi
           echo "✓ generated project pins ksvc ${VERSION} via Chart.lock; no vendored tarball"
         shell: bash
 
@@ -1376,7 +1386,8 @@ jobs:
           assert_eq "default Deployment ServiceAccount unset" "" \
             "$(yq 'select(.kind == "Deployment") | .spec.template.spec.serviceAccountName // ""' "$RENDERED" | head -1)"
 
-          # services.app.serviceAccountName is wired into the Deployment pod spec.
+          # services.app.serviceAccountName is rendered natively by ksvc 2.1.0
+          # into the Deployment pod spec (no HelmRelease postRenderer).
           yq eval -i '.spec.values.services.app.serviceAccountName = "custom-sa"' \
             deploy/base/helmrelease.yaml
           yq eval '.spec.values' deploy/base/helmrelease.yaml > "$VALUES_FILE"
@@ -1407,11 +1418,25 @@ jobs:
           assert_sa_rejected "empty label in serviceAccountName" '"a..b"'
           assert_sa_rejected "leading hyphen in serviceAccountName label" '"a.-b"'
           assert_sa_rejected "trailing hyphen in serviceAccountName label" '"a-.b"'
-          assert_sa_rejected "overlong serviceAccountName label" '"abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghij12"'
+          assert_sa_rejected "overlong serviceAccountName (>253 chars)" '"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"'
           assert_sa_rejected "falsy non-string serviceAccountName (false)" 'false'
           assert_sa_rejected "falsy non-string serviceAccountName (empty list)" '[]'
+          LONG_SA="$(printf 'a%.0s' {1..63}).$(printf 'a%.0s' {1..63}).$(printf 'a%.0s' {1..63}).$(printf 'a%.0s' {1..61})"
+          for SA_VALID in "custom-sa" "a.b" "$LONG_SA"; do
+            yq eval -i ".spec.values.services.app.serviceAccountName = \"${SA_VALID}\"" deploy/base/helmrelease.yaml
+            yq eval '.spec.values' deploy/base/helmrelease.yaml > "$VALUES_FILE"
+            helm template "$PROJECT_NAME" deploy/chart -f "$VALUES_FILE" -n default > "$RENDERED"
+            assert_eq "valid serviceAccountName renders" "$SA_VALID" \
+              "$(yq 'select(.kind == "Deployment") | .spec.template.spec.serviceAccountName' "$RENDERED" | head -1)"
+            yq eval -i 'del(.spec.values.services.app.serviceAccountName)' deploy/base/helmrelease.yaml
+          done
           yq eval '.spec.values' deploy/base/helmrelease.yaml > "$VALUES_FILE"
           helm template "$PROJECT_NAME" deploy/chart -f "$VALUES_FILE" -n default > "$RENDERED"
+          if yq eval '.spec.postRenderers // [] | .[].kustomize.patches[]?.patch // ""' deploy/base/helmrelease.yaml \
+            | grep -q 'serviceAccountName'; then
+            echo "FAIL: serviceAccountName is patched via postRenderer instead of chart values"
+            exit 1
+          fi
 
           # Annotations are a pass-through map: add one and re-render.
           yq eval -i \
@@ -1448,7 +1473,7 @@ jobs:
             "$(yq 'select(.kind == "HelmRelease") | .spec.values.services.app.podDisruptionBudget.enabled' /tmp/deployment-prod.yaml)"
 
           # Singleton Recreate + explicit PDB off, rendered through the
-          # HelmRelease postRenderer (the ksvc 2.0.0 chart itself only renders
+          # HelmRelease postRenderer (the ksvc 2.1.0 chart itself only renders
           # RollingUpdate). Copy the Template source because cargo-generate
           # reads --path from the git index, not the working tree.
           SINGLETON_TEMPLATE_SRC=$(mktemp -d)
@@ -1939,7 +1964,7 @@ jobs:
             "$(yq 'select(.kind == "Redpanda") | .spec.clusterSpec.statefulset.podTemplate.spec.containers[] | select(.name == "sidecar") | .resources.limits.memory' /tmp/managed-render.yaml | head -1)"
           require_value "managed broker StorageClass" "ceph-block" \
             "$(yq 'select(.kind == "Redpanda") | .spec.clusterSpec.storage.persistentVolume.storageClass' /tmp/managed-render.yaml | head -1)"
-          # ksvc 2.0.0 rejects provider auto-create while chart-managed topics
+          # ksvc 2.1.0 rejects provider auto-create while chart-managed topics
           # are enabled, so no generated values may set this override.
           require_value "provider auto-create disabled" "false" \
             "$(yq 'select(.kind == "Redpanda") | .spec.clusterSpec.config.cluster.auto_create_topics_enabled // false' /tmp/managed-render.yaml | head -1)"
@@ -2796,8 +2821,9 @@ jobs:
           [ -z "$DEFAULT_SA" ] \
             || { echo "FAIL: default Knative Service ServiceAccount is '$DEFAULT_SA', expected unset"; exit 1; }
 
-          # services.app.serviceAccountName is wired into the Knative Service pod
-          # template; the chart-generated DLQ service is left unchanged.
+          # services.app.serviceAccountName is rendered natively by ksvc 2.1.0
+          # into the Knative Service pod template; the chart-generated DLQ
+          # service is left unchanged.
           yq eval -i '.spec.values.services.app.serviceAccountName = "custom-sa"' \
             deploy/base/helmrelease.yaml
           yq eval '.spec.values' deploy/base/helmrelease.yaml > "$VALUES_FILE"
@@ -2833,11 +2859,26 @@ jobs:
           assert_sa_rejected "empty label in serviceAccountName" '"a..b"'
           assert_sa_rejected "leading hyphen in serviceAccountName label" '"a.-b"'
           assert_sa_rejected "trailing hyphen in serviceAccountName label" '"a-.b"'
-          assert_sa_rejected "overlong serviceAccountName label" '"abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghij12"'
+          assert_sa_rejected "overlong serviceAccountName (>253 chars)" '"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"'
           assert_sa_rejected "falsy non-string serviceAccountName (false)" 'false'
           assert_sa_rejected "falsy non-string serviceAccountName (empty list)" '[]'
+          LONG_SA="$(printf 'a%.0s' {1..63}).$(printf 'a%.0s' {1..63}).$(printf 'a%.0s' {1..63}).$(printf 'a%.0s' {1..61})"
+          for SA_VALID in "custom-sa" "a.b" "$LONG_SA"; do
+            yq eval -i ".spec.values.services.app.serviceAccountName = \"${SA_VALID}\"" deploy/base/helmrelease.yaml
+            yq eval '.spec.values' deploy/base/helmrelease.yaml > "$VALUES_FILE"
+            helm template test-app-full deploy/chart -f "$VALUES_FILE" -n default > "$RENDERED"
+            RENDERED_SA="$(yq 'select(.kind == "Service" and .apiVersion == "serving.knative.dev/v1" and .metadata.name == "test-app-full") | .spec.template.spec.serviceAccountName' "$RENDERED" | head -1)"
+            [ "$RENDERED_SA" = "$SA_VALID" ] \
+              || { echo "FAIL: valid serviceAccountName '${SA_VALID}' rendered as '${RENDERED_SA}'"; exit 1; }
+            yq eval -i 'del(.spec.values.services.app.serviceAccountName)' deploy/base/helmrelease.yaml
+          done
           yq eval '.spec.values' deploy/base/helmrelease.yaml > "$VALUES_FILE"
           helm template test-app-full deploy/chart -f "$VALUES_FILE" -n default > "$RENDERED"
+          if yq eval '.spec.postRenderers // [] | .[].kustomize.patches[]?.patch // ""' deploy/base/helmrelease.yaml \
+            | grep -q 'serviceAccountName'; then
+            echo "FAIL: serviceAccountName is patched via postRenderer instead of chart values"
+            exit 1
+          fi
 
           grep -q 'KafkaSource' "$RENDERED" \
             || { echo "FAIL: KafkaSource missing from rendered chart"; exit 1; }
