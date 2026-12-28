@@ -80,9 +80,38 @@ Flux is the only deployer; CI never applies manifests.
 {% endif %}
 {% if feature_s3 and event_source_kafka and kafka_managed_cluster and workload_type == "Knative" %}
 {% if feature_bucket_notifications %}
-- Rook Ceph with a `CephObjectStore` named `{{ ceph_object_store_name }}` in
-  namespace `{{ ceph_object_store_namespace }}`, plus the Rook
-  `CephBucketTopic`/`CephBucketNotification` CRDs.
+- Rook Ceph >= 1.18 with a `CephObjectStore` named
+  `{{ ceph_object_store_name }}` in namespace `{{ ceph_object_store_namespace }}`,
+  plus the Rook `CephBucketTopic`/`CephBucketNotification` CRDs (Rook >= 1.17
+  suffices only when no `mechanism` override is used; >= 1.18 is required for
+  `userSecretRef`/`passwordSecretRef`).
+- Knative Eventing core **and** the Knative Eventing Kafka
+  `KafkaSource` CRD/controller (`scripts/dev/install-knative-kafka.sh` installs
+  them locally). Bucket notifications render one `KafkaSource` per enabled
+  event that sinks directly to the app; remove any manual `KafkaSource`/Broker
+  `Trigger` for the same topic.
+{% if kafka_cluster_auth_type == "scram" or kafka_cluster_tls_enabled %}
+- The managed Kafka cluster is configured with
+  {% if kafka_cluster_auth_type == "scram" %}SCRAM authentication{% endif %}{% if kafka_cluster_auth_type == "scram" and kafka_cluster_tls_enabled %} and {% endif %}{% if kafka_cluster_tls_enabled %}TLS{% endif %}
+  for bucket notifications. This authenticated/TLS path is Experimental.
+  {% if kafka_cluster_auth_type == "scram" and kafka_managed_provider != "strimzi" %}
+  Create the Redpanda superuser Secret named
+  `{{ kafka_redpanda_sasl_secret_ref }}` in `users.txt` format.
+  {% endif %}
+  {% if kafka_cluster_tls_enabled %}
+  Rook has no Kafka CA reference, so notification `disableVerifySSL` defaults
+  to `true`; set it to `false` only when RGW trusts the Kafka CA.
+  {% endif %}
+  {% if kafka_cluster_auth_type == "scram" or kafka_cluster_tls_enabled %}
+  Create the Knative Kafka Broker auth Secret named
+  `{{ kafka_broker_auth_secret_name }}` in `{{ target_namespace }}`.
+  {% endif %}
+  With `useSSL: false`, Rook requires
+  `rgw_allow_notification_secrets_in_cleartext=true` on RGW.
+{% endif %}
+- `kafka.cluster.topics.create` is {{ kafka_cluster_topics_create }}; when set
+  to false the notification topics and ACLs must already exist (or provider
+  auto-create must be allowed).
 {% endif %}
 {% endif %}
 {% if feature_cron and workload_type == "Knative" %}

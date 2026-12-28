@@ -1553,7 +1553,7 @@ jobs:
           assert_eq "default Deployment ServiceAccount unset" "" \
             "$(yq 'select(.kind == "Deployment") | .spec.template.spec.serviceAccountName // ""' "$RENDERED" | head -1)"
 
-          # services.app.serviceAccountName is rendered natively by ksvc 2.6.0
+          # services.app.serviceAccountName is rendered natively by ksvc 2.7.0
           # into the Deployment pod spec (no HelmRelease postRenderer).
           yq eval -i '.spec.values.services.app.serviceAccountName = "custom-sa"' \
             deploy/base/helmrelease.yaml
@@ -1640,7 +1640,7 @@ jobs:
             "$(yq 'select(.kind == "HelmRelease") | .spec.values.services.app.podDisruptionBudget.enabled' /tmp/deployment-prod.yaml)"
 
           # Singleton Recreate + explicit PDB off, rendered natively from the
-          # ksvc 2.6.0 values (no HelmRelease postRenderer). Copy the Template
+          # ksvc 2.7.0 values (no HelmRelease postRenderer). Copy the Template
           # source because cargo-generate reads --path from the git index, not
           # the working tree.
           SINGLETON_TEMPLATE_SRC=$(mktemp -d)
@@ -2112,14 +2112,9 @@ jobs:
           helm lint deploy/chart -n marrakesh -f /tmp/managed-dev-values.yaml >/dev/null
           helm template marrakesh deploy/chart -n marrakesh -f /tmp/managed-dev-values.yaml > /tmp/managed-dev-render.yaml
 
-          # ksvc 2.6.0 renders kafka.topics and notification topics natively. Keep
-          # simulating Flux's post-render step so the topic CRs are asserted as
-          # deployed.
-          mkdir -p /tmp/managed-postrender
-          cp /tmp/managed-dev-render.yaml /tmp/managed-postrender/render.yaml
-          yq '{"resources": ["render.yaml"], "patches": .spec.postRenderers[0].kustomize.patches}' \
-            deploy/base/helmrelease.yaml > /tmp/managed-postrender/kustomization.yaml
-          kubectl kustomize /tmp/managed-postrender > /tmp/managed-dev-post.yaml
+          # ksvc 2.7.0 renders notification partition counts natively from
+          # objectBuckets.<bucket>.notifications.events.<event>.partitions;
+          # no notification partition postRenderer is generated.
 
           BROKER_BOOTSTRAP="marrakesh-kafka.marrakesh.svc.cluster.local:9093"
 
@@ -2168,7 +2163,7 @@ jobs:
             "$(yq 'select(.kind == "Redpanda") | .spec.clusterSpec.statefulset.podTemplate.spec.containers[] | select(.name == "sidecar") | .resources.limits.memory' /tmp/managed-render.yaml | head -1)"
           require_value "managed broker StorageClass" "ceph-block" \
             "$(yq 'select(.kind == "Redpanda") | .spec.clusterSpec.storage.persistentVolume.storageClass' /tmp/managed-render.yaml | head -1)"
-          # ksvc 2.6.0 rejects provider auto-create while chart-managed topics
+          # ksvc 2.7.0 rejects provider auto-create while chart-managed topics
           # are enabled, so no generated values may set this override.
 
           require_value "provider auto-create disabled" "false" \
@@ -2185,11 +2180,13 @@ jobs:
           require_value "redpanda consumer group metrics (list)" "consumer_lag group partition" \
             "$(yq 'select(.kind == "Redpanda") | .spec.clusterSpec.config.cluster.enable_consumer_group_metrics | join(" ")' /tmp/managed-render.yaml | head -1)"
           require_value "main topic partitions" "3" \
-            "$(yq 'select(.kind == "Topic" and .metadata.name == "events") | .spec.partitions' /tmp/managed-dev-post.yaml | head -1)"
+            "$(yq 'select(.kind == "Topic" and .metadata.name == "events") | .spec.partitions' /tmp/managed-dev-render.yaml | head -1)"
           require_value "put topic partitions" "6" \
-            "$(yq 'select(.kind == "Topic" and .metadata.name == "marrakesh-notify-put") | .spec.partitions' /tmp/managed-dev-post.yaml | head -1)"
+            "$(yq 'select(.kind == "Topic" and .metadata.name == "marrakesh-notify-put") | .spec.partitions' /tmp/managed-dev-render.yaml | head -1)"
           require_value "delete topic partitions" "1" \
-            "$(yq 'select(.kind == "Topic" and .metadata.name == "marrakesh-notify-delete") | .spec.partitions' /tmp/managed-dev-post.yaml | head -1)"
+            "$(yq 'select(.kind == "Topic" and .metadata.name == "marrakesh-notify-delete") | .spec.partitions' /tmp/managed-dev-render.yaml | head -1)"
+          require_value "no notification partition postRenderer patches" "0" \
+            "$(yq '.spec.postRenderers[0].kustomize.patches[] | select(.target.kind == "Topic" or .target.kind == "KafkaTopic")' deploy/base/helmrelease.yaml | wc -l | tr -d ' ')"
 
           require_value "CephBucketTopic put" "marrakesh-notify-put" \
             "$(yq 'select(.kind == "CephBucketTopic" and .metadata.name == "marrakesh-notify-put") | .metadata.name' /tmp/managed-dev-render.yaml | head -1)"
@@ -2224,26 +2221,26 @@ jobs:
           require_value "OBC delete notification label" "marrakesh-app-data-delete" \
             "$(yq 'select(.kind == "ObjectBucketClaim" and .metadata.name == "marrakesh-app-data") | .metadata.labels["bucket-notification-marrakesh-app-data-delete"]' /tmp/managed-dev-render.yaml | head -1)"
 
-          require_value "put KafkaSource" "marrakesh-s3-events-put-kafka-source" \
-            "$(yq 'select(.kind == "KafkaSource" and .metadata.name == "marrakesh-s3-events-put-kafka-source") | .metadata.name' /tmp/managed-dev-render.yaml | head -1)"
+          require_value "put KafkaSource" "marrakesh-s3-app-data-put-kafka-source" \
+            "$(yq 'select(.kind == "KafkaSource" and .metadata.name == "marrakesh-s3-app-data-put-kafka-source") | .metadata.name' /tmp/managed-dev-render.yaml | head -1)"
           require_value "put KafkaSource topic" "marrakesh-notify-put" \
-            "$(yq 'select(.kind == "KafkaSource" and .metadata.name == "marrakesh-s3-events-put-kafka-source") | .spec.topics[0]' /tmp/managed-dev-render.yaml | head -1)"
-          require_value "put KafkaSource sink" "Broker" \
-            "$(yq 'select(.kind == "KafkaSource" and .metadata.name == "marrakesh-s3-events-put-kafka-source") | .spec.sink.ref.kind' /tmp/managed-dev-render.yaml | head -1)"
-          require_value "delete KafkaSource" "marrakesh-s3-events-delete-kafka-source" \
-            "$(yq 'select(.kind == "KafkaSource" and .metadata.name == "marrakesh-s3-events-delete-kafka-source") | .metadata.name' /tmp/managed-dev-render.yaml | head -1)"
+            "$(yq 'select(.kind == "KafkaSource" and .metadata.name == "marrakesh-s3-app-data-put-kafka-source") | .spec.topics[0]' /tmp/managed-dev-render.yaml | head -1)"
+          require_value "put KafkaSource sink" "Service" \
+            "$(yq 'select(.kind == "KafkaSource" and .metadata.name == "marrakesh-s3-app-data-put-kafka-source") | .spec.sink.ref.kind' /tmp/managed-dev-render.yaml | head -1)"
+          require_value "put KafkaSource sink service" "marrakesh" \
+            "$(yq 'select(.kind == "KafkaSource" and .metadata.name == "marrakesh-s3-app-data-put-kafka-source") | .spec.sink.ref.name' /tmp/managed-dev-render.yaml | head -1)"
+          require_value "delete KafkaSource" "marrakesh-s3-app-data-delete-kafka-source" \
+            "$(yq 'select(.kind == "KafkaSource" and .metadata.name == "marrakesh-s3-app-data-delete-kafka-source") | .metadata.name' /tmp/managed-dev-render.yaml | head -1)"
           require_value "delete KafkaSource topic" "marrakesh-notify-delete" \
-            "$(yq 'select(.kind == "KafkaSource" and .metadata.name == "marrakesh-s3-events-delete-kafka-source") | .spec.topics[0]' /tmp/managed-dev-render.yaml | head -1)"
-          require_value "put Trigger filter" "/apis/v1/namespaces/marrakesh/kafkasources/marrakesh-s3-events-put-kafka-source#marrakesh-notify-put" \
-            "$(yq 'select(.kind == "Trigger" and .metadata.name == "marrakesh-s3-events-put-trigger") | .spec.filter.attributes.source' /tmp/managed-dev-render.yaml | head -1)"
-          require_value "delete Trigger filter" "/apis/v1/namespaces/marrakesh/kafkasources/marrakesh-s3-events-delete-kafka-source#marrakesh-notify-delete" \
-            "$(yq 'select(.kind == "Trigger" and .metadata.name == "marrakesh-s3-events-delete-trigger") | .spec.filter.attributes.source' /tmp/managed-dev-render.yaml | head -1)"
-          require_value "put Trigger subscriber" "marrakesh" \
-            "$(yq 'select(.kind == "Trigger" and .metadata.name == "marrakesh-s3-events-put-trigger") | .spec.subscriber.ref.name' /tmp/managed-dev-render.yaml | head -1)"
+            "$(yq 'select(.kind == "KafkaSource" and .metadata.name == "marrakesh-s3-app-data-delete-kafka-source") | .spec.topics[0]' /tmp/managed-dev-render.yaml | head -1)"
+          require_value "only main Trigger rendered" "marrakesh-events-trigger" \
+            "$(yq 'select(.kind == "Trigger") | .metadata.name' /tmp/managed-dev-render.yaml | head -1)"
+          require_value "notification Trigger count" "1" \
+            "$(yq 'select(.kind == "Trigger") | .metadata.name' /tmp/managed-dev-render.yaml | wc -l | tr -d ' ')"
           require_value "put DLQ has no fieldRef env" "" \
-            "$(yq 'select(.kind == "Service" and .metadata.name == "marrakesh-s3-events-put-dlq") | .spec.template.spec.containers[0].env // ""' /tmp/managed-dev-render.yaml | head -1)"
+            "$(yq 'select(.kind == "Service" and .metadata.name == "marrakesh-s3-app-data-put-dlq") | .spec.template.spec.containers[0].env // ""' /tmp/managed-dev-render.yaml | head -1)"
           require_value "delete DLQ absent" "0" \
-            "$(yq 'select(.kind == "Service" and .metadata.name == "marrakesh-s3-events-delete-dlq") | .metadata.name' /tmp/managed-dev-render.yaml | wc -l | tr -d ' ')"
+            "$(yq 'select(.kind == "Service" and .metadata.name == "marrakesh-s3-app-data-delete-dlq") | .metadata.name' /tmp/managed-dev-render.yaml | wc -l | tr -d ' ')"
           if ! grep -q 'Bucket notification queues consumed / second' /tmp/managed-dev.yaml; then
             echo "FAIL: dashboard is missing the per-queue bucket notification panel"
             exit 1
@@ -2274,25 +2271,29 @@ jobs:
           require_value "dev app-data objectStore namespace" "rook-ceph" \
             "$(yq 'select(.kind == "HelmRelease") | .spec.values.objectBuckets["app-data"].objectStore.namespace' /tmp/managed-dev.yaml)"
           require_value "dev put notification enabled" "true" \
-            "$(yq 'select(.kind == "HelmRelease") | .spec.values.objectBuckets["app-data"].notifications.put.enabled' /tmp/managed-dev.yaml)"
+            "$(yq 'select(.kind == "HelmRelease") | .spec.values.objectBuckets["app-data"].notifications.events.put.enabled' /tmp/managed-dev.yaml)"
           require_value "dev delete notification enabled" "true" \
-            "$(yq 'select(.kind == "HelmRelease") | .spec.values.objectBuckets["app-data"].notifications.delete.enabled' /tmp/managed-dev.yaml)"
+            "$(yq 'select(.kind == "HelmRelease") | .spec.values.objectBuckets["app-data"].notifications.events.delete.enabled' /tmp/managed-dev.yaml)"
+          require_value "dev put notification sink" "app" \
+            "$(yq 'select(.kind == "HelmRelease") | .spec.values.objectBuckets["app-data"].notifications.events.put.sink' /tmp/managed-dev.yaml)"
           require_value "dev put topicName" "marrakesh-notify-put" \
-            "$(yq 'select(.kind == "HelmRelease") | .spec.values.objectBuckets["app-data"].notifications.put.topicName' /tmp/managed-dev.yaml)"
+            "$(yq 'select(.kind == "HelmRelease") | .spec.values.objectBuckets["app-data"].notifications.events.put.topicName' /tmp/managed-dev.yaml)"
           require_value "dev delete topicName" "marrakesh-notify-delete" \
-            "$(yq 'select(.kind == "HelmRelease") | .spec.values.objectBuckets["app-data"].notifications.delete.topicName' /tmp/managed-dev.yaml)"
-          require_value "postrender put partitions" "6" \
-            "$(yq '.spec.postRenderers[0].kustomize.patches[] | select(.target.name == "marrakesh-notify-put") | .patch' deploy/base/helmrelease.yaml | grep -o 'value: [0-9]*' | awk '{print $2}')"
-          require_value "postrender delete partitions" "1" \
-            "$(yq '.spec.postRenderers[0].kustomize.patches[] | select(.target.name == "marrakesh-notify-delete") | .patch' deploy/base/helmrelease.yaml | grep -o 'value: [0-9]*' | awk '{print $2}')"
-          require_value "dev put filter name" "suffix" \
-            "$(yq 'select(.kind == "HelmRelease") | .spec.values.objectBuckets["app-data"].notifications.put.filter.keyFilters[0].name' /tmp/managed-dev.yaml)"
-          require_value "dev put filter value" ".png" \
-            "$(yq 'select(.kind == "HelmRelease") | .spec.values.objectBuckets["app-data"].notifications.put.filter.keyFilters[0].value' /tmp/managed-dev.yaml)"
-          require_value "dev delete filter name" "prefix" \
-            "$(yq 'select(.kind == "HelmRelease") | .spec.values.objectBuckets["app-data"].notifications.delete.filter.keyFilters[0].name' /tmp/managed-dev.yaml)"
-          require_value "dev delete filter value" "test/" \
-            "$(yq 'select(.kind == "HelmRelease") | .spec.values.objectBuckets["app-data"].notifications.delete.filter.keyFilters[0].value' /tmp/managed-dev.yaml)"
+            "$(yq 'select(.kind == "HelmRelease") | .spec.values.objectBuckets["app-data"].notifications.events.delete.topicName' /tmp/managed-dev.yaml)"
+          require_value "dev put partitions" "6" \
+            "$(yq 'select(.kind == "HelmRelease") | .spec.values.objectBuckets["app-data"].notifications.events.put.partitions' /tmp/managed-dev.yaml)"
+          require_value "dev delete partitions" "1" \
+            "$(yq 'select(.kind == "HelmRelease") | .spec.values.objectBuckets["app-data"].notifications.events.delete.partitions' /tmp/managed-dev.yaml)"
+          require_value "dev put suffix" ".png" \
+            "$(yq 'select(.kind == "HelmRelease") | .spec.values.objectBuckets["app-data"].notifications.events.put.suffix' /tmp/managed-dev.yaml)"
+          require_value "dev delete prefix" "test/" \
+            "$(yq 'select(.kind == "HelmRelease") | .spec.values.objectBuckets["app-data"].notifications.events.delete.prefix' /tmp/managed-dev.yaml)"
+          require_value "dev put delivery" "5" \
+            "$(yq 'select(.kind == "HelmRelease") | .spec.values.objectBuckets["app-data"].notifications.events.put.delivery.retry' /tmp/managed-dev.yaml)"
+          require_value "dev put dlq env" "0" \
+            "$(yq 'select(.kind == "HelmRelease") | .spec.values.objectBuckets["app-data"].notifications.events.put.dlq.env | length' /tmp/managed-dev.yaml)"
+          require_value "dev delete dlq disabled" "false" \
+            "$(yq 'select(.kind == "HelmRelease") | .spec.values.objectBuckets["app-data"].notifications.events.delete.dlq.enabled' /tmp/managed-dev.yaml)"
           require_value "dev app managed Kafka URL" "marrakesh-kafka:9093" \
             "$(yq 'select(.kind == "HelmRelease") | .spec.values.services.app.env[] | select(.name == "APP__KAFKA__BROKER_URL") | .value' /tmp/managed-dev.yaml | head -1)"
           if [[ -n "$(yq 'select(.kind == "HelmRelease") | .spec.values.kafka.sources.events.bootstrapServers // ""' /tmp/managed-dev.yaml)" ]]; then
@@ -2333,7 +2334,7 @@ jobs:
             exit 1
           fi
           KIND_SOURCES="$(yq 'select(.kind == "HelmRelease") | .spec.values.kafka.sources | keys | .[]' /tmp/managed-app-overlay.yaml)"
-          if grep -q '^s3-events-' <<<"${KIND_SOURCES}"; then
+          if grep -q '^s3-' <<<"${KIND_SOURCES}"; then
             echo "FAIL: Kind fallback kept a bucket-notification source"
             exit 1
           fi
@@ -2361,6 +2362,12 @@ jobs:
           event_source_kafka = true
           kafka_managed_cluster = true
           kafka_managed_provider = "strimzi"
+          kafka_cluster_auth_type = "scram"
+          kafka_cluster_tls_enabled = true
+          kafka_broker_auth_secret_name = "marrakesh-kafka-broker-auth"
+          bucket_notification_mechanism = "SCRAM-SHA-512"
+          bucket_notification_use_ssl = "enabled"
+          bucket_notification_disable_verify_ssl = "true"
           feature_bucket_notifications = true
           bucket_notification_events = ["put", "delete"]
           bucket_notification_topic_prefix = "marrakesh-notify"
@@ -2432,10 +2439,26 @@ jobs:
             "$(yq 'select(.kind == "HelmRelease") | .spec.values.kafka.cluster.strimzi.extraSpec.kafkaExporter.topicRegex' /tmp/strimzi-dev.yaml)"
           require_value "Strimzi autocreate disabled" "false" \
             "$(yq 'select(.kind == "HelmRelease") | .spec.values.kafka.cluster.strimzi.extraSpec.kafka.config["auto.create.topics.enable"]' /tmp/strimzi-dev.yaml)"
-          require_value "Strimzi postrender put partitions" "6" \
-            "$(yq '.spec.postRenderers[0].kustomize.patches[] | select(.target.kind == "KafkaTopic" and .target.name == "marrakesh-notify-put") | .patch' deploy/base/helmrelease.yaml | grep -o 'value: [0-9]*' | awk '{print $2}')"
-          require_value "Strimzi postrender delete partitions" "1" \
-            "$(yq '.spec.postRenderers[0].kustomize.patches[] | select(.target.kind == "KafkaTopic" and .target.name == "marrakesh-notify-delete") | .patch' deploy/base/helmrelease.yaml | grep -o 'value: [0-9]*' | awk '{print $2}')"
+          require_value "Strimzi dev put partitions" "6" \
+            "$(yq 'select(.kind == "HelmRelease") | .spec.values.objectBuckets["app-data"].notifications.events.put.partitions' /tmp/strimzi-dev.yaml)"
+          require_value "Strimzi dev delete partitions" "1" \
+            "$(yq 'select(.kind == "HelmRelease") | .spec.values.objectBuckets["app-data"].notifications.events.delete.partitions' /tmp/strimzi-dev.yaml)"
+          require_value "Strimzi cluster auth type" "scram" \
+            "$(yq 'select(.kind == "HelmRelease") | .spec.values.kafka.cluster.auth.type' /tmp/strimzi-dev.yaml)"
+          require_value "Strimzi cluster TLS enabled" "true" \
+            "$(yq 'select(.kind == "HelmRelease") | .spec.values.kafka.cluster.tls.enabled' /tmp/strimzi-dev.yaml)"
+          require_value "Strimzi broker auth secret" "marrakesh-kafka-broker-auth" \
+            "$(yq 'select(.kind == "HelmRelease") | .spec.values.kafka.broker.config.authSecretName' /tmp/strimzi-dev.yaml)"
+          require_value "Strimzi notification mechanism" "SCRAM-SHA-512" \
+            "$(yq 'select(.kind == "HelmRelease") | .spec.values.objectBuckets["app-data"].notifications.mechanism' /tmp/strimzi-dev.yaml)"
+          require_value "Strimzi notification useSSL" "true" \
+            "$(yq 'select(.kind == "HelmRelease") | .spec.values.objectBuckets["app-data"].notifications.useSSL' /tmp/strimzi-dev.yaml)"
+          require_value "Strimzi notification disableVerifySSL" "true" \
+            "$(yq 'select(.kind == "HelmRelease") | .spec.values.objectBuckets["app-data"].notifications.disableVerifySSL' /tmp/strimzi-dev.yaml)"
+          require_value "Strimzi notification sink" "app" \
+            "$(yq 'select(.kind == "HelmRelease") | .spec.values.objectBuckets["app-data"].notifications.events.put.sink' /tmp/strimzi-dev.yaml)"
+          require_value "Strimzi topics create" "true" \
+            "$(yq 'select(.kind == "HelmRelease") | .spec.values.kafka.cluster.topics.create' /tmp/strimzi-dev.yaml)"
 
           # Render the chart so a rejected/ignored extraSpec, a different
           # topic kind, or a postRenderer that matches nothing cannot pass.
@@ -2455,8 +2478,6 @@ jobs:
             "$(yq 'select(.kind == "Kafka") | .spec.kafkaExporter.groupRegex' /tmp/strimzi-base.yaml | head -1)"
           require_value "Strimzi autocreate disabled" "false" \
             "$(yq 'select(.kind == "Kafka") | .spec.kafka.config["auto.create.topics.enable"]' /tmp/strimzi-base.yaml | head -1)"
-          require_value "Strimzi notify topic kind" "marrakesh-notify-put" \
-            "$(yq 'select(.kind == "KafkaTopic") | .metadata.name' /tmp/strimzi-base.yaml | grep -m1 '^marrakesh-notify-put$')"
 
           # Separate source/publish topics: the publisher config uses the
           # publish topic, kafka.sources consumes only the source topic, and
@@ -2501,22 +2522,102 @@ jobs:
           require_value "split Kind fallback source sink" "app" \
             "$(yq 'select(.kind == "HelmRelease") | .spec.values.kafka.sources."incoming-events".sink' /tmp/strimzi-app-overlay.yaml)"
 
-          # Simulate Flux's postRenderer so the partition patches are asserted
-          # against the rendered KafkaTopic CRs, not just the values.
+          # Render the dev values: ksvc 2.7.0 applies per-event notification
+          # partitions and SCRAM/TLS settings natively (no notification
+          # postRenderer). Notification topics/sources live in the overlay's
+          # objectBuckets.notifications values, not the base HelmRelease.
           yq eval 'select(.kind == "HelmRelease") | .spec.values' <(kubectl kustomize deploy/overlays/dev) > "$VALUES_FILE"
           helm template marrakesh deploy/chart -n marrakesh -f "$VALUES_FILE" > /tmp/strimzi-dev-render.yaml
-          mkdir -p /tmp/strimzi-postrender
-          cp /tmp/strimzi-dev-render.yaml /tmp/strimzi-postrender/render.yaml
-          yq '{"resources": ["render.yaml"], "patches": .spec.postRenderers[0].kustomize.patches}' \
-            deploy/base/helmrelease.yaml > /tmp/strimzi-postrender/kustomization.yaml
-          kubectl kustomize /tmp/strimzi-postrender > /tmp/strimzi-post.yaml
 
-          require_value "Strimzi postrender put partitions" "6" \
-            "$(yq 'select(.kind == "KafkaTopic" and .metadata.name == "marrakesh-notify-put") | .spec.partitions' /tmp/strimzi-post.yaml | head -1)"
-          require_value "Strimzi postrender delete partitions" "1" \
-            "$(yq 'select(.kind == "KafkaTopic" and .metadata.name == "marrakesh-notify-delete") | .spec.partitions' /tmp/strimzi-post.yaml | head -1)"
+          require_value "Strimzi notify topic kind" "marrakesh-notify-put" \
+            "$(yq 'select(.kind == "KafkaTopic") | .metadata.name' /tmp/strimzi-dev-render.yaml | grep -m1 '^marrakesh-notify-put$')"
+          require_value "Strimzi native put partitions" "6" \
+            "$(yq 'select(.kind == "KafkaTopic" and .metadata.name == "marrakesh-notify-put") | .spec.partitions' /tmp/strimzi-dev-render.yaml | head -1)"
+          require_value "Strimzi native delete partitions" "1" \
+            "$(yq 'select(.kind == "KafkaTopic" and .metadata.name == "marrakesh-notify-delete") | .spec.partitions' /tmp/strimzi-dev-render.yaml | head -1)"
+          require_value "Strimzi managed KafkaUser" "marrakesh-kafka-user" \
+            "$(yq 'select(.kind == "KafkaUser") | .metadata.name' /tmp/strimzi-dev-render.yaml | head -1)"
+          require_value "Strimzi TLS listener" "9093" \
+            "$(yq 'select(.kind == "Kafka") | .spec.kafka.listeners[] | select(.name == "tls") | .port' /tmp/strimzi-dev-render.yaml | head -1)"
+          require_value "Strimzi listener SCRAM auth" "scram-sha-512" \
+            "$(yq 'select(.kind == "Kafka") | .spec.kafka.listeners[] | select(.name == "tls") | .authentication.type' /tmp/strimzi-dev-render.yaml | head -1)"
+          require_value "Strimzi notification broker auth secret" "marrakesh-kafka-broker-auth" \
+            "$(yq 'select(.kind == "ConfigMap" and .metadata.name == "marrakesh-kafka-broker-config") | .data["auth.secret.ref.name"]' /tmp/strimzi-dev-render.yaml | head -1)"
+          require_value "Strimzi CephBucketTopic useSSL" "true" \
+            "$(yq 'select(.kind == "CephBucketTopic" and .metadata.name == "marrakesh-notify-put") | .spec.endpoint.kafka.useSSL' /tmp/strimzi-dev-render.yaml | head -1)"
+          require_value "Strimzi CephBucketTopic disableVerifySSL" "true" \
+            "$(yq 'select(.kind == "CephBucketTopic" and .metadata.name == "marrakesh-notify-put") | .spec.endpoint.kafka.disableVerifySSL' /tmp/strimzi-dev-render.yaml | head -1)"
+          require_value "Strimzi CephBucketTopic mechanism" "SCRAM-SHA-512" \
+            "$(yq 'select(.kind == "CephBucketTopic" and .metadata.name == "marrakesh-notify-put") | .spec.endpoint.kafka.mechanism' /tmp/strimzi-dev-render.yaml | head -1)"
+          require_value "Strimzi CephBucketTopic managed user secret" "marrakesh-object-bucket-kafka-auth" \
+            "$(yq 'select(.kind == "CephBucketTopic" and .metadata.name == "marrakesh-notify-put") | .spec.endpoint.kafka.userSecretRef.name' /tmp/strimzi-dev-render.yaml | head -1)"
+          require_value "Strimzi CephBucketTopic managed password secret" "marrakesh-kafka-user" \
+            "$(yq 'select(.kind == "CephBucketTopic" and .metadata.name == "marrakesh-notify-put") | .spec.endpoint.kafka.passwordSecretRef.name' /tmp/strimzi-dev-render.yaml | head -1)"
+          require_value "Strimzi notification KafkaSource SASL" "true" \
+            "$(yq 'select(.kind == "KafkaSource" and .metadata.name == "marrakesh-s3-app-data-put-kafka-source") | .spec.net.sasl.enable' /tmp/strimzi-dev-render.yaml | head -1)"
+          require_value "Strimzi notification KafkaSource TLS" "true" \
+            "$(yq 'select(.kind == "KafkaSource" and .metadata.name == "marrakesh-s3-app-data-put-kafka-source") | .spec.net.tls.enable' /tmp/strimzi-dev-render.yaml | head -1)"
+          require_value "Strimzi notification KafkaSource CA" "marrakesh-kafka-cluster-ca-cert" \
+            "$(yq 'select(.kind == "KafkaSource" and .metadata.name == "marrakesh-s3-app-data-put-kafka-source") | .spec.net.tls.caCert.secretKeyRef.name' /tmp/strimzi-dev-render.yaml | head -1)"
 
-          echo "✓ Strimzi metrics wiring assertions passed"
+          echo "✓ Strimzi metrics + SCRAM/TLS wiring assertions passed"
+        shell: bash
+
+      - name: Render topics.create=false project
+        run: |
+          set -euo pipefail
+
+          TEMPLATE_SRC=$(mktemp -d)
+          rsync -a --exclude='.git' --exclude='target' "$GITHUB_WORKSPACE/" "$TEMPLATE_SRC/"
+
+          TEMP_DIR=$(mktemp -d)
+          python3 - "$STRIMZI_DIR/.cargo-generate/values.toml" "$TEMP_DIR/template-values.toml" <<'PY'
+          import re, sys
+          text = open(sys.argv[1], encoding="utf-8").read()
+          text, count = re.subn(
+              r'(?m)^kafka_cluster_topics_create = true$',
+              'kafka_cluster_topics_create = false',
+              text,
+          )
+          assert count == 1, f"kafka_cluster_topics_create replace count={count}"
+          text, count = re.subn(
+              r'(?m)^project_name = "marrakesh"$',
+              'project_name = "marrakesh-no-topics"',
+              text,
+          )
+          assert count == 1, f"project_name replace count={count}"
+          open(sys.argv[2], "w", encoding="utf-8").write(text)
+          PY
+
+          cargo generate \
+            --path "$TEMPLATE_SRC" \
+            --name "marrakesh-no-topics" \
+            --values-file "$TEMP_DIR/template-values.toml" \
+            --destination "$TEMP_DIR" \
+            --silent \
+            --allow-commands
+
+          cd "$TEMP_DIR/marrakesh-no-topics"
+          helm dependency build deploy/chart
+
+          kubectl kustomize deploy/overlays/dev > /tmp/no-topics-dev.yaml
+          require_create=$(yq 'select(.kind == "HelmRelease") | .spec.values.kafka.cluster.topics.create' /tmp/no-topics-dev.yaml)
+          [[ "${require_create}" == "false" ]] \
+            || { echo "FAIL: kafka_cluster_topics_create=false was not rendered"; exit 1; }
+
+          VALUES_FILE=$(mktemp)
+          yq eval 'select(.kind == "HelmRelease") | .spec.values' /tmp/no-topics-dev.yaml > "$VALUES_FILE"
+          helm template marrakesh-no-topics deploy/chart -n marrakesh -f "$VALUES_FILE" > /tmp/no-topics-render.yaml
+
+          if yq -e 'select(.kind == "KafkaTopic" or .kind == "Topic")' /tmp/no-topics-render.yaml >/dev/null 2>&1; then
+            echo "FAIL: topics.create=false still rendered topic CRs"
+            exit 1
+          fi
+          yq -e 'select(.kind == "CephBucketTopic" and .metadata.name == "marrakesh-notify-put")' /tmp/no-topics-render.yaml >/dev/null \
+            || { echo "FAIL: topics.create=false dropped CephBucketTopic"; exit 1; }
+          yq -e 'select(.kind == "KafkaSource" and .metadata.name == "marrakesh-no-topics-s3-app-data-put-kafka-source")' /tmp/no-topics-render.yaml >/dev/null \
+            || { echo "FAIL: topics.create=false dropped notification KafkaSource"; exit 1; }
+          echo "✓ topics.create=false leaves topic CRs to the operator/user while rendering notifications"
         shell: bash
 
       - name: Generate all-events bucket-notification project
@@ -2615,21 +2716,25 @@ jobs:
             /tmp/all-events-dev.yaml > /tmp/all-events-notifications.yaml
 
           for event in put post copy multipart delete delete-marker; do
-            yq -e "has(\"${event}\")" /tmp/all-events-notifications.yaml >/dev/null \
+            yq -e ".events | has(\"${event}\")" /tmp/all-events-notifications.yaml >/dev/null \
               || { echo "FAIL: missing ${event} notification"; exit 1; }
+            require_value "${event} enabled" "true" \
+              "$(yq ".events.${event}.enabled" /tmp/all-events-notifications.yaml)"
+            require_value "${event} sink" "app" \
+              "$(yq ".events.${event}.sink" /tmp/all-events-notifications.yaml)"
           done
-          require_value "put filter" ".png" \
-            "$(yq '.put.filter.keyFilters[0].value' /tmp/all-events-notifications.yaml)"
-          require_value "post filter" ".jpg" \
-            "$(yq '.post.filter.keyFilters[0].value' /tmp/all-events-notifications.yaml)"
-          require_value "copy filter" "in/" \
-            "$(yq '.copy.filter.keyFilters[0].value' /tmp/all-events-notifications.yaml)"
-          require_value "multipart filter" "big/" \
-            "$(yq '.multipart.filter.keyFilters[0].value' /tmp/all-events-notifications.yaml)"
-          require_value "delete filter" "tmp/" \
-            "$(yq '.delete.filter.keyFilters[0].value' /tmp/all-events-notifications.yaml)"
-          require_value "delete-marker filter" "gone/" \
-            "$(yq '.delete-marker.filter.keyFilters[0].value' /tmp/all-events-notifications.yaml)"
+          require_value "put suffix filter" ".png" \
+            "$(yq '.events.put.suffix' /tmp/all-events-notifications.yaml)"
+          require_value "post suffix filter" ".jpg" \
+            "$(yq '.events.post.suffix' /tmp/all-events-notifications.yaml)"
+          require_value "copy prefix filter" "in/" \
+            "$(yq '.events.copy.prefix' /tmp/all-events-notifications.yaml)"
+          require_value "multipart prefix filter" "big/" \
+            "$(yq '.events.multipart.prefix' /tmp/all-events-notifications.yaml)"
+          require_value "delete prefix filter" "tmp/" \
+            "$(yq '.events.delete.prefix' /tmp/all-events-notifications.yaml)"
+          require_value "delete-marker prefix filter" "gone/" \
+            "$(yq '.events["delete-marker"].prefix' /tmp/all-events-notifications.yaml)"
           require_value "monitoring disabled without dashboards" "false" \
             "$(yq 'select(.kind == "HelmRelease") | .spec.values.kafka.cluster.redpanda.extraClusterSpec | has("monitoring")' /tmp/all-events-dev.yaml)"
           require_value "consumer group metrics are a list" "consumer_lag group partition" \
@@ -2645,22 +2750,21 @@ jobs:
           require_value "CephBucketNotification count" "6" \
             "$(yq eval-all 'select(.kind == "CephBucketNotification") | .metadata.name' /tmp/all-events-render.yaml | grep -vc '^---$')"
           require_value "notification KafkaSource count" "6" \
-            "$(yq eval-all 'select(.kind == "KafkaSource" and (.metadata.name | contains("s3-events"))) | .metadata.name' /tmp/all-events-render.yaml | grep -vc '^---$')"
-
-          mkdir -p /tmp/all-events-postrender
-          cp /tmp/all-events-render.yaml /tmp/all-events-postrender/render.yaml
-          yq '{"resources": ["render.yaml"], "patches": .spec.postRenderers[0].kustomize.patches}' \
-            deploy/base/helmrelease.yaml > /tmp/all-events-postrender/kustomization.yaml
-          kubectl kustomize /tmp/all-events-postrender > /tmp/all-events-post.yaml
+            "$(yq eval-all 'select(.kind == "KafkaSource" and (.metadata.name | contains("s3-app-data"))) | .metadata.name' /tmp/all-events-render.yaml | grep -vc '^---$')"
+          require_value "notification Trigger count" "0" \
+            "$(yq eval-all 'select(.kind == "Trigger" and (.metadata.name | contains("s3-"))) | .metadata.name' /tmp/all-events-render.yaml | grep -vc '^---$' || true)"
+          require_value "main Trigger count" "1" \
+            "$(yq eval-all 'select(.kind == "Trigger") | .metadata.name' /tmp/all-events-render.yaml | grep -vc '^---$')"
 
           for pair in "put 1" "post 2" "copy 3" "multipart 4" "delete 5" "delete-marker 6"; do
             set -- $pair
             event="$1"; expected="$2"
             require_value "${event} partitions" "${expected}" \
-              "$(yq "select(.kind == \"Topic\" and .metadata.name == \"marrakesh-all-events-app-data-${event}\") | .spec.partitions" /tmp/all-events-post.yaml | head -1)"
-            require_value "${event} trigger source" \
-              "/apis/v1/namespaces/marrakesh/kafkasources/marrakesh-all-events-s3-events-${event}-kafka-source#marrakesh-all-events-app-data-${event}" \
-              "$(yq "select(.kind == \"Trigger\" and .metadata.name == \"marrakesh-all-events-s3-events-${event}-trigger\") | .spec.filter.attributes.source" /tmp/all-events-render.yaml | head -1)"
+              "$(yq "select(.kind == \"Topic\" and .metadata.name == \"marrakesh-all-events-app-data-${event}\") | .spec.partitions" /tmp/all-events-render.yaml | head -1)"
+            require_value "${event} KafkaSource topic" "marrakesh-all-events-app-data-${event}" \
+              "$(yq "select(.kind == \"KafkaSource\" and .metadata.name == \"marrakesh-all-events-s3-app-data-${event}-kafka-source\") | .spec.topics[0]" /tmp/all-events-render.yaml | head -1)"
+            require_value "${event} KafkaSource sink" "Service" \
+              "$(yq "select(.kind == \"KafkaSource\" and .metadata.name == \"marrakesh-all-events-s3-app-data-${event}-kafka-source\") | .spec.sink.ref.kind" /tmp/all-events-render.yaml | head -1)"
           done
 
           echo "✓ all six notification event branches render"
@@ -3252,7 +3356,7 @@ jobs:
           [ -z "$DEFAULT_SA" ] \
             || { echo "FAIL: default Knative Service ServiceAccount is '$DEFAULT_SA', expected unset"; exit 1; }
 
-          # services.app.serviceAccountName is rendered natively by ksvc 2.6.0
+          # services.app.serviceAccountName is rendered natively by ksvc 2.7.0
           # into the Knative Service pod template; the chart-generated DLQ
           # service is left unchanged.
           yq eval -i '.spec.values.services.app.serviceAccountName = "custom-sa"' \

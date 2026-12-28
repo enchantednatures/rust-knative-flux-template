@@ -146,7 +146,7 @@ async fn test_bucket_notification_cloudevent() {
         return;
     };
     let source =
-        format!("/apis/v1/namespaces/default/kafkasources/s3-events-put-kafka-source#{topic}");
+        format!("/apis/v1/namespaces/default/kafkasources/s3-app-data-put-kafka-source#{topic}");
 
     let response = server
         .post("/")

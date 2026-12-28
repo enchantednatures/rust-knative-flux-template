@@ -35,7 +35,7 @@ services:
     workload:
       type: Deployment
       replicas: 2
-      # ksvc 2.6.0 renders the Deployment strategy natively from these values.
+      # ksvc 2.7.0 renders the Deployment strategy natively from these values.
       # `Recreate` stops the old pod before starting the new one; the
       # maxUnavailable/maxSurge fields apply only to RollingUpdate.
       strategy:

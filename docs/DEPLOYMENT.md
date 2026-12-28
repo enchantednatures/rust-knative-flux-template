@@ -283,7 +283,7 @@ services:
     serviceAccountName: "{{ project_name | replace: "_", "-" }}-sa"
 ```
 
-This works for both Knative Service and Deployment workloads: `ksvc` 2.6.0
+This works for both Knative Service and Deployment workloads: `ksvc` 2.7.0
 renders the value natively as `spec.template.spec.serviceAccountName` on the
 workload pod template and validates it as a Kubernetes DNS-1123 subdomain.
 Leaving the value unset renders no field, so Kubernetes/Knative uses the
@@ -546,7 +546,7 @@ flux get kustomizations --watch
 - Flux stays the only deployer. The job reconciles the `{{ project_name | replace: "_", "-" }}-<env>` Kustomization, waits for the `HelmRelease` and {% if workload_type == "Deployment" %}Deployment{% else %}Knative Service{% endif %}, then asserts the running image digest equals the digest of the `sha-<commit>` tag CI just pushed.
 - Endpoint checks run against the live URL: `/health/live`, `/health/ready`, `/metrics`{% if generation_profile != "minimal" %}, `/api/v1/hello`{% endif %}, plus a Postgres upsert/read-back and an S3 write/read/delete when those features are enabled.
 {% if feature_s3 and feature_bucket_notifications %}
-- Bucket notifications: when the `put` event is selected without a key filter, the S3 check writes an object, then the job polls `/metrics` for `bucket_notifications_received_total`. The cluster must have Rook Ceph (`CephObjectStore` + bucket StorageClass) and the `{{ kafka_managed_provider }}` operator installed. If `put` is not selected or has a key prefix/suffix, the notification assertion is skipped.
+- Bucket notifications: when the `put` event is selected without a key filter, the S3 check writes an object, then the job polls `/metrics` for `bucket_notifications_received_total`. The cluster must have Rook Ceph >= 1.18 (`CephObjectStore` + bucket StorageClass + `CephBucketTopic`/`CephBucketNotification` CRDs), the `{{ kafka_managed_provider }}` operator, and Knative Eventing core plus the Knative Eventing Kafka `KafkaSource` controller. The chart renders one notification `KafkaSource` per event that sinks directly to the app; remove any manual `KafkaSource`/Broker `Trigger` for the same topic. Authenticated/TLS notifications are Experimental and require `kafka.cluster.auth.type: scram` and/or `kafka.cluster.tls.enabled: true` (see `docs/STORAGE.md`). If `put` is not selected or has a key prefix/suffix, the notification assertion is skipped.
 {% endif %}
 - Without `SMOKE_KUBECONFIG_B64` the job is a no-op (green), so enabling the prompt before wiring a cluster breaks nothing.
 

@@ -354,6 +354,14 @@ kafka_bootstrap_servers_prod = { prompt = "Kafka bootstrap servers (prod)", type
 [conditional.'event_source_kafka && kafka_managed_cluster'.placeholders]
 # StorageClass for the managed Redpanda brokers' PVCs.
 kafka_storage_class = { prompt = "StorageClass for the managed Kafka brokers (empty = cluster default)", type = "string", default = "ceph-block" }
+# Managed Kafka auth/TLS/topic lifecycle. SCRAM creates the chart-managed
+# SCRAM-SHA-512 user; authenticated bucket notifications require it. TLS
+# enables the internal TLS listener (bucket notifications inherit useSSL).
+kafka_cluster_auth_type = { prompt = "Managed Kafka authentication type (scram enables a chart-managed SCRAM-SHA-512 user; required for authenticated bucket notifications)", choices = ["none", "scram"], default = "none", type = "string" }
+kafka_cluster_tls_enabled = { prompt = "Enable the managed Kafka internal TLS listener?", type = "bool", default = false }
+kafka_cluster_topics_create = { prompt = "Create chart-managed Topic/KafkaTopic resources (false requires pre-existing topics/ACLs or provider auto-create)?", type = "bool", default = true }
+kafka_broker_auth_secret_name = { prompt = "Knative Kafka Broker auth Secret name (required when managed Kafka uses SCRAM or TLS; empty for plaintext)", type = "string", default = "" }
+kafka_redpanda_sasl_secret_ref = { prompt = "Redpanda superuser Secret name for SCRAM (required for provider=redpanda with auth=scram; ignored for Strimzi)", type = "string", default = "" }
 # Publish Ceph RGW bucket notifications to the managed Kafka cluster. This
 # also requires feature_s3 (there must be a bucket to notify on) and the Rook
 # CephBucketTopic/CephBucketNotification CRDs on the cluster.
@@ -365,6 +373,17 @@ feature_bucket_notifications = { prompt = "Publish Ceph RGW bucket notifications
 bucket_notification_events = { prompt = "Bucket notification events (multi-select)", type = "array", choices = ["put", "post", "copy", "multipart", "delete", "delete-marker"], default = ["put"] }
 # Empty derives <project>-app-data-<event>; otherwise <prefix>-<event>.
 bucket_notification_topic_prefix = { prompt = "Kafka topic prefix for bucket notifications (empty = <project>-app-data-<event>; lowercase DNS label, max 40 chars)", type = "string", default = "", regex = "^$|^[a-z0-9]([-a-z0-9]{0,38}[a-z0-9])?$" }
+# Optional auth/TLS defaults shared by every notification event (schema also
+# supports per-event overrides). `inherit` omits the field so the chart derives
+# it from the managed Kafka cluster (SCRAM-SHA-512 when auth=scram, useSSL from
+# kafka.cluster.tls.enabled, disableVerifySSL=true when TLS is on).
+bucket_notification_mechanism = { prompt = "Notification Kafka SASL mechanism (inherit = follow managed Kafka auth; custom mechanisms require Redpanda plus custom user/password Secrets)", choices = ["inherit", "PLAIN", "SCRAM-SHA-256", "SCRAM-SHA-512"], default = "inherit", type = "string" }
+bucket_notification_user_secret_name = { prompt = "Custom Kafka username Secret name for bucket notifications (empty = chart-managed SCRAM user; requires Rook >= 1.18)", type = "string", default = "", regex = "^$|^[a-z0-9]([-a-z0-9.]{0,251}[a-z0-9])?$" }
+bucket_notification_user_secret_key = { prompt = "Key in the bucket-notification username Secret", type = "string", default = "user", regex = "^[A-Za-z0-9._-]+$" }
+bucket_notification_password_secret_name = { prompt = "Custom Kafka password Secret name for bucket notifications (empty = chart-managed SCRAM user; set together with the username Secret; requires Rook >= 1.18)", type = "string", default = "", regex = "^$|^[a-z0-9]([-a-z0-9.]{0,251}[a-z0-9])?$" }
+bucket_notification_password_secret_key = { prompt = "Key in the bucket-notification password Secret", type = "string", default = "password", regex = "^[A-Za-z0-9._-]+$" }
+bucket_notification_use_ssl = { prompt = "Use TLS from Rook/Ceph RGW to Kafka? (inherit = follow managed Kafka TLS)", choices = ["inherit", "enabled", "disabled"], default = "inherit", type = "string" }
+bucket_notification_disable_verify_ssl = { prompt = "Disable Kafka TLS certificate verification for bucket notifications? (inherit = chart default true when TLS is enabled; Rook has no Kafka CA reference)", choices = ["inherit", "true", "false"], default = "inherit", type = "string" }
 ceph_object_store_name = { prompt = "Rook CephObjectStore name (used when bucket notifications are enabled)", type = "string", default = "ceph-objectstore" }
 ceph_object_store_namespace = { prompt = "Rook CephObjectStore namespace (used when bucket notifications are enabled)", type = "string", default = "rook-ceph" }
 

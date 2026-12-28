@@ -228,7 +228,7 @@ Services that call the Kubernetes API can opt in with
 All names are prefixed with the service slug so multiple services can share a
 namespace. The HelmRelease sets the native `services.app.serviceAccountName`
 value to the generated ServiceAccount (or to an explicit `service_account` when
-both are provided), and `ksvc` 2.6.0 renders it as
+both are provided), and `ksvc` 2.7.0 renders it as
 `spec.template.spec.serviceAccountName` on the Knative Service or Deployment pod
 template. Per-environment overlays keep binding subjects in the environment's
 namespace.
