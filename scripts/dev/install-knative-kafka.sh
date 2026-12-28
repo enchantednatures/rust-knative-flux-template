@@ -53,6 +53,17 @@ kubectl apply -f "https://github.com/knative-extensions/eventing-kafka-broker/re
   exit 1
 }
 
+# The upstream KafkaSource dispatcher requests a full CPU; lower its requests
+# so it schedules on a single-node local Kind cluster alongside Knative,
+# Eventing, KEDA, and the application pods.
+kubectl -n knative-eventing patch statefulset kafka-source-dispatcher --type=json -p='[
+  {"op":"replace","path":"/spec/template/spec/containers/0/resources/requests/cpu","value":"100m"},
+  {"op":"replace","path":"/spec/template/spec/containers/0/resources/requests/memory","value":"256Mi"}
+]' >/dev/null || {
+  echo -e "${RED}✗ Error: Failed to lower kafka-source-dispatcher resource requests${NC}"
+  exit 1
+}
+
 echo -e "${YELLOW}→${NC} Waiting for Knative Eventing to be ready..."
 if ! kubectl wait --for=condition=Ready pods --all -n knative-eventing --timeout=5m 2>/dev/null; then
   echo -e "${YELLOW}⚠ Warning: Some pods may still be initializing${NC}"
