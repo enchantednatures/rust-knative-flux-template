@@ -26,7 +26,6 @@ spec:
   {% endif %}
   {% assign has_post_renderers = false %}
   {% if event_source_kafka and workload_type == "Knative" %}{% assign has_post_renderers = true %}{% endif %}
-  {% if workload_type == "Deployment" and workload_strategy_type == "Recreate" %}{% assign has_post_renderers = true %}{% endif %}
   {% if feature_flagger and workload_type == "Knative" %}{% assign has_post_renderers = true %}{% endif %}
   {% if has_post_renderers %}
   postRenderers:
@@ -79,24 +78,6 @@ spec:
           {% endif %}
           {% endfor %}
           {% endif %}
-    {% endif %}
-    {% if workload_type == "Deployment" and workload_strategy_type == "Recreate" %}
-    # ksvc 2.1.0 renders `strategy.type: RollingUpdate` unconditionally. For a
-    # single-replica Recreate rollout (old pod stops before the new one starts),
-    # patch the rendered Deployment strategy after Helm renders it. Flux applies
-    # HelmRelease postRenderers{% if env_local %} and the local
-    # `scripts/dev/build-and-deploy.sh` mirrors them{% endif %}; plain
-    # `helm install` of deploy/chart does not.
-    - kustomize:
-        patches:
-          - target:
-              kind: Deployment
-              name: "{{ project_name | replace: '_', '-' }}"
-            patch: |-
-              - op: replace
-                path: /spec/strategy
-                value:
-                  type: Recreate
     {% endif %}
     {% if feature_flagger and workload_type == "Knative" %}
     # The chart renders the Canary with its two builtin gates (success rate +
@@ -262,14 +243,16 @@ spec:
         workload:
           type: Deployment
           replicas: {{ workload_replicas }}
-          # ksvc 2.1.0 renders `type: RollingUpdate` from these fields. When
-          # workload_strategy_type is Recreate, the HelmRelease postRenderer
-          # above replaces the whole strategy block with `type: Recreate`;
-          # maxUnavailable/maxSurge are then ignored (the chart schema still
-          # requires them).
+          # ksvc 2.2.0 renders the Deployment strategy natively from these
+          # values. `Recreate` stops the old pod before starting the new one;
+          # maxUnavailable/maxSurge apply only to RollingUpdate, so they are
+          # omitted for Recreate (the chart rejects non-default values there).
           strategy:
+            type: "{{ workload_strategy_type }}"
+            {% if workload_strategy_type != "Recreate" %}
             maxUnavailable: "{{ workload_max_unavailable }}"
             maxSurge: "{{ workload_max_surge }}"
+            {% endif %}
           terminationGracePeriodSeconds: {{ workload_termination_grace_period_seconds }}
           # Extra sleep before SIGTERM so endpoint removal can propagate. The
           # runtime image has /bin/sh and sleep; set to 0 for distroless images.

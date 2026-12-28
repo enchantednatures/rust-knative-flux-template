@@ -271,9 +271,9 @@ if ! helm template "${SERVICE}" "${CHART_DIR}" \
 	exit 1
 fi
 
-# Apply HelmRelease postRenderers (for example the Recreate strategy patch,
-# since ksvc 2.1.0 renders RollingUpdate unconditionally). Flux applies these
-# in-cluster; local dev renders the chart directly so mirror them here.
+# Apply HelmRelease postRenderers (for example the DLQ and Flagger patches).
+# Flux applies these in-cluster; local dev renders the chart directly so mirror
+# them here. The Recreate Deployment strategy is rendered natively by ksvc.
 POST_COUNT=$(printf '%s\n' "${HR_DOC}" | yq eval '.spec.postRenderers // [] | length' -)
 if [[ "${POST_COUNT}" != "0" && "${POST_COUNT}" != "null" ]]; then
 	echo -e "${YELLOW}→${NC} Applying HelmRelease postRenderers..."

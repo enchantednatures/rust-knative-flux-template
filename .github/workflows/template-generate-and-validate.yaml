@@ -1386,7 +1386,7 @@ jobs:
           assert_eq "default Deployment ServiceAccount unset" "" \
             "$(yq 'select(.kind == "Deployment") | .spec.template.spec.serviceAccountName // ""' "$RENDERED" | head -1)"
 
-          # services.app.serviceAccountName is rendered natively by ksvc 2.1.0
+          # services.app.serviceAccountName is rendered natively by ksvc 2.2.0
           # into the Deployment pod spec (no HelmRelease postRenderer).
           yq eval -i '.spec.values.services.app.serviceAccountName = "custom-sa"' \
             deploy/base/helmrelease.yaml
@@ -1472,10 +1472,10 @@ jobs:
           assert_eq "prod PDB enabled" "true" \
             "$(yq 'select(.kind == "HelmRelease") | .spec.values.services.app.podDisruptionBudget.enabled' /tmp/deployment-prod.yaml)"
 
-          # Singleton Recreate + explicit PDB off, rendered through the
-          # HelmRelease postRenderer (the ksvc 2.1.0 chart itself only renders
-          # RollingUpdate). Copy the Template source because cargo-generate
-          # reads --path from the git index, not the working tree.
+          # Singleton Recreate + explicit PDB off, rendered natively from the
+          # ksvc 2.2.0 values (no HelmRelease postRenderer). Copy the Template
+          # source because cargo-generate reads --path from the git index, not
+          # the working tree.
           SINGLETON_TEMPLATE_SRC=$(mktemp -d)
           rsync -a --exclude='.git' --exclude='target' \
             "$GITHUB_WORKSPACE/" "$SINGLETON_TEMPLATE_SRC/"
@@ -1517,23 +1517,56 @@ jobs:
           helm template "$PROJECT_NAME" deploy/chart -f "$VALUES_FILE" -n default > "$RENDERED"
           assert_eq "singleton chart replicas" "1" \
             "$(yq 'select(.kind == "Deployment") | .spec.replicas' "$RENDERED" | head -1)"
-          assert_eq "singleton chart strategy before postRenderer" "RollingUpdate" \
+          assert_eq "singleton Recreate values strategy" "Recreate" \
+            "$(yq 'select(.kind == "HelmRelease") | .spec.values.services.app.workload.strategy.type' deploy/base/helmrelease.yaml)"
+          assert_eq "singleton Recreate strategy" "Recreate" \
             "$(yq 'select(.kind == "Deployment") | .spec.strategy.type' "$RENDERED" | head -1)"
+          assert_eq "singleton Recreate drops rollingUpdate" "null" \
+            "$(yq 'select(.kind == "Deployment") | .spec.strategy.rollingUpdate' "$RENDERED" | head -1)"
+          assert_eq "singleton Recreate values omit maxUnavailable" "null" \
+            "$(yq '.spec.values.services.app.workload.strategy.maxUnavailable // null' deploy/base/helmrelease.yaml)"
+          assert_eq "singleton Recreate values omit maxSurge" "null" \
+            "$(yq '.spec.values.services.app.workload.strategy.maxSurge // null' deploy/base/helmrelease.yaml)"
           assert_eq "singleton no PodDisruptionBudget" "0" \
             "$(grep -c '^kind: PodDisruptionBudget$' "$RENDERED" || true)"
-          assert_eq "singleton postRenderer count" "1" \
+          assert_eq "singleton no postRenderers" "0" \
             "$(yq eval '.spec.postRenderers // [] | length' deploy/base/helmrelease.yaml)"
-          PATCH_DIR=$(mktemp -d)
-          cp "$RENDERED" "$PATCH_DIR/manifest.yaml"
-          yq eval '{"apiVersion": "kustomize.config.k8s.io/v1beta1", "kind": "Kustomization", "resources": ["manifest.yaml"], "patches": [.spec.postRenderers[].kustomize.patches[]]}' \
-            deploy/base/helmrelease.yaml > "$PATCH_DIR/kustomization.yaml"
-          kubectl kustomize "$PATCH_DIR" > "$PATCH_DIR/rendered.yaml"
-          assert_eq "singleton Recreate strategy" "Recreate" \
-            "$(yq 'select(.kind == "Deployment") | .spec.strategy.type' "$PATCH_DIR/rendered.yaml" | head -1)"
-          assert_eq "singleton Recreate drops rollingUpdate" "null" \
-            "$(yq 'select(.kind == "Deployment") | .spec.strategy.rollingUpdate' "$PATCH_DIR/rendered.yaml" | head -1)"
-          assert_eq "singleton postRenderer no PodDisruptionBudget" "0" \
-            "$(grep -c '^kind: PodDisruptionBudget$' "$PATCH_DIR/rendered.yaml" || true)"
+
+          # Chart validation rejects Recreate on Knative and Recreate combined
+          # with non-default RollingUpdate fields.
+          BAD_KNATIVE_VALUES=$(mktemp)
+          yq eval '.spec.values.services.app.workload.type = "Knative" | .spec.values' \
+            deploy/base/helmrelease.yaml > "$BAD_KNATIVE_VALUES"
+          BAD_KNATIVE_OUT=$(mktemp)
+          if helm template "$PROJECT_NAME" deploy/chart -f "$BAD_KNATIVE_VALUES" -n default >"$BAD_KNATIVE_OUT" 2>&1; then
+            echo "FAIL: Recreate on a Knative workload was not rejected"
+            exit 1
+          fi
+          grep -q 'Recreate requires workload.type: Deployment' "$BAD_KNATIVE_OUT" \
+            || { echo "FAIL: Knative Recreate rejection lacked actionable message"; cat "$BAD_KNATIVE_OUT"; exit 1; }
+
+          BAD_ROLLING_VALUES=$(mktemp)
+          yq eval '.spec.values.services.app.workload.strategy.maxSurge = "2" | .spec.values' \
+            deploy/base/helmrelease.yaml > "$BAD_ROLLING_VALUES"
+          BAD_ROLLING_OUT=$(mktemp)
+          if helm template "$PROJECT_NAME" deploy/chart -f "$BAD_ROLLING_VALUES" -n default >"$BAD_ROLLING_OUT" 2>&1; then
+            echo "FAIL: Recreate with non-default maxSurge was not rejected"
+            exit 1
+          fi
+          grep -q 'cannot be combined with non-default maxUnavailable/maxSurge' "$BAD_ROLLING_OUT" \
+            || { echo "FAIL: Recreate rolling-field rejection lacked actionable message"; cat "$BAD_ROLLING_OUT"; exit 1; }
+
+          BAD_MAX_UNAVAILABLE_VALUES=$(mktemp)
+          yq eval '.spec.values.services.app.workload.strategy.maxUnavailable = "1" | .spec.values' \
+            deploy/base/helmrelease.yaml > "$BAD_MAX_UNAVAILABLE_VALUES"
+          BAD_MAX_UNAVAILABLE_OUT=$(mktemp)
+          if helm template "$PROJECT_NAME" deploy/chart -f "$BAD_MAX_UNAVAILABLE_VALUES" -n default >"$BAD_MAX_UNAVAILABLE_OUT" 2>&1; then
+            echo "FAIL: Recreate with non-default maxUnavailable was not rejected"
+            exit 1
+          fi
+          grep -q 'cannot be combined with non-default maxUnavailable/maxSurge' "$BAD_MAX_UNAVAILABLE_OUT" \
+            || { echo "FAIL: Recreate maxUnavailable rejection lacked actionable message"; cat "$BAD_MAX_UNAVAILABLE_OUT"; exit 1; }
+          echo "PASS: invalid Recreate combinations rejected"
 
           # The wrapper chart rejects an enabled PDB whose minAvailable leaves
           # zero voluntary disruptions. That covers single-replica PDBs with a
@@ -1964,7 +1997,7 @@ jobs:
             "$(yq 'select(.kind == "Redpanda") | .spec.clusterSpec.statefulset.podTemplate.spec.containers[] | select(.name == "sidecar") | .resources.limits.memory' /tmp/managed-render.yaml | head -1)"
           require_value "managed broker StorageClass" "ceph-block" \
             "$(yq 'select(.kind == "Redpanda") | .spec.clusterSpec.storage.persistentVolume.storageClass' /tmp/managed-render.yaml | head -1)"
-          # ksvc 2.1.0 rejects provider auto-create while chart-managed topics
+          # ksvc 2.2.0 rejects provider auto-create while chart-managed topics
           # are enabled, so no generated values may set this override.
           require_value "provider auto-create disabled" "false" \
             "$(yq 'select(.kind == "Redpanda") | .spec.clusterSpec.config.cluster.auto_create_topics_enabled // false' /tmp/managed-render.yaml | head -1)"
@@ -2821,7 +2854,7 @@ jobs:
           [ -z "$DEFAULT_SA" ] \
             || { echo "FAIL: default Knative Service ServiceAccount is '$DEFAULT_SA', expected unset"; exit 1; }
 
-          # services.app.serviceAccountName is rendered natively by ksvc 2.1.0
+          # services.app.serviceAccountName is rendered natively by ksvc 2.2.0
           # into the Knative Service pod template; the chart-generated DLQ
           # service is left unchanged.
           yq eval -i '.spec.values.services.app.serviceAccountName = "custom-sa"' \

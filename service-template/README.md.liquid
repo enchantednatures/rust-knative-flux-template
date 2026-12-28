@@ -74,7 +74,7 @@ This service owns its complete deploy subtree under
 `services/{{ service_slug }}/deploy/`:
 
 - `base/` - one Flux `HelmRelease` for `{{ service_slug }}`, rendering the
-  project's local `deploy/chart` (pinned `ksvc` chart 2.1.0). The sourceRef is
+  project's local `deploy/chart` (pinned `ksvc` chart 2.2.0). The sourceRef is
   the platform `GitRepository` (`{{ project_slug }}` in `flux-system`).
 {%- if include_postgres %}
 - `base/database.yaml` - a CloudNativePG `Database` CR for `{{ db_name }}` on
@@ -108,7 +108,8 @@ This service renders a plain Kubernetes `Deployment` plus a core `Service` and
 {% if effective_pdb_enabled and workload_pdb_enabled %}a `PodDisruptionBudget`{% else %}no `PodDisruptionBudget`{% endif %}
 for multi-replica environments (single-replica env overlays disable the PDB automatically when enabled). Select
 `workload_strategy_type = "Recreate"` for a single-replica Recreate rollout; the
-HelmRelease postRenderer replaces the chart's RollingUpdate strategy. Replicas are
+chart renders `workload.strategy.type: Recreate` natively (no post-renderer,
+and Recreate is Deployment-only). Replicas are
 {% if replicas != "" %}`{{ replicas }}` in every environment{% else %}per-environment values from the enabled overlays{% endif %}.
 It emits no Knative Service, no `autoscaling.knative.dev` annotations, and no HPA.
 Exposure follows `services.app.service.type` (`ClusterIP` by default; `NodePort`
@@ -141,7 +142,7 @@ Set `services.app.serviceAccountName` in the HelmRelease values to run under an
 existing Kubernetes ServiceAccount (both workload modes); omitting it keeps the
 default ServiceAccount. The chart does not create the ServiceAccount or RBAC.
 
-### Chart 2.1.0 limitations
+### Chart 2.2.0 limitations
 
 - No HorizontalPodAutoscaler is rendered for Deployment workloads.
 - Flagger canaries target Knative Services only; the chart fails closed for a

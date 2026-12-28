@@ -35,10 +35,11 @@ services:
     workload:
       type: Deployment
       replicas: 2
-      # ksvc 2.1.0 renders RollingUpdate from these fields. Selecting the
-      # Recreate strategy adds a HelmRelease postRenderer that replaces the
-      # rendered strategy block with `type: Recreate`.
+      # ksvc 2.2.0 renders the Deployment strategy natively from these values.
+      # `Recreate` stops the old pod before starting the new one; the
+      # maxUnavailable/maxSurge fields apply only to RollingUpdate.
       strategy:
+        type: RollingUpdate
         maxUnavailable: "0"
         maxSurge: "1"
       terminationGracePeriodSeconds: 300
@@ -71,13 +72,12 @@ Generation prompts:
 
 - **RollingUpdate** (default): `strategy.maxUnavailable: 0` and `maxSurge: 1`
   start a new pod before removing an old one.
-- **Recreate**: supported through a Flux HelmRelease `postRenderers` patch
-  because the pinned `ksvc` 2.1.0 chart hardcodes `strategy.type: RollingUpdate`.
-{% if env_local %}
-  Flux and `scripts/dev/build-and-deploy.sh` apply the patch; a plain
-{% endif %}
-  `helm install deploy/chart` does not. `maxUnavailable` and `maxSurge` are
-  ignored when Recreate is selected (the chart values still require them).
+- **Recreate**: renders `strategy.type: Recreate` natively from the chart
+  values (`services.<key>.workload.strategy.type: Recreate`), with no
+  `rollingUpdate` block. It is Deployment-only; the template omits
+  `maxUnavailable`/`maxSurge` for Recreate because non-default values are
+  rejected at render time. `preStopSleepSeconds` still applies, so the old pod
+  may take that long to terminate before the new one starts.
 - `preStopSleepSeconds` delays SIGTERM so the Service endpoints can be updated
   first. It requires `/bin/sh` and `sleep` in the image; set it to `0` for
   distroless images.
@@ -244,8 +244,9 @@ handlers and keep this Deployment for the long-lived HTTP surface.
 `make local-up` skips the Knative Serving install for this workload. The
 application is reachable through `make dev-forward` at
 `http://localhost:8080`. `scripts/dev/build-and-deploy.sh` renders the chart
-locally and also applies the HelmRelease `postRenderers`, so the Recreate
-strategy matches what Flux deploys.
+locally and also applies the HelmRelease `postRenderers` (for example DLQ and
+Flagger patches), so local output matches what Flux deploys. The Recreate
+strategy is rendered natively from the chart values.
 
 ```bash
 make local-up
