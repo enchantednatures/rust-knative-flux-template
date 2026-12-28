@@ -2867,8 +2867,9 @@ jobs:
             yq eval -i ".spec.values.services.app.serviceAccountName = \"${SA_VALID}\"" deploy/base/helmrelease.yaml
             yq eval '.spec.values' deploy/base/helmrelease.yaml > "$VALUES_FILE"
             helm template test-app-full deploy/chart -f "$VALUES_FILE" -n default > "$RENDERED"
-            assert_eq "valid serviceAccountName renders" "$SA_VALID" \
-              "$(yq 'select(.kind == "Service" and .apiVersion == "serving.knative.dev/v1" and .metadata.name == "test-app-full") | .spec.template.spec.serviceAccountName' "$RENDERED" | head -1)"
+            RENDERED_SA="$(yq 'select(.kind == "Service" and .apiVersion == "serving.knative.dev/v1" and .metadata.name == "test-app-full") | .spec.template.spec.serviceAccountName' "$RENDERED" | head -1)"
+            [ "$RENDERED_SA" = "$SA_VALID" ] \
+              || { echo "FAIL: valid serviceAccountName '${SA_VALID}' rendered as '${RENDERED_SA}'"; exit 1; }
             yq eval -i 'del(.spec.values.services.app.serviceAccountName)' deploy/base/helmrelease.yaml
           done
           yq eval '.spec.values' deploy/base/helmrelease.yaml > "$VALUES_FILE"
