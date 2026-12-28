@@ -112,6 +112,11 @@ env_prod = { prompt = "Generate the prod environment?", type = "bool", default =
 # file require cargo-generate >= 0.23.14; see `[template] cargo_generate_version`.
 feature_redis = { prompt = "Enable Redis connection/cache? (disable for stateless services; no Redis secret or service required)", type = "bool", default = true }
 feature_s3 = { prompt = "Enable S3-compatible object storage (RustFS)?", type = "bool", default = false }
+# Experimental Apache Gravitino lakehouse component (chart-managed Deployment,
+# Service, config, and Iceberg REST connection ConfigMap). Requires external
+# PostgreSQL/MySQL JDBC databases and an objectBuckets S3 warehouse; the chart
+# rejects Iceberg REST client auth in the pinned Gravitino 2.0.0 wiring.
+feature_gravitino = { prompt = "Enable Apache Gravitino Iceberg REST lakehouse component (Experimental)?", type = "bool", default = false }
 feature_postgres = { prompt = "Enable CloudNativePG PostgreSQL?", type = "bool", default = false }
 feature_kafka = { prompt = "Enable Kafka event publishing?", type = "bool", default = false }
 feature_flagger = { prompt = "Enable Flagger canary deployments? (Knative workload only; ignored for Deployment)", type = "bool", default = false }
@@ -453,27 +458,78 @@ barman_plugin_installed = { prompt = "Skip installing the Barman Cloud plugin (i
 postgres_pooler_instances_dev = { prompt = "Dev PgBouncer pooler instances", type = "string", default = "1" }
 postgres_instances_dev = { prompt = "Dev PostgreSQL replicas", type = "string", default = "1" }
 backup_retention_dev = { prompt = "Dev backup retention (days)", type = "string", default = "7" }
-# Ceph RGW endpoints per environment — referenced only by the postgres path in
-# the per-env overlays (the ObjectStore endpointURL patch).
-ceph_rgw_endpoint_dev = { prompt = "Ceph RGW endpoint URL (dev)", type = "string", default = "http://rook-ceph-rgw-ceph-objectstore.rook-ceph.svc:80" }
 
 [conditional.'feature_postgres && env_staging'.placeholders]
 postgres_pooler_instances_staging = { prompt = "Staging PgBouncer pooler instances", type = "string", default = "2" }
 postgres_instances_staging = { prompt = "Staging PostgreSQL replicas", type = "string", default = "2" }
 backup_retention_staging = { prompt = "Staging backup retention (days)", type = "string", default = "14" }
-ceph_rgw_endpoint_staging = { prompt = "Ceph RGW endpoint URL (staging)", type = "string", default = "https://rook-ceph-rgw-ceph-objectstore.rook-ceph.svc:443" }
 
 [conditional.'feature_postgres && env_prod'.placeholders]
 postgres_pooler_instances_prod = { prompt = "Prod PgBouncer pooler instances", type = "string", default = "4" }
 postgres_instances_prod = { prompt = "Prod PostgreSQL replicas", type = "string", default = "3" }
 backup_retention_prod = { prompt = "Prod backup retention (days)", type = "string", default = "30" }
+
+[conditional.'(feature_postgres || feature_gravitino) && (env_dev || env_local)'.placeholders]
+# Ceph RGW endpoints per environment — referenced by the postgres ObjectStore
+# endpointURL patch and the Gravitino warehouse bucket entry.
+ceph_rgw_endpoint_dev = { prompt = "Ceph RGW endpoint URL (dev)", type = "string", default = "http://rook-ceph-rgw-ceph-objectstore.rook-ceph.svc:80" }
+
+[conditional.'(feature_postgres || feature_gravitino) && env_staging'.placeholders]
+ceph_rgw_endpoint_staging = { prompt = "Ceph RGW endpoint URL (staging)", type = "string", default = "https://rook-ceph-rgw-ceph-objectstore.rook-ceph.svc:443" }
+
+[conditional.'(feature_postgres || feature_gravitino) && env_prod'.placeholders]
 ceph_rgw_endpoint_prod = { prompt = "Ceph RGW endpoint URL (prod)", type = "string", default = "https://rook-ceph-rgw-ceph-objectstore.rook-ceph.svc:443" }
 
-[conditional.'feature_s3 || feature_postgres'.placeholders]
-# Bucket StorageClass for chart-created ObjectBucketClaims (serves both
-# consumers: postgres backups and app storage). Referenced by the
+[conditional.'feature_s3 || feature_postgres || feature_gravitino'.placeholders]
+# Bucket StorageClass for chart-created ObjectBucketClaims (serves postgres
+# backups, app storage, and the Gravitino Iceberg warehouse). Referenced by the
 # per-env overlays.
 ceph_bucket_storage_class = { prompt = "Bucket StorageClass for Ceph RGW (ObjectBucketClaims)", type = "string", default = "ceph-bucket" }
+
+[conditional.'feature_gravitino'.placeholders]
+# Apache Gravitino + embedded Iceberg REST catalog (Experimental). The chart
+# renders the Deployment, Service, server config, and connection ConfigMap
+# (<fullname>-gravitino-connection: uri/catalog/warehouse). Both metadata stores
+# are external PostgreSQL/MySQL databases; credentials are Secret refs only.
+gravitino_image_repository = { prompt = "Gravitino image repository", type = "string", default = "apache/gravitino" }
+gravitino_image_tag = { prompt = "Gravitino image tag (pinned release; latest is rejected)", type = "string", default = "2.0.0" }
+gravitino_image_pull_policy = { prompt = "Gravitino image pull policy", choices = ["IfNotPresent", "Always", "Never"], default = "IfNotPresent", type = "string" }
+gravitino_replicas = { prompt = "Gravitino replicas (1-16)", type = "string", default = "1", regex = "^([1-9]|1[0-6])$" }
+gravitino_port = { prompt = "Gravitino main server port", type = "string", default = "8090", regex = "^[0-9]+$" }
+gravitino_iceberg_port = { prompt = "Gravitino Iceberg REST auxiliary port", type = "string", default = "9001", regex = "^[0-9]+$" }
+gravitino_service_type = { prompt = "Gravitino Service type", choices = ["ClusterIP", "NodePort", "LoadBalancer"], default = "ClusterIP", type = "string" }
+gravitino_service_port = { prompt = "Gravitino Service port", type = "string", default = "8090", regex = "^[0-9]+$" }
+gravitino_catalog_name = { prompt = "Iceberg REST catalog name advertised in the connection ConfigMap", type = "string", default = "lakehouse" }
+gravitino_pdb_enabled = { prompt = "Render a PodDisruptionBudget for Gravitino?", type = "bool", default = false }
+gravitino_cpu_request = { prompt = "Gravitino CPU request", type = "string", default = "250m" }
+gravitino_cpu_limit = { prompt = "Gravitino CPU limit", type = "string", default = "1" }
+gravitino_memory_request = { prompt = "Gravitino memory request", type = "string", default = "512Mi" }
+gravitino_memory_limit = { prompt = "Gravitino memory limit", type = "string", default = "1Gi" }
+# External relational metastore (Gravitino catalog definitions). Credentials
+# are referenced from existing Secrets; never store passwords here.
+gravitino_metastore_jdbc_url = { prompt = "Gravitino metastore JDBC URL (jdbc:postgresql://... or jdbc:mysql://...)", type = "string", default = "jdbc:postgresql://postgresql.default.svc.cluster.local:5432/gravitino" }
+gravitino_metastore_user_secret_name = { prompt = "Secret name for the Gravitino metastore username", type = "string", default = "gravitino-metastore" }
+gravitino_metastore_user_secret_key = { prompt = "Secret key for the Gravitino metastore username", type = "string", default = "username" }
+gravitino_metastore_password_secret_name = { prompt = "Secret name for the Gravitino metastore password", type = "string", default = "gravitino-metastore" }
+gravitino_metastore_password_secret_key = { prompt = "Secret key for the Gravitino metastore password", type = "string", default = "password" }
+# External Iceberg JDBC catalog backend (table metadata).
+gravitino_iceberg_jdbc_url = { prompt = "Iceberg JDBC catalog URL (jdbc:postgresql://... or jdbc:mysql://...)", type = "string", default = "jdbc:postgresql://postgresql.default.svc.cluster.local:5432/gravitino_iceberg" }
+gravitino_iceberg_user_secret_name = { prompt = "Secret name for the Iceberg JDBC username", type = "string", default = "gravitino-iceberg" }
+gravitino_iceberg_user_secret_key = { prompt = "Secret key for the Iceberg JDBC username", type = "string", default = "username" }
+gravitino_iceberg_password_secret_name = { prompt = "Secret name for the Iceberg JDBC password", type = "string", default = "gravitino-iceberg" }
+gravitino_iceberg_password_secret_key = { prompt = "Secret key for the Iceberg JDBC password", type = "string", default = "password" }
+# S3 warehouse derived from an existing objectBuckets entry (reuses the
+# claim-named Secret with AWS_ACCESS_KEY_ID/AWS_SECRET_ACCESS_KEY).
+gravitino_warehouse_bucket_ref = { prompt = "objectBuckets key used as the Iceberg S3 warehouse", type = "string", default = "app-data" }
+gravitino_warehouse_path = { prompt = "Warehouse path inside the bucket (empty = bucket root)", type = "string", default = "warehouse" }
+gravitino_warehouse_region = { prompt = "Optional S3 region override for the warehouse (empty = derive from bucket)", type = "string", default = "" }
+gravitino_warehouse_endpoint_url = { prompt = "Optional S3 endpoint override for the warehouse (empty = derive from bucket)", type = "string", default = "" }
+gravitino_warehouse_path_style_access = { prompt = "Use S3 path-style access for the warehouse (required by Ceph RGW)?", type = "bool", default = true }
+
+[conditional.'!feature_gravitino']
+ignore = [
+  "docs/GRAVITINO.md",
+]
 
 [conditional.'!feature_postgres']
 ignore = [

@@ -45,6 +45,7 @@ jobs:
           project_author = "CI Bot <ci@github.com>"
           workload_type = "Knative"
           feature_s3 = true
+          feature_gravitino = false
           feature_kafka = false
           feature_postgres = false
           feature_flagger = false

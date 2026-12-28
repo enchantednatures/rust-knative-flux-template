@@ -5,7 +5,7 @@
 {% if kafka_publish_topic_effective == "" %}{% assign kafka_publish_topic_effective = kafka_topic %}{% endif %}
 # {{ project_name }}
 
-A production-ready Rust microservice for {% if workload_type == "Deployment" %}long-running Kubernetes workloads{% else %}Knative Serverless{% endif %} and FluxCD GitOps{% if feature_s3 %}, with S3-compatible object storage{% endif %}{% if feature_kafka %}, Apache Kafka event integration{% elsif event_source_kafka and workload_type == "Knative" %}, Apache Kafka event integration{% endif %}.
+A production-ready Rust microservice for {% if workload_type == "Deployment" %}long-running Kubernetes workloads{% else %}Knative Serverless{% endif %} and FluxCD GitOps{% if feature_s3 %}, with S3-compatible object storage{% endif %}{% if feature_gravitino %}, with an Apache Gravitino Iceberg REST lakehouse catalog{% endif %}{% if feature_kafka %}, Apache Kafka event integration{% elsif event_source_kafka and workload_type == "Knative" %}, Apache Kafka event integration{% endif %}.
 
 ## Features
 
@@ -24,6 +24,9 @@ A production-ready Rust microservice for {% if workload_type == "Deployment" %}l
 {%- endif %}
 {%- if feature_s3 %}
 - 📦 **S3-Compatible Storage**: Object storage through the Ceph RGW bucket provisioner (RustFS locally)
+{%- endif %}
+{%- if feature_gravitino %}
+- 🧊 **Apache Gravitino Lakehouse (Experimental)**: Chart-managed Gravitino 2.0.0 server with an embedded Iceberg REST catalog backed by external JDBC stores and the S3 bucket claim
 {%- endif %}
 {%- if event_source_kafka and workload_type == "Knative" %}
 - 📨 **Kafka Event Source**: Knative KafkaSource for consuming Kafka events
@@ -86,6 +89,10 @@ A production-ready Rust microservice for {% if workload_type == "Deployment" %}l
 | helm | 3.14+ | chart rendering |
 {%- if feature_kyverno_guardrails %}
 | Kyverno | 1.16+ (1.17+ for `policies.kyverno.io/v1`) | scaling guardrails |
+{%- endif %}
+{%- if feature_gravitino %}
+| PostgreSQL or MySQL (external) | 14+/8+ | Gravitino metastore and Iceberg JDBC catalog databases |
+| Rook/Ceph bucket provisioner or S3 bucket | - | Gravitino Iceberg warehouse (`objectBuckets`) |
 {%- endif %}
 | kustomize | 5.4+ | overlay rendering |
 | Flux CLI | 2.3+ | {% if env_dev or env_local or env_staging or env_prod %}`make bootstrap` / `make deploy` (real clusters){% else %}Flux bootstrapping on a real cluster (see `docs/ENVIRONMENTS.md`){% endif %} |
@@ -282,6 +289,31 @@ whose init Job creates the same Secret/ConfigMap and wires them with a literal
 `envFrom`.{% endif %}
 
 See `docs/STORAGE.md` for the full contract and the external-S3 escape hatch.
+{% endif %}
+
+{% if feature_gravitino %}
+## Lakehouse (Apache Gravitino — Experimental)
+
+This project was generated with `feature_gravitino=true`. The chart renders an
+Apache Gravitino 2.0.0 server (`{{ project_name | replace: "_", "-" }}-gravitino`)
+with an embedded Iceberg REST catalog and a connection ConfigMap
+(`{{ project_name | replace: "_", "-" | truncate: 42, "" }}-gravitino-connection`)
+that advertises `uri`, `catalog`, and `warehouse`. The app consumes them from
+`APP__LAKEHOUSE__REST_URI`, `APP__LAKEHOUSE__CATALOG`, and
+`APP__LAKEHOUSE__WAREHOUSE`; the Iceberg REST endpoint path is `/iceberg` on
+port `{{ gravitino_iceberg_port }}`.
+
+Prerequisites are external PostgreSQL/MySQL schemas for Gravitino's metastore
+(`{{ gravitino_metastore_jdbc_url }}`) and Iceberg JDBC catalog
+(`{{ gravitino_iceberg_jdbc_url }}`), Secrets referenced by `secretKeyRef` for
+their credentials, and the `objectBuckets` entry `{{ gravitino_warehouse_bucket_ref }}`
+for the S3 warehouse. `cert-manager` is not required, and Knative is not
+required for Gravitino itself. `lakehouse.gravitino.iceberg.auth` / REST client
+auth is unsupported by the Gravitino 2.0.0 chart wiring and is not
+exposed.{% if env_local %} Local Kind disables Gravitino because it has no
+external JDBC stores; see `deploy/dev/app-overlay`.{% endif %}
+
+See `docs/GRAVITINO.md` for credentials, database setup, and verification.
 {% endif %}
 
 {% if event_source_kafka and workload_type == "Knative" %}
@@ -557,6 +589,16 @@ The local Kind environment does not deploy Redis.{% endif %} Regenerate with
 | `APP__S3__BUCKET` | Bucket name, mapped as `$(BUCKET_NAME)` from the claim ConfigMap |
 | `APP__S3__REGION` | Region (default `us-east-1`) |
 | `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` | Credentials from the provisioner Secret injected via `envFrom` |
+{% endif %}
+
+{% if feature_gravitino %}
+### Lakehouse (Apache Gravitino)
+
+| Variable | Source |
+|----------|--------|
+| `APP__LAKEHOUSE__REST_URI` | Iceberg REST `uri` key from the Gravitino connection ConfigMap (path `/iceberg`) |
+| `APP__LAKEHOUSE__CATALOG` | `catalog` key from the Gravitino connection ConfigMap |
+| `APP__LAKEHOUSE__WAREHOUSE` | `warehouse` key from the Gravitino connection ConfigMap |
 {% endif %}
 
 {% if feature_kafka %}

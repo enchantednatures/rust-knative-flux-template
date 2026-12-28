@@ -106,6 +106,20 @@ fn default_postgres_max_connections() -> u32 {
     5
 }
 
+{% if feature_gravitino %}
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct LakehouseConfig {
+    /// Iceberg REST catalog endpoint. In Kubernetes this is populated from the
+    /// chart-created `<project>-gravitino-connection` ConfigMap (`uri` key)
+    /// via APP__LAKEHOUSE__REST_URI; the endpoint path is `/iceberg`.
+    pub rest_uri: String,
+    /// Iceberg catalog name advertised by Gravitino (`catalog` key).
+    pub catalog: String,
+    /// S3 warehouse URI advertised by Gravitino (`warehouse` key).
+    pub warehouse: String,
+}
+{% endif %}
+
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct Config {
     pub server: ServerConfig,
@@ -120,6 +134,9 @@ pub struct Config {
     pub kafka: Option<KafkaConfig>,
     #[cfg(feature = "postgres")]
     pub postgres: PostgresConfig,
+    {% if feature_gravitino %}
+    pub lakehouse: LakehouseConfig,
+    {% endif %}
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -193,6 +210,13 @@ impl Default for Config {
                 run_migrations: true,
                 max_connections: default_postgres_max_connections(),
             },
+            {% if feature_gravitino %}
+            lakehouse: LakehouseConfig {
+                rest_uri: "http://localhost:9001/iceberg".into(),
+                catalog: "{{ gravitino_catalog_name }}".into(),
+                warehouse: "s3://{{ project_name | replace: '_', '-' }}-app-data/{{ gravitino_warehouse_path }}".into(),
+            },
+            {% endif %}
         }
     }
 }
@@ -211,7 +235,10 @@ impl Config {
     /// - APP__KAFKA__TOPIC=events
     /// - APP__KAFKA__EVENT_NAME=com.example.service.event.published
     /// - APP__POSTGRES__URL=postgres://user:password@host:5432/dbname
-    /// - APP__POSTGRES__DATABASE=my_service
+    /// - APP__POSTGRES__DATABASE=my_service{% if feature_gravitino %}
+    /// - APP__LAKEHOUSE__REST_URI=http://<project>-gravitino.<ns>.svc.cluster.local:9001/iceberg
+    /// - APP__LAKEHOUSE__CATALOG=lakehouse
+    /// - APP__LAKEHOUSE__WAREHOUSE=s3://<bucket>/<path>{% endif %}
     #[allow(clippy::result_large_err)]
     pub fn load() -> Result<Self, figment::Error> {
         let env = std::env::var("APP_ENV").unwrap_or_else(|_| "development".into());
@@ -373,6 +400,41 @@ impl PostgresConfig {
 mod tests {
     use super::*;
 
+    {% if feature_gravitino %}
+    #[test]
+    fn test_lakehouse_defaults() {
+        let config = Config::default();
+        assert_eq!(config.lakehouse.catalog, "{{ gravitino_catalog_name }}");
+        assert!(config.lakehouse.rest_uri.ends_with("/iceberg"));
+    }
+
+    #[test]
+    #[allow(clippy::result_large_err)]
+    fn test_lakehouse_config_env_mapping() {
+        figment::Jail::expect_with(|jail| {
+            jail.set_env(
+                "APP__LAKEHOUSE__REST_URI",
+                "http://gravitino.default.svc:9001/iceberg",
+            );
+            jail.set_env("APP__LAKEHOUSE__CATALOG", "other_catalog");
+            jail.set_env("APP__LAKEHOUSE__WAREHOUSE", "s3://bucket/prefix");
+
+            let config: Config = Figment::new()
+                .merge(Serialized::defaults(Config::default()))
+                .merge(Env::prefixed("APP__").split("__"))
+                .extract()?;
+
+            assert_eq!(
+                config.lakehouse.rest_uri,
+                "http://gravitino.default.svc:9001/iceberg"
+            );
+            assert_eq!(config.lakehouse.catalog, "other_catalog");
+            assert_eq!(config.lakehouse.warehouse, "s3://bucket/prefix");
+            Ok(())
+        });
+    }
+
+    {% endif %}
     #[test]
     fn test_default_config() {
         let config = Config::default();

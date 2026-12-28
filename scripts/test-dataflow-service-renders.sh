@@ -79,6 +79,7 @@ template_repo_url = "$SNAP"
 template_ref = "main"
 workload_type = "Knative"
 feature_s3 = true
+feature_gravitino = false
 feature_postgres = false
 feature_kafka = true
 feature_flagger = false

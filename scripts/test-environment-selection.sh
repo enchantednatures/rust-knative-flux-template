@@ -59,6 +59,7 @@ env_staging = ${staging_env}
 env_prod = ${prod_env}
 feature_redis = true
 feature_s3 = false
+feature_gravitino = false
 feature_postgres = false
 feature_kafka = false
 feature_flagger = false

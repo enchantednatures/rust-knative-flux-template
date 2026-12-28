@@ -26,6 +26,7 @@ env_dev = true
 env_staging = true
 env_prod = true
 feature_s3 = false
+feature_gravitino = false
 feature_postgres = false
 feature_kafka = true
 feature_flagger = false

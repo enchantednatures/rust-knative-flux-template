@@ -283,7 +283,7 @@ services:
     serviceAccountName: "{{ project_name | replace: "_", "-" }}-sa"
 ```
 
-This works for both Knative Service and Deployment workloads: `ksvc` 2.3.0
+This works for both Knative Service and Deployment workloads: `ksvc` 2.4.0
 renders the value natively as `spec.template.spec.serviceAccountName` on the
 workload pod template and validates it as a Kubernetes DNS-1123 subdomain.
 Leaving the value unset renders no field, so Kubernetes/Knative uses the

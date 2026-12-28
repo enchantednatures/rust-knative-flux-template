@@ -22,6 +22,7 @@ env_staging = true
 env_prod = true
 feature_redis = false
 feature_s3 = false
+feature_gravitino = false
 feature_postgres = false
 feature_kafka = false
 event_source_kafka = false

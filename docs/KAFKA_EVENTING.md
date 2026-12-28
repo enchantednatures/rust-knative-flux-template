@@ -275,7 +275,7 @@ and every `s3-events-<event>` source.
 ### Chart support
 
 Managed Kafka requires the ksvc chart that ships the `kafka.cluster`,
-`kafka.broker`, and `kafka.triggers` values (the template pins `ksvc` 2.3.0).
+`kafka.broker`, and `kafka.triggers` values (the template pins `ksvc` 2.4.0).
 The notification wiring requires `ksvc >= 1.2.1`, and chart-managed publish
 topics (`kafka.topics`) require `ksvc >= 2.3.0`. Per-event partition counts are
 applied to the chart-rendered `Topic`/`KafkaTopic` CRs by the HelmRelease

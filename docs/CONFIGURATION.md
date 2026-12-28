@@ -98,6 +98,23 @@ export APP__S3__PATH_STYLE=true
 
 {% endif %}
 
+{% if feature_gravitino %}
+### Lakehouse (Apache Gravitino, Experimental)
+
+The app reads the chart-created `{{ project_name | replace: "_", "-" | truncate: 42, "" }}-gravitino-connection` ConfigMap (`uri`,
+`catalog`, `warehouse`) through these environment variables. The Iceberg REST
+endpoint path is `/iceberg`.
+
+```bash
+export APP__LAKEHOUSE__REST_URI=http://{{ project_name | replace: "_", "-" }}-gravitino.{{ target_namespace }}.svc.cluster.local:{{ gravitino_iceberg_port }}/iceberg
+export APP__LAKEHOUSE__CATALOG={{ gravitino_catalog_name }}
+export APP__LAKEHOUSE__WAREHOUSE=s3://{{ project_name | replace: "_", "-" }}-app-data/{{ gravitino_warehouse_path }}
+```
+
+See `docs/GRAVITINO.md` for the external JDBC prerequisites and the unsupported
+`iceberg.auth` option.
+{% endif %}
+
 ### Telemetry Configuration
 
 ```bash

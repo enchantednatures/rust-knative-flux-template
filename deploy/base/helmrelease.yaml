@@ -7,6 +7,8 @@
 {% assign kafka_dlq_name = project_name | replace: "_", "-" | append: "-" | append: kafka_source_key | append: "-dlq" | slice: 0, 63 %}
 {% assign kafka_dlq_last = kafka_dlq_name | slice: -1, 1 %}
 {% if kafka_dlq_last == "-" %}{% assign kafka_dlq_name = kafka_dlq_name | slice: 0, 62 %}{% endif %}
+{%- assign project_kebab = project_name | replace: "_", "-" -%}
+{%- assign gravitino_connection_name = project_kebab | truncate: 42, "" | append: "-gravitino-connection" -%}
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
 metadata:
@@ -196,7 +198,7 @@ spec:
     dragonfly:
       enabled: false
 
-    {% if feature_s3 %}
+    {% if feature_s3 or feature_gravitino %}
     # Base claim definition for the app-data binding below. Environment
     # overlays replace this map with their environment-specific bucket name
     # (and add postgres-backups when PostgreSQL is enabled), so the base chart
@@ -205,6 +207,97 @@ spec:
       app-data:
         storageClassName: "{{ ceph_bucket_storage_class }}"
         bucketName: "{{ project_name | replace: '_', '-' }}-app-data"
+    {% endif %}
+
+    {% if feature_gravitino %}
+    # Apache Gravitino 2.0.0 + embedded Iceberg REST catalog (Experimental).
+    # The chart renders a Deployment, Service, server ConfigMap, and connection
+    # ConfigMap (<fullname>-gravitino-connection: uri/catalog/warehouse). Both
+    # metadata stores are external PostgreSQL/MySQL schemas; credentials are
+    # secretKeyRef only. Iceberg REST client auth is intentionally omitted:
+    # the pinned Gravitino 2.0.0 has no Secret-backed client-auth wiring and the
+    # chart rejects lakehouse.gravitino.iceberg.auth when set.
+    lakehouse:
+      gravitino:
+        enabled: true
+        image:
+          repository: "{{ gravitino_image_repository }}"
+          tag: "{{ gravitino_image_tag }}"
+          pullPolicy: {{ gravitino_image_pull_policy }}
+        replicas: {{ gravitino_replicas }}
+        port: {{ gravitino_port }}
+        resources:
+          requests:
+            cpu: "{{ gravitino_cpu_request }}"
+            memory: "{{ gravitino_memory_request }}"
+          limits:
+            cpu: "{{ gravitino_cpu_limit }}"
+            memory: "{{ gravitino_memory_limit }}"
+        service:
+          type: {{ gravitino_service_type }}
+          port: {{ gravitino_service_port }}
+        podDisruptionBudget:
+          enabled: {{ gravitino_pdb_enabled }}
+          minAvailable: {% if gravitino_pdb_enabled %}1{% else %}0{% endif %}
+          maxUnavailable: 0
+        securityContext:
+          runAsNonRoot: true
+          runAsUser: 1000
+          readOnlyRootFilesystem: true
+          allowPrivilegeEscalation: false
+          seccompProfile:
+            type: RuntimeDefault
+          capabilities:
+            drop:
+              - ALL
+        podSecurityContext:
+          fsGroup: 1000
+        probes:
+          liveness:
+            path: /api/health/live
+            port: {{ gravitino_port }}
+            initialDelaySeconds: 20
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          readiness:
+            path: /api/health/ready
+            port: {{ gravitino_port }}
+            initialDelaySeconds: 20
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+        metastore:
+          jdbcUrl: "{{ gravitino_metastore_jdbc_url }}"
+          userSecretRef:
+            name: "{{ gravitino_metastore_user_secret_name }}"
+            key: "{{ gravitino_metastore_user_secret_key }}"
+          passwordSecretRef:
+            name: "{{ gravitino_metastore_password_secret_name }}"
+            key: "{{ gravitino_metastore_password_secret_key }}"
+        iceberg:
+          catalogName: "{{ gravitino_catalog_name }}"
+          port: {{ gravitino_iceberg_port }}
+          jdbc:
+            url: "{{ gravitino_iceberg_jdbc_url }}"
+            userSecretRef:
+              name: "{{ gravitino_iceberg_user_secret_name }}"
+              key: "{{ gravitino_iceberg_user_secret_key }}"
+            passwordSecretRef:
+              name: "{{ gravitino_iceberg_password_secret_name }}"
+              key: "{{ gravitino_iceberg_password_secret_key }}"
+          warehouse:
+            # Reuse an objectBuckets entry (claim Secret/ConfigMap) instead of
+            # hard-coded MinIO credentials.
+            bucketRef: "{{ gravitino_warehouse_bucket_ref }}"
+            path: "{{ gravitino_warehouse_path }}"
+            {% if gravitino_warehouse_region != "" %}
+            region: "{{ gravitino_warehouse_region }}"
+            {% endif %}
+            {% if gravitino_warehouse_endpoint_url != "" %}
+            endpointURL: "{{ gravitino_warehouse_endpoint_url }}"
+            {% endif %}
+            pathStyleAccess: {{ gravitino_warehouse_path_style_access }}
     {% endif %}
 
     {% if feature_flagger and workload_type == "Knative" %}
@@ -252,7 +345,7 @@ spec:
         workload:
           type: Deployment
           replicas: {{ workload_replicas }}
-          # ksvc 2.3.0 renders the Deployment strategy natively from these
+          # ksvc 2.4.0 renders the Deployment strategy natively from these
           # values. `Recreate` stops the old pod before starting the new one;
           # maxUnavailable/maxSurge apply only to RollingUpdate, so they are
           # omitted for Recreate (the chart rejects non-default values there).
@@ -345,6 +438,30 @@ spec:
             value: "$(BUCKET_NAME)"
           - name: APP__S3__REGION
             value: "us-east-1"
+          {% endif %}
+          {% if feature_gravitino %}
+          # Apache Gravitino Iceberg REST connection metadata. The chart creates
+          # this ConfigMap (<fullname>-gravitino-connection) with uri/catalog/
+          # warehouse keys and no credentials. Optional refs keep the app
+          # startable in local Kind, where Gravitino is disabled (external JDBC).
+          - name: APP__LAKEHOUSE__REST_URI
+            valueFrom:
+              configMapKeyRef:
+                name: "{{ gravitino_connection_name }}"
+                key: uri
+                optional: true
+          - name: APP__LAKEHOUSE__CATALOG
+            valueFrom:
+              configMapKeyRef:
+                name: "{{ gravitino_connection_name }}"
+                key: catalog
+                optional: true
+          - name: APP__LAKEHOUSE__WAREHOUSE
+            valueFrom:
+              configMapKeyRef:
+                name: "{{ gravitino_connection_name }}"
+                key: warehouse
+                optional: true
           {% endif %}
           - name: APP__TELEMETRY__OTLP_ENDPOINT
             value: "http://otel-collector.observability.svc.cluster.local:4317"

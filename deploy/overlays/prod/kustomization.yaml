@@ -63,12 +63,12 @@ patches:
             cpu: "{% if use_default_scaling %}1000m{% else %}{{ prod_cpu_limit }}{% endif %}"
             memory: "{% if use_default_scaling %}512Mi{% else %}{{ prod_memory_limit }}{% endif %}"
 
-      {% if feature_postgres or feature_s3 %}
+      {% if feature_postgres or feature_s3 or feature_gravitino %}
       # Chart-provisioned ObjectBucketClaims (ksvc 1.0.0 `objectBuckets`). The
       # cluster bucket provisioner creates the bucket plus a claim-named Secret
       # (AWS_ACCESS_KEY_ID/AWS_SECRET_ACCESS_KEY) and ConfigMap
       # (BUCKET_HOST/BUCKET_PORT/BUCKET_NAME) in the release namespace.
-      - op: add
+      - op: {% if feature_s3 or feature_gravitino %}replace{% else %}add{% endif %}
         path: /spec/values/objectBuckets
         value:
           {% if feature_postgres %}
@@ -77,10 +77,13 @@ patches:
             endpointURL: "{{ ceph_rgw_endpoint_prod }}"
             bucketName: "{{ project_name | replace: '_', '-' }}-postgres-backups-prod"
           {% endif %}
-          {% if feature_s3 %}
+          {% if feature_s3 or feature_gravitino %}
           app-data:
             storageClassName: "{{ ceph_bucket_storage_class }}"
             bucketName: "{{ project_name | replace: '_', '-' }}-app-data-prod"
+            {% if feature_gravitino %}
+            endpointURL: "{{ ceph_rgw_endpoint_prod }}"
+            {% endif %}
             {% if feature_bucket_notifications and workload_type == "Knative" %}
             objectStore:
               name: "{{ ceph_object_store_name }}"

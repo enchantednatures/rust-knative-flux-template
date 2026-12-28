@@ -15,9 +15,9 @@ kind: Kustomization
 # Always generated; a passthrough for projects without these features.
 resources:
   - ../../overlays/dev
-{% if feature_s3 or feature_postgres or event_source_kafka and kafka_managed_cluster and workload_type == "Knative" %}
+{% if feature_s3 or feature_postgres or feature_gravitino or event_source_kafka and kafka_managed_cluster and workload_type == "Knative" %}
 patches:
-{% if feature_s3 or feature_postgres %}
+{% if feature_s3 or feature_postgres or feature_gravitino %}
   # Kind has no ObjectBucketClaim CRDs/provisioner: clear the chart claims.
   # Use `add` with an empty map rather than `remove`: an external-S3 project
   # (or any project whose dev overlay no longer declares `objectBuckets`) has
@@ -48,6 +48,18 @@ patches:
           - configMapRef:
               name: "{{ project_name | replace: '_', '-' }}-app-data"
       {% endif %}
+{% if feature_gravitino %}
+  # Kind has no external PostgreSQL/MySQL schemas for Gravitino's metastore and
+  # Iceberg JDBC catalog. Disable the chart component locally; the app's
+  # connection ConfigMap refs are optional so the service still starts.
+  - target:
+      kind: HelmRelease
+      name: {{ project_name | replace: "_", "-" }}
+    patch: |-
+      - op: replace
+        path: /spec/values/lakehouse/gravitino/enabled
+        value: false
+{% endif %}
 {% if feature_postgres %}
   # Backups keep using the local RustFS in Kind.
   - target:
