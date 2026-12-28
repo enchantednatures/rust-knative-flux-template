@@ -46,7 +46,8 @@ wrapper variables in the last column:
 
 | Flag | Wrapper variable | Effect |
 | --- | --- | --- |
-| `--kafka-topic <name>` | `KAFKA_TOPIC` | Publisher/Kafka topic (default `<slug>-events`) |
+| `--kafka-topic <name>` | `KAFKA_TOPIC` | Shared Kafka topic fallback (default `<slug>-events`) |
+| `--kafka-publish-topic <name>` | `KAFKA_PUBLISH_TOPIC` | Topic used by the event publisher (default `--kafka-topic`) |
 | `--kafka-consumer-group <name>` | `CONSUMER_GROUP` (or `KAFKA_CONSUMER_GROUP`) | KafkaSource consumer group (default `<slug>-consumers`) |
 | `--kafka-source-topic <name>` | `KAFKA_SOURCE_TOPIC` | Topic consumed by the Knative KafkaSource (default `--kafka-topic`) |
 | `--replicas <n>` | `REPLICAS` | Deployment replicas override for every environment (default per-env 1/2/3) |
@@ -57,10 +58,14 @@ wrapper variables in the last column:
 ignores them for Knative workloads. `--replicas 1` automatically disables the
 PodDisruptionBudget (a single replica cannot satisfy `minAvailable: 1`), with a
 warning, unless `--disable-pdb` was already passed. `--kafka-topic`,
-`--kafka-consumer-group`, and `--kafka-source-topic` let added services target
-an existing topic and consumer group without editing the generated manifests;
-the dry-run next-step guidance checks each effective topic (deduped) using the
-sanitized `kafka.sources` key. `--service-account` renders
+`--kafka-publish-topic`, `--kafka-consumer-group`, and `--kafka-source-topic`
+let added services target existing topics and a consumer group without editing
+the generated manifests. `--kafka-topic` is the shared fallback;
+`--kafka-publish-topic` and `--kafka-source-topic` control the publisher and
+KafkaSource paths independently, so publications do not loop back into the
+service's own consumer when the topics differ. The dry-run next-step guidance
+checks each effective topic (deduped) using the sanitized `kafka.sources` key.
+`--service-account` renders
 `deploy/base/serviceaccount.yaml` and sets `services.app.serviceAccountName`
 in the HelmRelease values, which the chart renders on the Knative Service or
 Deployment pod template. A Knative source's generated DLQ name is truncated to
@@ -72,6 +77,8 @@ Example:
 ```bash
 make add-service NAME=orders-api WORKLOAD=deployment REPLICAS=3 DISABLE_PDB=1 \
   SERVICE_ACCOUNT=orders-runner KAFKA_PUBLISH=1 KAFKA_TOPIC=orders-events
+make add-service NAME=orders-api KAFKA_PUBLISH=1 KAFKA_SOURCE=1 \
+  KAFKA_PUBLISH_TOPIC=orders-events KAFKA_SOURCE_TOPIC=approval-requests
 make add-service NAME=tofu-approvals KAFKA_SOURCE=1 \
   ARGS='--kafka-source-topic tofu-events --kafka-consumer-group approvals-consumers'
 ```
@@ -143,7 +150,7 @@ overrides in the wrapper.
 | Workload options | `replicas`, `pdb_enabled`, `service_account` |
 | Environments | `target_namespace_dev`, `target_namespace_staging`, `target_namespace_prod` |
 | Reused infrastructure | `pg_cluster`, `pg_app_secret`, `pg_ca_secret`, `pg_pooler_host`, `otel_endpoint` (plus `redis_url` when `include_redis = true`) |
-| Kafka | `kafka_bootstrap_servers`, `kafka_bootstrap_servers_staging`, `kafka_bootstrap_servers_prod`, `kafka_topic`, `kafka_consumer_group`, `kafka_source_topic` |
+| Kafka | `kafka_bootstrap_servers`, `kafka_bootstrap_servers_staging`, `kafka_bootstrap_servers_prod`, `kafka_topic`, `kafka_consumer_group`, `kafka_source_topic`, `kafka_publish_topic` |
 | Canary gates | `canary_success_rate_threshold`, `canary_latency_threshold_ms` (inherited from the platform HelmRelease when present) |
 
 `service_slug` is kebab-case and is used for every Kubernetes, Flux, and image name.
@@ -221,7 +228,7 @@ Services that call the Kubernetes API can opt in with
 All names are prefixed with the service slug so multiple services can share a
 namespace. The HelmRelease sets the native `services.app.serviceAccountName`
 value to the generated ServiceAccount (or to an explicit `service_account` when
-both are provided), and `ksvc` 2.2.0 renders it as
+both are provided), and `ksvc` 2.3.0 renders it as
 `spec.template.spec.serviceAccountName` on the Knative Service or Deployment pod
 template. Per-environment overlays keep binding subjects in the environment's
 namespace.

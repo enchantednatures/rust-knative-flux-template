@@ -1,5 +1,5 @@
 {% assign service_name = service_slug | replace: "_", "-" %}
-{% assign kafka_source_topic_effective = kafka_source_topic %}
+{% assign kafka_source_topic_effective = kafka_source_topic | default: "" %}
 {% if kafka_source_topic_effective == "" %}
 {% assign kafka_source_topic_effective = kafka_topic %}
 {% endif %}

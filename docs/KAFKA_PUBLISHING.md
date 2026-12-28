@@ -1,4 +1,6 @@
 {% if feature_kafka -%}
+{% assign kafka_publish_topic_effective = kafka_publish_topic | default: "" %}
+{% if kafka_publish_topic_effective == "" %}{% assign kafka_publish_topic_effective = kafka_topic %}{% endif %}
 # Kafka Event Publishing from Handlers
 
 This document provides comprehensive guidance for using Kafka event publishing in your {{ project_name }} service.
@@ -23,9 +25,18 @@ During `cargo generate`, you specified:
 ```
 Enable Kafka event publishing? yes
 Kafka broker URL: {{ kafka_broker_url }}
-Kafka topic name: {{ kafka_topic }}
+Shared Kafka topic name: {{ kafka_topic }}
+Kafka publish topic: {{ kafka_publish_topic_effective }}
 CloudEvents event name: {{ kafka_event_name }}
 ```
+
+The publisher path uses `kafka_publish_topic` (falling back to the shared
+`kafka_topic` when `kafka_publish_topic` is empty). When a Kafka event source is
+also enabled, `kafka_source_topic` controls the consumer path instead (also
+falling back to `kafka_topic`). Configure distinct source and publish topics to
+keep the service from consuming its own published events; if both paths share
+one topic, the service receives its own CloudEvents too and must route or filter
+by CloudEvent type.
 
 ### Environment-Specific Configuration
 
@@ -178,7 +189,7 @@ tracing::error!(
     error_context = "kafka.example.com:9092 (Connection refused)",
     event_id = "550e8400-e29b-41d4-a716-446655440000",
     broker = "kafka.example.com:9092",
-    topic = "{{ kafka_topic }}",
+    topic = "{{ kafka_publish_topic_effective }}",
     "Failed to publish event"
 );
 ```
@@ -197,7 +208,7 @@ Each event publish operation creates a trace span:
 ```
 Span: kafka_publish
 ├─ event_id: "550e8400-e29b-41d4-a716-446655440000"
-├─ topic: "{{ kafka_topic }}"
+├─ topic: "{{ kafka_publish_topic_effective }}"
 ├─ event_type: "{{ kafka_event_name }}"
 ├─ source: "{% if generation_profile == "minimal" %}/api/v1/your-handler{% else %}/api/v1/hello{% endif %}"
 ├─ partition: 2 (on success)
@@ -220,24 +231,24 @@ The following metrics are exported:
 
 ```prometheus
 # Event publishing success counter
-kafka_events_published_total{topic="{{ kafka_topic }}"} 1234
+kafka_events_published_total{topic="{{ kafka_publish_topic_effective }}"} 1234
 
 # Publish operation latency distribution
-kafka_publish_latency_ms_bucket{topic="{{ kafka_topic }}", le="50"} 987
-kafka_publish_latency_ms_bucket{topic="{{ kafka_topic }}", le="100"} 1230
-kafka_publish_latency_ms_bucket{topic="{{ kafka_topic }}", le="+Inf"} 1234
+kafka_publish_latency_ms_bucket{topic="{{ kafka_publish_topic_effective }}", le="50"} 987
+kafka_publish_latency_ms_bucket{topic="{{ kafka_publish_topic_effective }}", le="100"} 1230
+kafka_publish_latency_ms_bucket{topic="{{ kafka_publish_topic_effective }}", le="+Inf"} 1234
 ```
 
 #### Failure Metrics
 
 ```prometheus
 # Event publishing failure counter
-kafka_events_failed_total{topic="{{ kafka_topic }}", error_type="broker_unreachable"} 5
-kafka_events_failed_total{topic="{{ kafka_topic }}", error_type="publish_failed"} 2
-kafka_events_failed_total{topic="{{ kafka_topic }}", error_type="topic_not_found"} 1
+kafka_events_failed_total{topic="{{ kafka_publish_topic_effective }}", error_type="broker_unreachable"} 5
+kafka_events_failed_total{topic="{{ kafka_publish_topic_effective }}", error_type="publish_failed"} 2
+kafka_events_failed_total{topic="{{ kafka_publish_topic_effective }}", error_type="topic_not_found"} 1
 
 # Latency of failed attempts
-kafka_publish_latency_ms{topic="{{ kafka_topic }}", error="true"}
+kafka_publish_latency_ms{topic="{{ kafka_publish_topic_effective }}", error="true"}
 ```
 
 #### Example Prometheus Queries
@@ -331,7 +342,7 @@ EOF
 ### Prerequisites
 
 1. **Kafka Cluster**: Running and accessible at `{{ kafka_broker_url }}`
-2. **Topic Provisioning**: Topic `{{ kafka_topic }}` exists with sufficient partitions
+2. **Topic Provisioning**: Topic `{{ kafka_publish_topic_effective }}` exists with sufficient partitions
 3. **Network Policy**: Service can reach Kafka broker (firewall, security groups)
 4. **Monitoring**: Prometheus scraping `/metrics` endpoint
 
@@ -342,7 +353,7 @@ Recommended topic settings:
 ```bash
 kafka-topics --create \
   --bootstrap-server {{ kafka_broker_url }} \
-  --topic {{ kafka_topic }} \
+  --topic {{ kafka_publish_topic_effective }} \
   --partitions 3 \
   --replication-factor 3 \
   --config retention.ms=604800000 \
@@ -475,8 +486,8 @@ kafka-topics --list --bootstrap-server {{ kafka_broker_url }}
 ```
 
 **Resolution**:
-- Create topic: `kafka-topics --create --bootstrap-server {{ kafka_broker_url }} --topic {{ kafka_topic }}`
-- Verify topic name matches config (`{{ kafka_topic }}`)
+- Create topic: `kafka-topics --create --bootstrap-server {{ kafka_broker_url }} --topic {{ kafka_publish_topic_effective }}`
+- Verify topic name matches config (`{{ kafka_publish_topic_effective }}`)
 - Check broker permissions
 
 ### High Latency
@@ -506,7 +517,7 @@ ping {{ kafka_broker_url | split: ":" | first }}
 ```bash
 # Check topic has messages
 kafka-console-consumer --bootstrap-server {{ kafka_broker_url }} \
-  --topic {{ kafka_topic }} \
+  --topic {{ kafka_publish_topic_effective }} \
   --from-beginning \
   --max-messages 1
 ```

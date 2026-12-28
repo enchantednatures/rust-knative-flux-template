@@ -1,4 +1,6 @@
 {% if feature_s3 %}
+{% assign kafka_source_topic_effective = kafka_source_topic | default: "" %}
+{% if kafka_source_topic_effective == "" %}{% assign kafka_source_topic_effective = kafka_topic %}{% endif %}
 # S3/RustFS Integration Guide
 
 This template includes optional S3-compatible storage support via Apache OpenDAL, {% if env_local %}preconfigured with RustFS for local development{% else %}configured for the chart-provisioned bucket or an external S3-compatible store{% endif %}.
@@ -375,17 +377,16 @@ partition counts are applied to the chart-rendered topic CRs by the
 HelmRelease postRenderer.
 
 Topics are chart-owned CRs (`Topic` for Redpanda, `KafkaTopic` for Strimzi) and
-broker autocreation is disabled. The main `{{ kafka_topic }}` topic and every
-notification topic must be created by the chart; do not set
-`kafka.cluster.topics.create=false` for this path. With the pinned `ksvc`
-1.2.1, per-event `partitions` values are applied to those chart-rendered CRs by
-the HelmRelease postRenderer; a future `ksvc` release adds the same capability
-natively.
+broker autocreation is disabled. The main `{{ kafka_source_topic_effective }}`
+source topic, chart-managed publish topic, and every notification topic must be
+created by the chart; do not set `kafka.cluster.topics.create=false` for this
+path. Per-event `partitions` values are applied to those chart-rendered CRs by
+the HelmRelease postRenderer.
 
 Each `KafkaSource` sinks to the Broker and each `Trigger` filters on that
 source's CloudEvent `source`
 (`/apis/v1/namespaces/{{ target_namespace }}/kafkasources/<source>#<topic>`),
-so the main `{{ kafka_topic }}` events are not delivered twice. The per-event
+so the main `{{ kafka_source_topic_effective }}` events are not delivered twice. The per-event
 DLQ defaults to enabled; disabling it renders `dlq.enabled: false` and omits the
 DLQ Service. Sources that keep the DLQ set `dlq.env: []` because Knative >= 1.23
 rejects the chart's default `POD_NAME`/`POD_NAMESPACE` `fieldRef` entries.

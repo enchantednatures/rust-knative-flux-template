@@ -68,5 +68,6 @@ ingress_path_type = "Prefix"
 ingress_tls_enabled = false
 ingress_tls_secret_name = ""
 kafka_topic = "events"
+kafka_publish_topic = ""
 kafka_broker_url = "kafka.kafka.svc.cluster.local:9092"
 kafka_event_name = "com.example.service.event.published"

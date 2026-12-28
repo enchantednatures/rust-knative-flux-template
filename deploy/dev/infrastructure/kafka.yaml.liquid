@@ -1,4 +1,8 @@
 {% if event_source_kafka %}
+{% assign kafka_source_topic_effective = kafka_source_topic | default: "" %}
+{% if kafka_source_topic_effective == "" %}{% assign kafka_source_topic_effective = kafka_topic %}{% endif %}
+{% assign kafka_publish_topic_effective = kafka_publish_topic | default: "" %}
+{% if kafka_publish_topic_effective == "" %}{% assign kafka_publish_topic_effective = kafka_topic %}{% endif %}
 # Kind fallback for managed Kafka mode: Kind has no Redpanda operator, so
 # deploy/dev/app-overlay reverts kafka_managed_cluster=true to this local
 # single-node StatefulSet. No functional change for the external Kafka path.
@@ -129,8 +133,16 @@ spec:
           done
           kafka-topics --bootstrap-server kafka.kafka.svc.cluster.local:9092 \
             --create --if-not-exists \
-            --topic {{ kafka_topic }} \
+            --topic {{ kafka_source_topic_effective }} \
             --partitions 3 \
             --replication-factor 1
-          echo "Topic {{ kafka_topic }} created successfully"
+          echo "Topic {{ kafka_source_topic_effective }} created successfully"
+          {% if feature_kafka and kafka_publish_topic_effective != kafka_source_topic_effective %}
+          kafka-topics --bootstrap-server kafka.kafka.svc.cluster.local:9092 \
+            --create --if-not-exists \
+            --topic {{ kafka_publish_topic_effective }} \
+            --partitions 3 \
+            --replication-factor 1
+          echo "Topic {{ kafka_publish_topic_effective }} created successfully"
+          {% endif %}
 {% endif %}

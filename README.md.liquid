@@ -1,3 +1,8 @@
+{% assign kafka_source_topic_effective = kafka_source_topic | default: "" %}
+{% if kafka_source_topic_effective == "" %}{% assign kafka_source_topic_effective = kafka_topic %}{% endif %}
+{% assign kafka_source_key = kafka_source_topic_effective | downcase | replace: ".", "-" | replace: "_", "-" %}
+{% assign kafka_publish_topic_effective = kafka_publish_topic | default: "" %}
+{% if kafka_publish_topic_effective == "" %}{% assign kafka_publish_topic_effective = kafka_topic %}{% endif %}
 # {{ project_name }}
 
 A production-ready Rust microservice for {% if workload_type == "Deployment" %}long-running Kubernetes workloads{% else %}Knative Serverless{% endif %} and FluxCD GitOps{% if feature_s3 %}, with S3-compatible object storage{% endif %}{% if feature_kafka %}, Apache Kafka event integration{% elsif event_source_kafka and workload_type == "Knative" %}, Apache Kafka event integration{% endif %}.
@@ -287,7 +292,9 @@ This project was generated with `kafka_managed_cluster=true` and
 Kafka itself: a **{{ kafka_managed_provider }} cluster**
 (`{{ project_name | replace: "_", "-" }}-kafka`), a **Knative Kafka Broker**
 (`{{ project_name | replace: "_", "-" }}-kafka-broker`), a **Trigger** routing
-`{{ kafka_topic }}` to the app, and the **KafkaSource**.
+the source topic to the app, and the **KafkaSource** consuming
+`{{ kafka_source_topic_effective }}`{% if feature_kafka %} (the publisher writes
+to `{{ kafka_publish_topic_effective }}`){% endif %}.
 
 {% if kafka_managed_provider == "strimzi" %}
 The Strimzi bootstrap Service is
@@ -364,8 +371,9 @@ See `docs/KAFKA_EVENTING.md`.
 {% if feature_kafka %}
 ## Kafka Event Publishing
 
-HTTP handlers publish CloudEvents to Kafka without blocking the response. See
-`docs/KAFKA_PUBLISHING.md` for the publishing patterns, metrics, and tuning.
+HTTP handlers publish CloudEvents to the `{{ kafka_publish_topic_effective }}`
+topic without blocking the response.{% if event_source_kafka and workload_type == "Knative" and kafka_publish_topic_effective != kafka_source_topic_effective %} Publishing uses a separate topic from the consumer source (`{{ kafka_source_topic_effective }}`), so the service does not consume its own events.{% endif %}
+See `docs/KAFKA_PUBLISHING.md` for the publishing patterns, metrics, and tuning.
 {% endif %}
 
 {% if feature_cron and workload_type == "Knative" %}
@@ -744,13 +752,16 @@ Role/RoleBinding for Kubernetes API access; customize the rule with
 explicitly required. Direct `cargo generate` invocations must validate those inputs
 as least-privilege values themselves.
 
-`add-service.sh` also accepts `--kafka-topic`, `--kafka-consumer-group`,
-`--kafka-source-topic`, `--replicas`, `--disable-pdb`, and `--service-account`
-(wrapper variables `KAFKA_TOPIC`, `CONSUMER_GROUP`, `KAFKA_SOURCE_TOPIC`,
-`REPLICAS`, `DISABLE_PDB=1`, `SERVICE_ACCOUNT`; `KAFKA_CONSUMER_GROUP` is also
-accepted), so an added service can target an existing Kafka topic/consumer group
-and pick its own replica count, PDB, and ServiceAccount. The values are recorded
-in the service snapshot and survive `make template-update`. See
+`add-service.sh` also accepts `--kafka-topic`, `--kafka-publish-topic`,
+`--kafka-consumer-group`, `--kafka-source-topic`, `--replicas`, `--disable-pdb`,
+and `--service-account` (wrapper variables `KAFKA_TOPIC`, `KAFKA_PUBLISH_TOPIC`,
+`CONSUMER_GROUP`, `KAFKA_SOURCE_TOPIC`, `REPLICAS`, `DISABLE_PDB=1`,
+`SERVICE_ACCOUNT`; `KAFKA_CONSUMER_GROUP` is also accepted), so an added service
+can target existing Kafka source/publish topics and a consumer group and pick its
+own replica count, PDB, and ServiceAccount. `--kafka-topic` is the shared
+fallback; `--kafka-publish-topic` and `--kafka-source-topic` override the
+publisher and KafkaSource paths independently. The values are recorded in the
+service snapshot and survive `make template-update`. See
 [docs/SERVICE_TEMPLATE.md](docs/SERVICE_TEMPLATE.md#script-options).
 
 See [docs/SERVICE_TEMPLATE.md](docs/SERVICE_TEMPLATE.md) for the full invocation

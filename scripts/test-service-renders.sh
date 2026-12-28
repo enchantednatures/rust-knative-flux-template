@@ -148,6 +148,8 @@ ceph_rgw_endpoint_prod = "https://rook-ceph-rgw-ceph-objectstore.rook-ceph.svc:4
 ceph_bucket_storage_class = "ceph-bucket"
 kafka_broker_url = "$KAFKA_DEV"
 kafka_topic = "events"
+kafka_source_topic = ""
+kafka_publish_topic = ""
 kafka_event_name = "com.example.service.event.published"
 canary_success_rate_threshold = "99"
 canary_latency_threshold_ms = "500"
@@ -210,6 +212,7 @@ kafka_bootstrap_servers_prod = "$KAFKA_PROD"
 kafka_topic = "$SVC_NAME-events"
 kafka_consumer_group = "$SVC_NAME-consumers"
 kafka_source_topic = "$V_SOURCE_TOPIC"
+kafka_publish_topic = "$V_PUBLISH_TOPIC"
 canary_success_rate_threshold = "99"
 canary_latency_threshold_ms = "500"
 EOF
@@ -502,6 +505,7 @@ def main():
     parser.add_argument("--strategy", choices=("RollingUpdate", "Recreate"), default="RollingUpdate")
     parser.add_argument("--replicas", default="")
     parser.add_argument("--source-topic", default="")
+    parser.add_argument("--publish-topic", default="")
     parser.add_argument("--service-account", default="")
     parser.add_argument("--ns-dev", required=True)
     parser.add_argument("--ns-staging", required=True)
@@ -519,6 +523,7 @@ def main():
     effective_source = bool(args.kafka_source) and args.kind == "knative"
     effective_flagger = bool(args.flagger) and args.kind == "knative"
     source_topic = args.source_topic or f"{args.svc}-events"
+    publish_topic = args.publish_topic or f"{args.svc}-events"
     source_key = source_topic.lower().replace(".", "-").replace("_", "-")
     dlq_name = f"{args.svc}-{source_key}-dlq"[:63]
     if dlq_name.endswith("-"):
@@ -951,18 +956,51 @@ def main():
         else:
             check(f"{prefix} no Kafka broker env", "APP__KAFKA__BROKER_URL" not in container_env)
 
+        for _env_name, _config_name in (
+            ("default", "default.toml"),
+            ("development", "development.toml"),
+            ("production", "production.toml"),
+        ):
+            _config_path = os.path.join(args.svc_dir, "config", _config_name)
+            _config_text = open(_config_path, encoding="utf-8").read() if os.path.exists(_config_path) else ""
+            if args.kafka_publish:
+                check(
+                    f"{prefix} {_env_name} publisher topic",
+                    f'topic = "{publish_topic}"' in _config_text,
+                    _config_text,
+                )
+                if effective_source and publish_topic != source_topic:
+                    check(
+                        f"{prefix} {_env_name} publisher topic differs from source",
+                        f'topic = "{source_topic}"' not in _config_text,
+                        _config_text,
+                    )
+            else:
+                check(
+                    f"{prefix} {_env_name} no publisher config",
+                    "[kafka]" not in _config_text,
+                    _config_text,
+                )
+
         sources = ((values.get("kafka") or {}).get("sources") or {})
         post_renderers = release.get("spec", {}).get("postRenderers") or []
         dlq_target = dlq_name
         if effective_source:
             check(f"{prefix} kafka.sources values", bool(sources))
             check(f"{prefix} kafka.sources key", source_key in sources, sorted(sources))
+            check(f"{prefix} kafka.sources excludes publish topic", set(sources) == {source_key}, sorted(sources))
             if source_key in sources:
                 check(
                     f"{prefix} kafka.sources topic",
                     (sources[source_key] or {}).get("topic") == source_topic,
                     (sources[source_key] or {}).get("topic"),
                 )
+                if args.kafka_publish and publish_topic != source_topic:
+                    check(
+                        f"{prefix} kafka.sources does not consume publish topic",
+                        (sources[source_key] or {}).get("topic") != publish_topic,
+                        (sources[source_key] or {}).get("topic"),
+                    )
             patch_target = None
             patch_body = None
             if post_renderers:
@@ -980,6 +1018,18 @@ def main():
             )
             if kafka_sources:
                 source = kafka_sources[0]
+                source_topics = (source.get("spec") or {}).get("topics") or []
+                check(
+                    f"{prefix} KafkaSource consumes source topic",
+                    source_topics == [source_topic],
+                    source_topics,
+                )
+                if args.kafka_publish and publish_topic != source_topic:
+                    check(
+                        f"{prefix} KafkaSource does not consume publish topic",
+                        all(publish_topic not in (doc.get("spec", {}).get("topics") or []) for doc in kafka_sources),
+                        [doc.get("spec", {}).get("topics") for doc in kafka_sources],
+                    )
                 sink_ref = (((source.get("spec") or {}).get("sink") or {}).get("ref") or {})
                 check(f"{prefix} KafkaSource sink", sink_ref.get("name") == args.svc, sink_ref)
                 dead_letter = ((((source.get("spec") or {}).get("delivery") or {}).get("deadLetterSink") or {}).get("ref") or {})
@@ -1314,6 +1364,7 @@ run_verifier() {
 		--strategy "$V_STRATEGY" \
 		--replicas "$V_REPLICAS" \
 		--source-topic "$V_SOURCE_TOPIC" \
+		--publish-topic "$V_PUBLISH_TOPIC" \
 		--service-account "$V_SERVICE_ACCOUNT" \
 		--ns-dev "$V_PROJECT-dev" \
 		--ns-staging "$V_PROJECT-staging" \
@@ -1363,6 +1414,7 @@ run_variant() {
 	V_PDB_BOOL="true"
 	[[ "$V_PDB" == "off" ]] && V_PDB_BOOL="false"
 	[[ -n "$V_SOURCE_TOPIC" ]] || V_SOURCE_TOPIC="$SVC_NAME-events"
+	[[ -n "$V_PUBLISH_TOPIC" ]] || V_PUBLISH_TOPIC="$SVC_NAME-events"
 
 	local values="$WORKDIR/values/$V_NAME.toml"
 	local platform_dir="$V_PLATFORM/services/$V_SVC_DIR"
@@ -1409,6 +1461,7 @@ v() {
 	V_SOURCE_TOPIC="${22:-}"
 	V_SERVICE_ACCOUNT="${23:-}"
 	V_REPLICAS="${24:-}"
+	V_PUBLISH_TOPIC="${25:-}"
 	run_variant
 }
 
@@ -1444,6 +1497,7 @@ v knative-postgres "$FULL_PLATFORM" svc-knative-pg svc-knative-pg test-app-full 
 v knative-s3 "$FULL_PLATFORM" svc-knative-s3 svc-knative-s3 test-app-full svc_knative_s3 0 1 0 0 0 0 0 off
 v knative-kafka-publish "$FULL_PLATFORM" svc-knative-pub svc-knative-pub test-app-full svc_knative_pub 0 0 1 0 0 0 0 off
 v knative-kafka-source "$FULL_PLATFORM" svc-knative-src svc-knative-src test-app-full svc_knative_src 0 0 1 1 0 0 0 off
+v knative-kafka-split-topics "$FULL_PLATFORM" svc-knative-split svc-knative-split test-app-full svc_knative_split 0 0 1 1 0 0 0 off 1 RollingUpdate 0 0 "" "configmaps" "get,list,watch" "orders-events" "" "" "payments-events"
 v knative-long-source "$FULL_PLATFORM" svc-long-topic svc-long-topic test-app-full svc_long_topic 0 0 0 1 0 0 0 off 1 RollingUpdate 0 0 "" "configmaps" "get,list,watch" "orders-events-topic-that-is-longer-than-forty-three-chars" "long-runner"
 v knative-flagger "$FULL_PLATFORM" svc-knative-canary svc-knative-canary test-app-full svc_knative_canary 0 0 0 0 0 1 0 off
 v knative-service-account "$FULL_PLATFORM" svc-knative-sa svc-knative-sa test-app-full svc_knative_sa 0 0 0 0 0 0 0 off 1 RollingUpdate 1 0 "" "configmaps,pods" "get,list,watch"
@@ -1660,7 +1714,8 @@ done
 add_topic_out="$(
 	cd "$FULL_PLATFORM" && bash scripts/add-service.sh \
 		--name probe-topic --workload knative --kafka-publish --kafka-source \
-		--kafka-topic orders-events --kafka-source-topic tofu-events --dry-run 2>&1
+		--kafka-topic shared-events --kafka-publish-topic orders-events \
+		--kafka-source-topic tofu-events --dry-run 2>&1
 )" || true
 if [[ "$add_topic_out" == *"Topic 'orders-events' was not found"* &&
 	"$add_topic_out" == *"Topic 'tofu-events' was not found"* ]]; then
@@ -1668,10 +1723,17 @@ if [[ "$add_topic_out" == *"Topic 'orders-events' was not found"* &&
 else
 	fail "add-service dry-run reports both effective Kafka topics"
 fi
-if [[ "$add_topic_out" == *"--topic probe-topic-events"* ]]; then
-	fail "add-service dry-run uses derived topic instead of overrides"
+if [[ "$add_topic_out" == *"--topic probe-topic-events"* ||
+	"$add_topic_out" == *"Topic 'shared-events' was not found"* ]]; then
+	fail "add-service dry-run uses derived/shared topic instead of overrides"
 else
-	pass "add-service dry-run omits derived topic when overrides are set"
+	pass "add-service dry-run omits derived/shared topic when overrides are set"
+fi
+if grep -Eq 'kafka_publish_topic[[:space:]]*=[[:space:]]*orders-events' <<<"$add_topic_out" &&
+	grep -Eq 'kafka_source_topic[[:space:]]*=[[:space:]]*tofu-events' <<<"$add_topic_out"; then
+	pass "add-service dry-run reports independent publish/source topics"
+else
+	fail "add-service dry-run reports independent publish/source topics"
 fi
 
 add_source_only_out="$(
@@ -1732,7 +1794,8 @@ run_add_service_opt() {
 
 if run_add_service_opt svc-added-knative \
 	--name svc-added-knative --workload knative --no-postgres --no-s3 \
-	--kafka-publish --kafka-source --kafka-topic orders-events \
+	--kafka-publish --kafka-source --kafka-topic shared-events \
+	--kafka-publish-topic orders-events \
 	--kafka-source-topic tofu-approvals --kafka-consumer-group shared-consumers \
 	--service-account orders-runner; then
 	K_ADD="$FULL_PLATFORM/services/svc-added-knative"
@@ -1741,7 +1804,8 @@ if run_add_service_opt svc-added-knative \
 import sys, tomllib
 with open(sys.argv[1], "rb") as fh:
     v = tomllib.load(fh)["values"]
-assert v["kafka_topic"] == "orders-events", v["kafka_topic"]
+assert v["kafka_topic"] == "shared-events", v["kafka_topic"]
+assert v["kafka_publish_topic"] == "orders-events", v["kafka_publish_topic"]
 assert v["kafka_source_topic"] == "tofu-approvals", v["kafka_source_topic"]
 assert v["kafka_consumer_group"] == "shared-consumers", v["kafka_consumer_group"]
 assert v["service_account"] == "orders-runner", v["service_account"]
@@ -1784,10 +1848,17 @@ PY
 	fi
 	if grep -qF 'topic = "orders-events"' "$K_ADD/config/default.toml" &&
 		grep -qF 'topic = "orders-events"' "$K_ADD/config/development.toml" &&
-		grep -qF 'topic = "orders-events"' "$K_ADD/config/production.toml"; then
-		pass "add-service option flags: publisher config uses --kafka-topic"
+		grep -qF 'topic = "orders-events"' "$K_ADD/config/production.toml" &&
+		! grep -qF 'topic = "tofu-approvals"' "$K_ADD/config/default.toml"; then
+		pass "add-service option flags: publisher config uses --kafka-publish-topic"
 	else
-		fail "add-service option flags: publisher config uses --kafka-topic"
+		fail "add-service option flags: publisher config uses --kafka-publish-topic"
+	fi
+	if ! grep -qF 'kafka_publish_topic = "orders-events"' "$K_ADD/deploy/base/helmrelease.yaml" 2>/dev/null &&
+		! grep -qF 'orders-events' "$K_HR"; then
+		pass "add-service option flags: service HelmRelease does not wire publish topic as a source"
+	else
+		fail "add-service option flags: service HelmRelease wires publish topic as a source"
 	fi
 fi
 
@@ -1804,6 +1875,7 @@ with open(sys.argv[1], "rb") as fh:
     v = tomllib.load(fh)["values"]
 assert v["workload_deployment"] is True, v["workload_deployment"]
 assert v["kafka_topic"] == "deploy-events", v["kafka_topic"]
+assert v["kafka_publish_topic"] == "deploy-events", v["kafka_publish_topic"]
 assert v["kafka_source_topic"] == "deploy-events", v["kafka_source_topic"]
 assert v["kafka_consumer_group"] == "deploy-consumers", v["kafka_consumer_group"]
 assert v["replicas"] == "4", v["replicas"]
@@ -1861,10 +1933,11 @@ if [[ -f "$ADD_OPT_DIR/render/svc-added-knative/dev/chart.yaml" ]]; then
 	K_CHART="$ADD_OPT_DIR/render/svc-added-knative/dev/chart.yaml"
 	K_OVERLAY="$ADD_OPT_DIR/render/svc-added-knative/dev/overlay.yaml"
 	if [[ "$(yq -r 'select(.kind == "KafkaSource") | .spec.topics[0]' "$K_CHART")" == "tofu-approvals" ]] &&
-		[[ "$(yq -r 'select(.kind == "KafkaSource") | .spec.consumerGroup' "$K_CHART")" == "shared-consumers" ]]; then
-		pass "add-service option flags: rendered KafkaSource topic/group"
+		[[ "$(yq -r 'select(.kind == "KafkaSource") | .spec.consumerGroup' "$K_CHART")" == "shared-consumers" ]] &&
+		! yq -r 'select(.kind == "KafkaSource") | .spec.topics[]' "$K_CHART" | grep -qx 'orders-events'; then
+		pass "add-service option flags: rendered KafkaSource consumes source topic only"
 	else
-		fail "add-service option flags: rendered KafkaSource topic/group"
+		fail "add-service option flags: rendered KafkaSource consumes source topic only"
 	fi
 	if [[ "$(yq -r 'select(.kind == "Service" and .metadata.name == "svc-added-knative-tofu-approvals-dlq") | .metadata.name' "$K_CHART")" == "svc-added-knative-tofu-approvals-dlq" ]]; then
 		pass "add-service option flags: rendered DLQ Service"

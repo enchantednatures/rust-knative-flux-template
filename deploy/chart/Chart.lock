@@ -1,6 +1,6 @@
 dependencies:
 - name: ksvc
   repository: oci://ghcr.io/enchantednatures/charts
-  version: 2.2.0
-digest: sha256:9b3a49017354f3f67569936fe0e8a1de5a953e73ca11dee13924d94dcfaf2db5
-generated: "2026-12-27T06:25:32.223798691Z"
+  version: 2.3.0
+digest: sha256:6e25224a91f82cc59b85d13208dc5b2e156d66a7292d8cca084924dc06650e8b
+generated: "2026-12-27T06:26:16.572772188Z"

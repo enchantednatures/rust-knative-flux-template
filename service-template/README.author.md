@@ -48,7 +48,7 @@ these values from the generated project's local manifests:
 | Workload options | `replicas`, `pdb_enabled`, `service_account` |
 | Environments | `target_namespace_dev`, `target_namespace_staging`, `target_namespace_prod` |
 | Reused infrastructure | `pg_cluster`, `pg_app_secret`, `pg_ca_secret`, `pg_pooler_host`, `redis_url`, `otel_endpoint` (Redis fields are used only when `include_redis = true`) |
-| Kafka | `kafka_bootstrap_servers`, `kafka_bootstrap_servers_staging`, `kafka_bootstrap_servers_prod`, `kafka_topic`, `kafka_consumer_group`, `kafka_source_topic` |
+| Kafka | `kafka_bootstrap_servers`, `kafka_bootstrap_servers_staging`, `kafka_bootstrap_servers_prod`, `kafka_topic`, `kafka_consumer_group`, `kafka_source_topic`, `kafka_publish_topic` |
 | Canary gates | `canary_success_rate_threshold`, `canary_latency_threshold_ms` (inherited from the platform HelmRelease when present) |
 
 `service_slug` is the kebab-case identity used for every Kubernetes/resource/image
@@ -61,7 +61,7 @@ package. `db_name` must be a PostgreSQL-safe identifier (<= 63 bytes) and must n
 - `workload_deployment = false` (default) renders a Knative Service; `true` renders a
   plain Kubernetes Deployment.
 - `workload_strategy_type` selects `RollingUpdate` (default) or `Recreate` for a
-  Deployment; `ksvc` 2.2.0 renders `workload.strategy.type: Recreate` natively
+  Deployment; `ksvc` 2.3.0 renders `workload.strategy.type: Recreate` natively
   (Deployment-only, with no HelmRelease post-renderer). `scripts/add-service.sh`
   exposes it as `--workload-strategy` (or
   `make add-service NAME=<slug> WORKLOAD_STRATEGY=Recreate`).
@@ -97,7 +97,7 @@ package. `db_name` must be a PostgreSQL-safe identifier (<= 63 bytes) and must n
   `service_account_api_group`. The default is a namespaced `Role`/`RoleBinding`;
   `service_account_cluster_wide = true` explicitly opts into a
   `ClusterRole`/`ClusterRoleBinding`. The HelmRelease sets the native
-  `services.app.serviceAccountName` value to `<service>-sa`, which `ksvc` 2.2.0
+  `services.app.serviceAccountName` value to `<service>-sa`, which `ksvc` 2.3.0
   renders on both Knative Service and Deployment pod templates. When the option
   is off, `rbac.yaml` is pruned and the HelmRelease value is omitted. Direct
   `cargo generate` callers bypass `scripts/add-service.sh` validation, so they
@@ -115,10 +115,13 @@ package. `db_name` must be a PostgreSQL-safe identifier (<= 63 bytes) and must n
   HelmRelease values (an explicit `service_account` takes precedence over
   `enable_service_account` when both are present).
 - `kafka_source_topic` selects the topic consumed by a Knative `KafkaSource`
-  separately from the publisher's `kafka_topic`; empty falls back to
-  `kafka_topic`. The sanitised source topic keys `kafka.sources`; the DLQ
-  Service name `<service>-<key>-dlq` is truncated to 63 characters (trailing
-  dash trimmed) to match the chart's `ksvc.kafkaDlqName`.
+  and `kafka_publish_topic` selects the publisher topic; both are independent and
+  empty falls back to the shared `kafka_topic` (which `scripts/add-service.sh`
+  defaults to `<slug>-events`). Separate source and publish topics prevent the
+  service from consuming its own published events. The sanitised source topic
+  keys `kafka.sources`; the DLQ Service name `<service>-<key>-dlq` is truncated
+  to 63 characters (trailing dash trimmed) to match the chart's
+  `ksvc.kafkaDlqName`.
 
 ## Deploy file layout
 
@@ -145,7 +148,7 @@ resources such as `flux-system` RBAC keep their own namespace). The platform's
 `deploy/flux/config/<env>/kustomization.yaml` registers this directory when
 image updates are enabled. No per-service `ImageUpdateAutomation` is rendered.
 
-## Limitations of the pinned chart (ksvc 2.2.0)
+## Limitations of the pinned chart (ksvc 2.3.0)
 
 - No HPA for Deployment workloads.
 - No Flagger/Deployment canary support (canaries are Knative-only).
@@ -153,7 +156,7 @@ image updates are enabled. No per-service `ImageUpdateAutomation` is rendered.
   cannot consume through a KafkaSource.
 - Deployment exposure follows the chart's `service.type` (ClusterIP by default;
   LoadBalancer/NodePort supported by the chart). No Knative URL/ingress is synthesized.
-- `services.app.serviceAccountName` is rendered natively by `ksvc` 2.2.0 for
+- `services.app.serviceAccountName` is rendered natively by `ksvc` 2.3.0 for
   both workload types; unset means the default ServiceAccount, and the chart
   does not create ServiceAccount/RBAC resources.
 
