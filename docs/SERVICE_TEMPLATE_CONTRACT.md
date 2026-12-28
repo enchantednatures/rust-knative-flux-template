@@ -112,7 +112,7 @@ Contract points:
 - Opt-in ServiceAccount/RBAC (`enable_service_account = true`) renders
   service-scoped `<service>-sa` resources in `base/rbac.yaml`. The HelmRelease
   sets the native `services.app.serviceAccountName` chart value (or the
-  explicit `service_account` value when provided), which `ksvc` 2.3.0 renders as
+  explicit `service_account` value when provided), which `ksvc` 2.4.0 renders as
   `spec.template.spec.serviceAccountName` on both Knative Service and Deployment
   pod templates without a post-renderer. Namespaced Role/RoleBinding is the default;
   `service_account_cluster_wide = true` is an explicit opt-in to

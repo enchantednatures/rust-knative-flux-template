@@ -68,7 +68,7 @@ patches:
       # cluster bucket provisioner creates the bucket plus a claim-named Secret
       # (AWS_ACCESS_KEY_ID/AWS_SECRET_ACCESS_KEY) and ConfigMap
       # (BUCKET_HOST/BUCKET_PORT/BUCKET_NAME) in the release namespace.
-      - op: {% if feature_gravitino %}replace{% else %}add{% endif %}
+      - op: {% if feature_s3 or feature_gravitino %}replace{% else %}add{% endif %}
         path: /spec/values/objectBuckets
         value:
           {% if feature_postgres %}

@@ -881,6 +881,7 @@ jobs:
         run: |
           set -euo pipefail
           cd "$GENERATED_DIR"
+          trap 'rm -rf deploy/chart/charts' EXIT
           PROJECT_NAME="${GENERATED_DIR##*/}"
 
           grep -q '^    lakehouse:$' deploy/base/helmrelease.yaml \
@@ -1511,7 +1512,7 @@ jobs:
           assert_eq "default Deployment ServiceAccount unset" "" \
             "$(yq 'select(.kind == "Deployment") | .spec.template.spec.serviceAccountName // ""' "$RENDERED" | head -1)"
 
-          # services.app.serviceAccountName is rendered natively by ksvc 2.3.0
+          # services.app.serviceAccountName is rendered natively by ksvc 2.4.0
           # into the Deployment pod spec (no HelmRelease postRenderer).
           yq eval -i '.spec.values.services.app.serviceAccountName = "custom-sa"' \
             deploy/base/helmrelease.yaml
@@ -2070,7 +2071,7 @@ jobs:
           helm lint deploy/chart -n marrakesh -f /tmp/managed-dev-values.yaml >/dev/null
           helm template marrakesh deploy/chart -n marrakesh -f /tmp/managed-dev-values.yaml > /tmp/managed-dev-render.yaml
 
-          # ksvc 2.3.0 renders kafka.topics and notification topics natively. Keep
+          # ksvc 2.4.0 renders kafka.topics and notification topics natively. Keep
           # simulating Flux's post-render step so the topic CRs are asserted as
           # deployed.
           mkdir -p /tmp/managed-postrender
@@ -3028,7 +3029,7 @@ jobs:
           [ -z "$DEFAULT_SA" ] \
             || { echo "FAIL: default Knative Service ServiceAccount is '$DEFAULT_SA', expected unset"; exit 1; }
 
-          # services.app.serviceAccountName is rendered natively by ksvc 2.3.0
+          # services.app.serviceAccountName is rendered natively by ksvc 2.4.0
           # into the Knative Service pod template; the chart-generated DLQ
           # service is left unchanged.
           yq eval -i '.spec.values.services.app.serviceAccountName = "custom-sa"' \

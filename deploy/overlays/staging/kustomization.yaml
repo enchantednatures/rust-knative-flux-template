@@ -87,7 +87,7 @@ patches:
       kind: HelmRelease
       name: {{ project_name | replace: "_", "-" }}
     patch: |-
-      - op: {% if feature_gravitino %}replace{% else %}add{% endif %}
+      - op: {% if feature_s3 or feature_gravitino %}replace{% else %}add{% endif %}
         path: /spec/values/objectBuckets
         value:
           {% if feature_postgres %}
