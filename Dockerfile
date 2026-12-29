@@ -17,7 +17,7 @@ ARG SERVICE_BIN={{ crate_name }}
 # ARG for selecting the base image tag. This default is the single source of
 # truth (renovate keeps rust-toolchain.toml and the Dockerfile in sync); the
 # release workflow builds without overriding it.
-ARG RUST_BASE_IMAGE_TAG=1.100-slim
+ARG RUST_BASE_IMAGE_TAG=1.101-slim
 
 FROM rust:${RUST_BASE_IMAGE_TAG} AS chef
 # Kafka native build packages are unconditional: an added service may enable
@@ -46,7 +46,7 @@ RUN cargo chef prepare --recipe-path recipe.json
 # ==============================================================================
 # Stage 2: Build dependencies using chef recipe
 # ==============================================================================
-ARG RUST_BASE_IMAGE_TAG=1.100-slim
+ARG RUST_BASE_IMAGE_TAG=1.101-slim
 
 FROM rust:${RUST_BASE_IMAGE_TAG} AS builder
 ARG SERVICE_PKG
